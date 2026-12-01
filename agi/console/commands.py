@@ -15,7 +15,7 @@ from ..core import identity
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
-from . import learn
+from . import cmd_memory, learn
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
@@ -48,13 +48,16 @@ def cmd_whoami(args: str, state: AppState) -> str:
 
 
 def cmd_learn_what(args: str, state: AppState) -> str:
-    """чему научиться [N] [= ответ]: показать слепые зоны и как их закрыть.
+    """чему научиться [N | слова | N = ответ]: карта слепых зон.
 
     Этап 11 docs/ROADMAP.md. Без аргументов — список зон с подсказками
     («чему научиться»). «чему научиться N» — раскрыть зону номер N:
     фраза + частичное знание по её словам (этап 13: знакомые слова
-    с фактами и незнакомые — учить не вслепую) + способ закрытия.
-    «чему научиться N = ответ» — закрыть зону N уроком сразу из списка.
+    с фактами и незнакомые — учить не вслепую) + готовое правило из
+    слов зоны (этап 14) + способ закрытия. «чему научиться N = ответ» —
+    закрыть зону N уроком сразу из списка. «чему научиться <слова>» —
+    фильтр: только зоны, содержащие все эти слова (этап 14 — зоны
+    под рукой, кирпичик learn.zones_word).
     """
     rest = args.strip()
     # Отбрасываем слово «научиться» (приглашение «чему научиться 1 …»).
@@ -65,7 +68,7 @@ def cmd_learn_what(args: str, state: AppState) -> str:
     # Номер зоны — первое слово, если это число: «1 = ответ», «1».
     first = rest.split()[0]
     if not first.isdigit():
-        return learn.gaps_report(state)
+        return learn.zones_word(state, rest)
     number = int(first)
     found, phrase = learn.gap_by_number(state, number)
     if not found:
@@ -129,6 +132,9 @@ def cmd_diary(args: str, state: AppState) -> str:
         "— слепых зон с прошлых встреч: {} (спрашиваний: {})".format(
             state.gaps.count(), state.gaps.total()
         ),
+        "— слепых зон закрыто за эту встречу: {}".format(
+            state.counters.value("закрыто зон")
+        ),
     ]
     if entries:
         lines.append("— последние реплики:")
@@ -153,56 +159,6 @@ def cmd_time(args: str, state: AppState) -> str:
     return "Сейчас " + info.now_string() + "."
 
 
-def cmd_remember(args: str, state: AppState) -> str:
-    """запомни ключ = значение: сохранить факт в память."""
-    if "=" not in args:
-        return "Формат: запомни ключ = значение"
-    key, _, value = args.partition("=")
-    key, value = key.strip(), value.strip()
-    if not key or not value:
-        return "Ключ и значение не должны быть пустыми."
-    state.memory.set_fact(key, value)
-    # Факт закрывает слепые зоны, которые теперь отвечаются им (этап 13):
-    # подсказка «чему научиться» советует закрывать зоны фактами — теперь
-    # они правда закрываются. Факт по одному слову зону не закрывает:
-    # фраза целиком всё ещё без ответа (правило — mind.answered).
-    closed = learn.close_answered(state)
-    answer = "Запомнено: {} = {}.".format(key, value)
-    if closed:
-        answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
-    return answer
-
-
-def cmd_recall(args: str, state: AppState) -> str:
-    """вспомни ключ: вернуть факт из памяти."""
-    key = args.strip()
-    if not key:
-        return "Формат: вспомни ключ"
-    value = state.memory.get_fact(key)
-    if value is None:
-        return "В памяти нет ключа «{}».".format(key)
-    return "{} = {}.".format(key, value)
-
-
-def cmd_forget(args: str, state: AppState) -> str:
-    """забудь ключ: удалить факт из памяти."""
-    key = args.strip()
-    if not key:
-        return "Формат: забудь ключ"
-    if state.memory.forget(key):
-        return "Ключ «{}» удалён из памяти.".format(key)
-    return "В памяти нет ключа «{}».".format(key)
-
-
-def cmd_memory(args: str, state: AppState) -> str:
-    """память: список всех фактов."""
-    if state.memory.count() == 0:
-        return "Память пуста."
-    lines = ["Факты в памяти ({}):".format(state.memory.count())]
-    lines += ["— {} = {}".format(key, value) for key, value in state.memory.items()]
-    return "\n".join(lines)
-
-
 def cmd_teach(args: str, state: AppState) -> str:
     """научи фраза = ответ: привязать ответ к фразе (простое обучение)."""
     if "=" not in args:
@@ -211,8 +167,10 @@ def cmd_teach(args: str, state: AppState) -> str:
     if not state.lessons.teach(phrase, reply):
         return "Фраза и ответ не должны быть пустыми."
     # Урок закрывает слепую зону, если фраза была в списке без ответа:
-    # теперь на неё есть ответ — зона решена (этап 11).
-    state.gaps.resolve(phrase)
+    # теперь на неё есть ответ — зона решена (этап 11). Закрытие идёт
+    # через общий кирпичик learn.close_zone, чтобы прогресс встречи
+    # считался одинаково у всех способов закрытия (этап 14).
+    learn.close_zone(state, phrase)
     return "Выучил: «{}» -> «{}».".format(" ".join(phrase.split()), " ".join(reply.split()))
 
 
@@ -286,7 +244,9 @@ def cmd_when(args: str, state: AppState) -> str:
     # Правило закрывает слепые зоны, содержащие слова условия (этап 12,
     # частотный анализ): зона со словами условия больше не слепая —
     # правило отвечает на неё, как и на любую другую такую речь.
+    # Закрытые зоны приплюсовываются к прогрессу встречи (этап 14).
     closed = state.gaps.resolve_matching(condition.split())
+    learn.note_closed(state, closed)
     answer = "Правило запомнено: когда «{}» -> «{}».".format(
         " ".join(condition.split()), " ".join(reply.split())
     )
@@ -390,10 +350,10 @@ COMMANDS: List[Command] = [
             "Самонаблюдение", cmd_why),
     Command(("время", "time"), "текущие дата и время", "Диалог", cmd_time),
     Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение",
-            "Память", cmd_remember),
-    Command(("вспомни", "recall"), "вспомнить факт по ключу", "Память", cmd_recall),
-    Command(("забудь", "forget"), "удалить факт по ключу", "Память", cmd_forget),
-    Command(("память", "memory"), "список всех фактов", "Память", cmd_memory),
+            "Память", cmd_memory.cmd_remember),
+    Command(("вспомни", "recall"), "вспомнить факт по ключу", "Память", cmd_memory.cmd_recall),
+    Command(("забудь", "forget"), "удалить факт по ключу", "Память", cmd_memory.cmd_forget),
+    Command(("память", "memory"), "список всех фактов", "Память", cmd_memory.cmd_memory),
     Command(("научи", "teach"), "обучить: научи фраза = ответ",
             "Обучение", cmd_teach),
     Command(("уроки", "lessons"), "список выученных фраз и ответов",

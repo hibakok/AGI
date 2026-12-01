@@ -58,6 +58,28 @@ def mind_reply(state, phrase: str) -> str:
     return mind.think(phrase, state)
 
 
+def repl_learn(phrase: str, state) -> tuple:
+    """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
+
+    Общий кирпичик проверок этапов (tools/stage_check.py, tools/
+    stage14_check.py): повторяет путь repl.run для фразы без команды —
+    счётчики, мышление, запись зоны, авто-подсказка. Возвращает
+    (ответ, причина, уверенность).
+    """
+    from agi.console import repl
+    from agi.core import mind
+
+    state.counters.bump("фразы")
+    reply, reason, confidence = mind.think_with_source(phrase, state)
+    if mind.no_answer(reason):
+        state.counters.bump("без ответа")
+        state.gaps.note(phrase)
+        hint = repl.learn_hint(state)
+        if hint:
+            reply = reply + "\n" + hint
+    return reply, reason, confidence
+
+
 def isolated_data_dir() -> str:
     """Временная папка данных, чтобы проверка не трогала данные пользователя.
 

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from checklib import FAIL, PASS, ROOT, expect, isolated_data_dir, mind_reply, run_program
 import e2e
+import stage14_check
 import stage_check
 
 
@@ -449,6 +450,10 @@ def main() -> int:
     e2e.check_zone_close_e2e()
     stage_check.check_zone_details()
     e2e.check_hygiene_e2e()
+    stage14_check.check_zones_filter()
+    e2e.check_filter_e2e()
+    stage14_check.check_zone_rule_hint()
+    stage14_check.check_zones_progress()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

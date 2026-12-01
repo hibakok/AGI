@@ -16,7 +16,17 @@ class Counters:
 
     def bump(self, name: str) -> None:
         """Увеличивает счётчик с именем name на 1 (отсутствующий — с 0)."""
-        self._numbers[name] = self._numbers.get(name, 0) + 1
+        self.add(name, 1)
+
+    def add(self, name: str, delta: int) -> None:
+        """Увеличивает счётчик с именем name на delta (отсутствующий — с 0).
+
+        Кирпичик этапа 14 docs/ROADMAP.md: событие может закрыть сразу
+        несколько зон (правило «когда» закрывает все подходящие разом) —
+        прогресс встречи считается числом за один вызов, а не циклом
+        bump'ов. bump — частный случай add с delta = 1.
+        """
+        self._numbers[name] = self._numbers.get(name, 0) + delta
 
     def value(self, name: str) -> int:
         """Значение счётчика name (0, если его ещё не было)."""

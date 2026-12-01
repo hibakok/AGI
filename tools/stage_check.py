@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from checklib import expect, mind_reply
+from checklib import expect, mind_reply, repl_learn
 
 
 def check_paths_unit() -> None:
@@ -373,23 +373,3 @@ def check_zone_details() -> None:
     expect("детали: синоним слова зоны — тоже знание",
            "это синоним «апартаменты»" in details
            and "большое жильё" in details, details[:300])
-
-
-def repl_learn(phrase: str, state) -> tuple:
-    """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
-
-    Повторяет путь repl.run для фразы без команды: счётчики, мышление,
-    запись зоны, авто-подсказка. Возвращает (ответ, причина, уверенность).
-    """
-    from agi.console import repl
-    from agi.core import mind
-
-    state.counters.bump("фразы")
-    reply, reason, confidence = mind.think_with_source(phrase, state)
-    if mind.no_answer(reason):
-        state.counters.bump("без ответа")
-        state.gaps.note(phrase)
-        hint = repl.learn_hint(state)
-        if hint:
-            reply = reply + "\n" + hint
-    return reply, reason, confidence

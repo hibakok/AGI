@@ -92,19 +92,44 @@ class Gaps:
         значит, слепые зоны, содержащие эти слова, больше не слепые:
         их закрывает само правило. Слова нормализуются и сравниваются
         с нормализованными фразами зон, как это делает поиск правил
-        (Scripts.lookup в core/scripts.py). Возвращает число закрытых
-        зон; 0 — ни одна зона не содержит все слова условия.
+        (Scripts.lookup в core/scripts.py). Закрываются ровно те зоны,
+        что показывает with_words (предпросмотр правила, этап 14).
+        Возвращает число закрытых зон; 0 — ни одна зона не содержит
+        все слова условия.
         """
-        condition = set(text.normalize(" ".join(words)).split())
-        if not condition:
+        phrases = {phrase for phrase, _count in self.with_words(words)}
+        if not phrases:
             return 0
-        kept = [item for item in self._items
-                if not condition <= set(item[0].split())]
+        kept = [item for item in self._items if item[0] not in phrases]
         closed = len(self._items) - len(kept)
         if closed:
             self._items = kept
             self._save()
         return closed
+
+    def with_words(self, words) -> List[Tuple[str, int]]:
+        """Зоны, содержащие все слова: [(фраза, счётчик)] в порядке частоты.
+
+        Кирпичик этапа 14 docs/ROADMAP.md (зоны под рукой). Одни и те же
+        зоны нужны трём местам самообучения: фильтру «чему научиться
+        <слова>» (показать их), предпросмотру готового правила (посчитать,
+        сколько закроет) и самому закрытию (resolve_matching). Слова
+        нормализуются и сравниваются с нормализованными фразами зон,
+        как в поиске правил; зона подходит, если в ней есть все слова.
+        Порядок — тот же, что в «чему научиться» (top): от частых
+        к редким, при равном счётчике свежая зона выше. Пустое условие
+        (после нормализации не осталось слов) — пустой список.
+        """
+        condition = set(text.normalize(" ".join(words)).split())
+        if not condition:
+            return []
+        found = [item for item in self._items
+                 if condition <= set(item[0].split())]
+        ordered = sorted(
+            enumerate(found),
+            key=lambda pair: (-pair[1][1], -pair[0]),
+        )
+        return [item for _, item in ordered]
 
     def resolve_if(self, answered: Callable[[str], bool]) -> int:
         """Закрывает все зоны, на которые функция отвечает True.
