@@ -205,6 +205,69 @@ def check_goals_e2e() -> None:
            "незавершённых целей" not in fourth.stdout.lower(), fourth.stdout[:200])
 
 
+def check_scripts_commands() -> None:
+    """Правила: создание, срабатывание, список, отмена — через команды."""
+    from agi.console import commands
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    expect("правила: изначально пусты",
+           "Правил нет" in commands.try_handle("правила", state))
+    added = commands.try_handle("когда погода = беру зонт", state)
+    expect("правила: «когда» создаёт правило",
+           "Правило запомнено" in added, str(added))
+    expect("правила: «когда» без «=» подсказывает формат",
+           "Формат" in commands.try_handle("когда погода", state))
+    expect("правила: пустое правило отклоняется",
+           "не должны быть пустыми" in commands.try_handle("когда = ответ", state))
+    reply = mind_reply(state, "Какая сегодня погода?")
+    expect("правила: правило отвечает в свободной речи",
+           reply == "беру зонт", str(reply))
+    listing = commands.try_handle("правила", state)
+    expect("правила: «правила» показывает правило",
+           "погода" in listing and "беру зонт" in listing, str(listing)[:200])
+    canceled = commands.try_handle("отмени погода", state)
+    expect("правила: «отмени» удаляет правило",
+           "отменено" in canceled and state.scripts.count() == 0, str(canceled))
+    expect("правила: после отмены правило молчит",
+           mind_reply(state, "какая погода") != "беру зонт")
+
+
+def check_scripts_e2e() -> None:
+    """Сквозная проверка: правило переживает перезапуск программы."""
+    first = _run_program("когда дождь = беру зонт\nвыход\n")
+    expect("правила: программа запомнила правило",
+           first.returncode == 0 and "Правило запомнено" in first.stdout,
+           first.stderr.strip()[:200])
+    second = _run_program("на улице дождь\nвыход\n")
+    expect("правила: правило пережило перезапуск",
+           "беру зонт" in second.stdout, second.stdout[-200:])
+
+
+def check_recall_e2e() -> None:
+    """Сквозная проверка: факт отвечает на вопрос в следующем запуске."""
+    first = _run_program("запомни москва = столица России\nвыход\n")
+    expect("факты: программа сохранила факт",
+           first.returncode == 0 and "Запомнено" in first.stdout,
+           first.stderr.strip()[:200])
+    second = _run_program("что такое москва?\nвыход\n")
+    expect("факты: факт отвечает на вопрос в свободной речи",
+           "столица России" in second.stdout, second.stdout[-200:])
+
+
+def check_why_e2e() -> None:
+    """Сквозная проверка: «почему» объясняет источник последнего ответа."""
+    first = _run_program("привет\nпочему\nвыход\n")
+    expect("почему: объясняет источник ответа",
+           first.returncode == 0 and "рефлекс" in first.stdout,
+           first.stderr.strip()[:200])
+    expect("почему: называет уверенность",
+           "Уверенность" in first.stdout, first.stdout[-200:])
+    second = _run_program("почему\nвыход\n")
+    expect("почему: без ответов — честно говорит",
+           "ещё не было" in second.stdout, second.stdout[-200:])
+
+
 def check_entry() -> None:
     """Точка входа: start.py импортируется без ошибок."""
     import start  # noqa: F401 — достаточно, что импорт проходит
@@ -303,6 +366,10 @@ def main() -> int:
     check_journal_e2e()
     check_goals_commands()
     check_goals_e2e()
+    check_scripts_commands()
+    check_scripts_e2e()
+    check_recall_e2e()
+    check_why_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

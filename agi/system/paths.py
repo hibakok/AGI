@@ -33,6 +33,11 @@ def lessons_path() -> Path:
     return data_dir() / "lessons.json"
 
 
+def scripts_path() -> Path:
+    """Файл правил пользователя: data/scripts.json (см. core/scripts.py)."""
+    return data_dir() / "scripts.json"
+
+
 def journal_path() -> Path:
     """Файл журнала сессии: data/journal.log (см. core/journal.py)."""
     return data_dir() / "journal.log"

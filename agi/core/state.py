@@ -15,6 +15,7 @@ from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
+from .scripts import Scripts
 
 
 class AppState:
@@ -30,6 +31,9 @@ class AppState:
         # Уроки пользователя: «фраза -> ответ» из data/lessons.json
         # (этап 3 docs/ROADMAP.md — простое обучение).
         self.lessons = Lessons() if ram else Lessons(path=paths.lessons_path())
+        # Правила пользователя: «когда слова -> ответ» из data/scripts.json
+        # (этап 8 docs/ROADMAP.md — мини-язык сценариев).
+        self.scripts = Scripts() if ram else Scripts(path=paths.scripts_path())
         # Журнал сессии: реплики диалога в data/journal.log
         # (этап 4 docs/ROADMAP.md — самонаблюдение).
         self.journal = Journal() if ram else Journal(path=paths.journal_path())
@@ -38,4 +42,8 @@ class AppState:
         self.goals = Goals() if ram else Goals(path=paths.goals_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
+        # Откуда взялся последний ответ и насколько программа уверена —
+        # заполняет цикл диалога, показывает команда «почему» (этап 8).
+        self.last_reason = None      # str: причина ответа человеком языком
+        self.last_confidence = None  # str: «уверен» / «скорее уверен» / «не уверен»
         self.born_monotonic = time.monotonic()  # момент старта (для «статус»)

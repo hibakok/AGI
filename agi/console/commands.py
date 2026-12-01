@@ -80,6 +80,16 @@ def cmd_diary(args: str, state: AppState) -> str:
     return "\n".join(lines)
 
 
+def cmd_why(args: str, state: AppState) -> str:
+    """почему: объяснить, откуда взялся последний ответ."""
+    if state.last_reason is None:
+        return ("В этой сессии ещё не было моих ответов. Спросите что-нибудь — "
+                "потом «почему» объяснит, откуда ответ.")
+    return "Последний ответ возник так: {}.\nУверенность: {}.".format(
+        state.last_reason, state.last_confidence
+    )
+
+
 def cmd_time(args: str, state: AppState) -> str:
     """время: текущие дата и время."""
     return "Сейчас " + info.now_string() + "."
@@ -156,6 +166,39 @@ def cmd_unlearn(args: str, state: AppState) -> str:
     return "Урока «{}» не было.".format(phrase)
 
 
+def cmd_when(args: str, state: AppState) -> str:
+    """когда слова = ответ: правило «слова в речи — ответ»."""
+    if "=" not in args:
+        return "Формат: когда слова = ответ (правило сработает, если все слова прозвучат в речи)"
+    condition, _, reply = args.partition("=")
+    if not state.scripts.add(condition, reply):
+        return "Слова условия и ответ не должны быть пустыми."
+    return "Правило запомнено: когда «{}» -> «{}».".format(
+        " ".join(condition.split()), " ".join(reply.split())
+    )
+
+
+def cmd_rules(args: str, state: AppState) -> str:
+    """правила: список правил пользователя."""
+    if state.scripts.count() == 0:
+        return "Правил нет: «когда слова = ответ» добавляет первое."
+    lines = ["Правила пользователя ({}):".format(state.scripts.count())]
+    lines += ["— когда {} -> {}".format(condition, reply)
+              for condition, reply in state.scripts.items()]
+    lines.append("Отменить правило: «отмени слова условия».")
+    return "\n".join(lines)
+
+
+def cmd_cancel(args: str, state: AppState) -> str:
+    """отмени слова условия: удалить правило."""
+    condition = args.strip()
+    if not condition:
+        return "Формат: отмени слова условия"
+    if state.scripts.forget(condition):
+        return "Правило «{}» отменено.".format(condition)
+    return "Правила «{}» не было.".format(condition)
+
+
 def cmd_goal_add(args: str, state: AppState) -> str:
     """цель добавь текст: добавить цель в список."""
     number = state.goals.add(args)
@@ -221,6 +264,7 @@ COMMANDS: List[Command] = [
     Command(("кто", "about", "whoami"), "кто я такой", cmd_whoami),
     Command(("статус", "status"), "самопроверка и состояние", cmd_status),
     Command(("дневник", "diary"), "краткий отчёт о текущей сессии", cmd_diary),
+    Command(("почему", "why"), "откуда взялся последний ответ", cmd_why),
     Command(("время", "time"), "текущие дата и время", cmd_time),
     Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение", cmd_remember),
     Command(("вспомни", "recall"), "вспомнить факт по ключу", cmd_recall),
@@ -229,6 +273,9 @@ COMMANDS: List[Command] = [
     Command(("научи", "teach"), "обучить: научи фраза = ответ", cmd_teach),
     Command(("уроки", "lessons"), "список выученных фраз и ответов", cmd_lessons),
     Command(("разучи", "unlearn"), "удалить урок: разучи фраза", cmd_unlearn),
+    Command(("когда", "when"), "правило: когда слова = ответ", cmd_when),
+    Command(("правила", "rules"), "список ваших правил", cmd_rules),
+    Command(("отмени", "cancel"), "удалить правило: отмени слова условия", cmd_cancel),
     Command(("цель", "goal"), "цель: добавь текст / готово N (см. «цели»)", cmd_goal),
     Command(("цели", "goals"), "список ваших целей", cmd_goals_list),
     Command(("выход", "exit", "quit", "q"), "завершить программу", cmd_exit),
@@ -257,5 +304,5 @@ def help_text() -> str:
     for command in COMMANDS:
         lines.append("— {} — {}".format(" / ".join(command.names), command.description))
     lines.append("Ещё я понимаю простые фразы: привет, как дела, спасибо, пока — "
-                "и то, чему меня научили («научи»).")
+                "то, чему меня научили («научи»), и ваши правила («когда»).")
     return "\n".join(lines)

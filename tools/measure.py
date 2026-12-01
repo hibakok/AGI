@@ -10,9 +10,12 @@
 """
 from __future__ import annotations
 
+import os
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -23,12 +26,14 @@ RUNS = 5
 LIMIT_SECONDS = 0.5
 
 
-def measure_once() -> float:
+def measure_once(data_dir: str) -> float:
     """Замеряет один запуск программы (секунды).
 
     Подключение модулей + баннер + немедленный выход: так измеряется
-    именно стоимость запуска, без диалога.
+    именно стоимость запуска, без диалога. AGI_DATA указывает в
+    изолированную папку — замер не трогает данные пользователя.
     """
+    env = dict(os.environ, AGI_DATA=data_dir)
     start = time.monotonic()
     subprocess.run(
         [sys.executable, "-m", "agi"],
@@ -37,6 +42,7 @@ def measure_once() -> float:
         encoding="utf-8",
         errors="replace",
         cwd=str(ROOT),
+        env=env,
         timeout=30,
     )
     return time.monotonic() - start
@@ -45,11 +51,15 @@ def measure_once() -> float:
 def main() -> int:
     """Замеряет RUNS запусков и печатает итог. Код выхода всегда 0."""
     print("Замер запуска: {} прогонов (python -m agi)\n".format(RUNS))
+    data_dir = tempfile.mkdtemp(prefix="agi_measure_")
     times = []
-    for number in range(1, RUNS + 1):
-        spent = measure_once()
-        times.append(spent)
-        print("  запуск {}: {:.3f} с".format(number, spent))
+    try:
+        for number in range(1, RUNS + 1):
+            spent = measure_once(data_dir)
+            times.append(spent)
+            print("  запуск {}: {:.3f} с".format(number, spent))
+    finally:
+        shutil.rmtree(data_dir, ignore_errors=True)
     best = min(times)
     mean = statistics.mean(times)
     worst = max(times)

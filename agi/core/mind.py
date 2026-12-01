@@ -1,21 +1,23 @@
 """Мышление: ответы на свободную речь (всё, что не команды).
 
 Порядок ответа: сначала уроки пользователя (научен — отвечаю как учили),
-потом врождённые рефлексы, потом запасной ответ. Каждый рефлекс —
-маленькая функция ответа и одна строка в списке REFLEXES.
+потом правила пользователя («когда слова — ответ»), потом факты из
+памяти (о них спросили в свободной речи), потом врождённые рефлексы,
+потом запасной ответ. Каждый рефлекс — маленькая функция ответа и одна
+строка в списке REFLEXES.
 """
 from __future__ import annotations
 
 from collections import namedtuple
-from typing import Callable, List
+from typing import Callable, List, Optional, Tuple
 
 from . import identity, text
 from .state import AppState
 
-# Рефлекс: any_of — слова-синонимы (в речи должно быть хотя бы одно),
-# all_of — слова, которые должны быть в речи все сразу (для фраз вроде «как дела»),
-# respond — функция ответа.
-Reflex = namedtuple("Reflex", ["any_of", "all_of", "respond"])
+# Рефлекс: name — имя для объяснений («почему»), any_of — слова-синонимы
+# (в речи должно быть хотя бы одно), all_of — слова, которые должны быть
+# в речи все сразу (для фраз вроде «как дела»), respond — функция ответа.
+Reflex = namedtuple("Reflex", ["name", "any_of", "all_of", "respond"])
 
 
 def _greeting(_: str) -> str:
@@ -39,14 +41,57 @@ def _farewell(_: str) -> str:
 
 
 REFLEXES: List[Reflex] = [
-    Reflex(frozenset({"привет", "здравствуй", "здравствуйте", "хай", "hello", "hi"}),
+    Reflex("приветствие",
+           frozenset({"привет", "здравствуй", "здравствуйте", "хай", "hello", "hi"}),
            frozenset(), _greeting),
-    Reflex(frozenset(), frozenset({"как", "дела"}), _mood),
-    Reflex(frozenset({"спасибо", "благодарю", "спс", "thanks"}),
+    Reflex("настроение", frozenset(), frozenset({"как", "дела"}), _mood),
+    Reflex("благодарность",
+           frozenset({"спасибо", "благодарю", "спс", "thanks"}),
            frozenset(), _thanks),
-    Reflex(frozenset({"пока", "свидания", "прощай", "bye"}),
+    Reflex("прощание",
+           frozenset({"пока", "свидания", "прощай", "bye"}),
            frozenset(), _farewell),
 ]
+
+# Вопросные обороты, которые отбрасываются перед поиском факта:
+# «что такое москва» -> ищем факт «москва».
+_QUESTION_PREFIXES = (
+    "что такое",
+    "расскажи про",
+    "расскажи о",
+    "что ты знаешь про",
+    "что ты знаешь о",
+)
+
+
+def _strip_question(key: str) -> str:
+    """Убирает вопросный оборот в начале фразы: «что такое москва» -> «москва».
+
+    Оборот узнаётся по целым словам: «что такое» не тронет фразу
+    «что такое-то». Неизвестный оборот остаётся как есть.
+    """
+    for prefix in _QUESTION_PREFIXES:
+        if key == prefix:
+            return ""
+        if key.startswith(prefix + " "):
+            return key[len(prefix) + 1:].strip()
+    return key
+
+
+def _fact_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str]]:
+    """Ищет факт, о котором спросили в свободной речи: (ключ, значение).
+
+    Фраза нормализуется и сравнивается с нормализованными ключами памяти —
+    так факт «Москва» отвечает и на «москва?», и на «что такое Москва?».
+    Нет совпадения — None.
+    """
+    key = _strip_question(text.normalize(phrase))
+    if not key:
+        return None
+    for fact_key, fact_value in state.memory.items():
+        if text.normalize(fact_key) == key:
+            return fact_key, fact_value
+    return None
 
 
 def _matches(reflex: Reflex, words: set) -> bool:
@@ -59,23 +104,50 @@ def _matches(reflex: Reflex, words: set) -> bool:
 
 
 def fallback(text: str) -> str:
-    """Ответ, когда ни один рефлекс не подошёл."""
+    """Ответ, когда не подошло ничего: ни урок, ни правило, ни факт, ни рефлекс."""
     return (
         "Мне пока нечего ответить на это — я на ранней стадии развития. "
         "Напиши «помощь», чтобы увидеть, что я уже умею."
     )
 
 
-def think(phrase: str, state: AppState) -> str:
-    """Главный кирпичик мышления: подбирает ответ на свободную речь.
+def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
+    """Главный кирпичик мышления: ответ + откуда он + уверенность.
 
-    Порядок: уроки пользователя -> рефлексы -> запасной ответ.
+    Возвращает тройку (ответ, причина, уверенность). Причина — человеко-
+    читаемое объяснение для команды «почему»; уверенность — «уверен» /
+    «скорее уверен» / «не уверен».
+
+    Порядок: уроки пользователя -> правила пользователя -> факты из
+    памяти -> рефлексы -> запасной ответ.
     """
     learned = state.lessons.lookup(phrase)
     if learned is not None:
-        return learned
+        key = text.normalize(phrase)
+        return learned, "ваш урок «{}»".format(key), "уверен"
+    rule = state.scripts.lookup(phrase)
+    if rule is not None:
+        reply, condition = rule
+        return reply, "ваше правило «когда {}»".format(condition), "уверен"
+    fact = _fact_lookup(phrase, state)
+    if fact is not None:
+        key, value = fact
+        return ("Я это помню: {} = {}.".format(key, value),
+                "факт из памяти «{}»".format(key),
+                "уверен")
     words = set(text.normalize(phrase).split())
     for reflex in REFLEXES:
         if _matches(reflex, words):
-            return reflex.respond(phrase)
-    return fallback(phrase)
+            return (reflex.respond(phrase),
+                    "врождённый рефлекс «{}»".format(reflex.name),
+                    "скорее уверен")
+    return fallback(phrase), "ничего не подошло — запасной ответ", "не уверен"
+
+
+def think(phrase: str, state: AppState) -> str:
+    """Подбирает ответ на свободную речь (без объяснения).
+
+    Тонкая обёртка над think_with_source — для мест, которым нужен
+    только ответ (проверки, старый вызывающий код).
+    """
+    return think_with_source(phrase, state)[0]

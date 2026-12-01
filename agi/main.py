@@ -13,6 +13,7 @@ def run() -> None:
         state.memory.count(),
         state.lessons.count(),
         state.goals.open_count(),
+        state.scripts.count(),
     ))
     repl.run(state)
     ui.print_goodbye()

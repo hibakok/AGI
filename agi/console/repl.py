@@ -29,8 +29,13 @@ def run(state: AppState) -> None:
             return
         if reply is None:
             state.counters.bump("фразы")
-            reply = mind.think(text, state)
+            reply, reason, confidence = mind.think_with_source(text, state)
         else:
             state.counters.bump("команды")
+            reason = "команда «{}»".format(text.split()[0].lower())
+            confidence = "уверен"
+        # Запоминаем, откуда последний ответ: это покажет «почему».
+        state.last_reason = reason
+        state.last_confidence = confidence
         state.journal.write_agent(reply)
         ui.print_reply(reply)

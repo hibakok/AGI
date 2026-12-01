@@ -16,6 +16,7 @@ from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
+from .scripts import Scripts
 from .state import AppState
 from ..system import info
 
@@ -133,6 +134,60 @@ def check_goals() -> Check:
     return Check("цели", ok, "добавление, отметка, сохранение, битый файл")
 
 
+def check_scripts() -> Check:
+    """Правила: создаются, срабатывают по словам, переживают перезапуск."""
+    import tempfile  # ленивый импорт: старт программы не утяжеляется
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "scripts.json"
+        scripts = Scripts(path=path)
+        scripts.add("погода", "не смотрю в окно")
+        scripts.add("сегодня погода", "по правилу — дождь")
+        # Длинное условие важнее короткого: оба правила подходят,
+        # сработать должно частное.
+        hit = scripts.lookup("Какая сегодня погода?")
+        ok = hit == ("по правилу — дождь", "сегодня погода")
+        ok = ok and scripts.lookup("какая погода?") == ("не смотрю в окно", "погода")
+        ok = ok and scripts.lookup("привет") is None
+        ok = ok and not scripts.add("", "пустое условие")
+        # Правила переживают перезапуск: новая копия читает тот же файл.
+        reread = Scripts(path=path)
+        ok = ok and reread.count() == 2 and reread.lookup("погода сегодня") is not None
+        # Битый файл — не катастрофа: правил нет, программа работает.
+        path.write_text("{битый json", encoding="utf-8")
+        ok = ok and Scripts(path=path).count() == 0
+        ok = ok and scripts.forget("погода") and not scripts.forget("погода")
+    return Check("правила", ok, "условие по словам, частное важнее общего")
+
+
+def check_recall() -> Check:
+    """Факты вспоминаются в свободной речи («что такое москва»)."""
+    state = AppState(ram=True)
+    state.memory.set_fact("Москва", "столица России")
+    ok = "столица России" in mind.think("Что такое Москва?", state)
+    ok = ok and "столица России" in mind.think("москва", state)
+    ok = ok and "столица России" in mind.think("Расскажи про москва", state)
+    # Нет такого факта — честный запасной ответ, а не выдумка.
+    ok = ok and "помощь" in mind.think("что такое абориген", state)
+    return Check("факты в речи", ok, "«что такое москва» находит факт")
+
+
+def check_reasons() -> Check:
+    """«Почему»: мышление различает источники ответа и уверенность."""
+    state = AppState(ram=True)
+    state.lessons.teach("проба", "пробный ответ")
+    reply, reason, confidence = mind.think_with_source("проба", state)
+    ok = reply == "пробный ответ" and "урок" in reason and confidence == "уверен"
+    _, reason, confidence = mind.think_with_source("абракадабра", state)
+    ok = ok and "запасной" in reason and confidence == "не уверен"
+    _, reason, _ = mind.think_with_source("привет", state)
+    ok = ok and "рефлекс" in reason
+    state.memory.set_fact("москва", "столица")
+    _, reason, _ = mind.think_with_source("что такое москва", state)
+    ok = ok and "факт" in reason
+    return Check("источник ответа", ok, "урок, рефлекс, факт и запасной ответ различимы")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
@@ -143,6 +198,9 @@ CHECKS: List[Callable[[], Check]] = [
     check_journal,
     check_counters,
     check_goals,
+    check_scripts,
+    check_recall,
+    check_reasons,
 ]
 
 
