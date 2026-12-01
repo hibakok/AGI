@@ -441,6 +441,8 @@ def main() -> int:
     e2e.check_composite_e2e()
     stage_check.check_fuzzy_lessons()
     e2e.check_fuzzy_e2e()
+    stage_check.check_known_words_commands()
+    e2e.check_known_words_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

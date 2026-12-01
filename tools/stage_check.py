@@ -1,7 +1,7 @@
-"""Проверки этапов 10–11: подсчёт путей и слепые зоны самообучения.
+"""Проверки этапов 10–12: подсчёт путей, слепые зоны, знакомые слова.
 
 Отдельный модуль мастерской (не часть программы): tools/selfcheck.py
-дорос до лимита 500 строк, и новые проверки этапа 10/11 живут здесь.
+дорос до лимита 500 строк, и новые проверки этапов 10/11/12 живут здесь.
 Запускается всё вместе:  python tools/selfcheck.py
 """
 from __future__ import annotations
@@ -165,6 +165,52 @@ def check_gaps_commands() -> None:
            "слепых зон" in commands.try_handle("дневник", hint_state))
 
 
+def check_known_words_commands() -> None:
+    """Знакомые слова (этап 12): незнакомая фраза через команды и цикл диалога.
+
+    Ответ по словам приходит на живую реплику, честно называет знакомые
+    и незнакомые слова, фраза остаётся слепой зоной («чему научиться»),
+    «почему» объясняет источник, а после урока фраза отвечает уроком —
+    оглядка по словам больше не нужна.
+    """
+    from agi.console import commands
+    from agi.core import mind
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    commands.try_handle("запомни планета = небесное тело", state)
+    reply, reason, confidence = repl_learn("что такое красная планета", state)
+    expect("слова: ответ делится знанием о знакомом слове",
+           "Про «планета» я знаю" in reply and "небесное тело" in reply,
+           str(reply)[:200])
+    expect("слова: незнакомое слово названо честно",
+           "А про «красная» — не знаю." in reply, str(reply)[:200])
+    expect("слова: уверенность честно низкая",
+           confidence == "не уверен", confidence)
+    expect("слова: «почему» объясняет источник",
+           "знакомые слова" in reason, str(reason))
+    # Фраза осталась слепой зоной — из неё вырастет урок.
+    listing = commands.try_handle("чему научиться", state)
+    expect("слова: фраза остаётся слепой зоной",
+           "что такое красная планета" in listing, listing[:200])
+    # Урок закрывает фразу: теперь отвечает урок, оглядка не нужна.
+    commands.try_handle("научи что такое красная планета = это марс", state)
+    reply, reason, _ = repl_learn("что такое красная планета", state)
+    expect("слова: урок целиком закрывает фразу",
+           reply == "это марс" and "урок" in reason, str(reply)[:200])
+    after = commands.try_handle("чему научиться", state)
+    expect("слова: зона закрыта уроком",
+           "красная планета" not in after, after[:200])
+    # Счётчик «без ответа» видит оглядку по словам как незакрытую фразу.
+    counters = AppState(ram=True)
+    counters.memory.set_fact("планета", "небесное тело")
+    for _ in range(2):
+        repl_learn("что такое красная планета", counters)
+    expect("слова: счётчик «без ответа» растёт",
+           counters.counters.value("без ответа") == 2,
+           str(counters.counters.value("без ответа")))
+
+
 def repl_learn(phrase: str, state) -> tuple:
     """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
 
@@ -176,7 +222,7 @@ def repl_learn(phrase: str, state) -> tuple:
 
     state.counters.bump("фразы")
     reply, reason, confidence = mind.think_with_source(phrase, state)
-    if reason.startswith("ничего не подошло"):
+    if mind.no_answer(reason):
         state.counters.bump("без ответа")
         state.gaps.note(phrase)
         hint = repl.learn_hint(state)

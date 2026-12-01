@@ -106,10 +106,73 @@ def check_fuzzy_priority() -> Check:
                  "нечёткий урок не обходит точные правила и факты")
 
 
+def check_known_words() -> Check:
+    """Знакомые слова фразы (этап 12): факты по словам незнакомой фразы.
+
+    Прямого факта на всю фразу нет — но Агни смотрит, какие слова фразы
+    ему знакомы, и честно делится: «про «планета» я знаю…, а про «красная»
+    — не знаю». Знакомых слов нет вовсе — прежний запасной ответ (ничего
+    не выдумывать). Ответ по словам слабее рефлексов и остаётся слепой
+    зоной (no_answer), синоним слова тоже ведёт к факту.
+    """
+    from . import wordfacts
+
+    state = AppState(ram=True)
+    state.memory.set_fact("планета", "небесное тело")
+    reply, reason, confidence = mind.think_with_source("что такое красная планета", state)
+    ok = "Про «планета» я знаю: планета = небесное тело." in reply
+    ok = ok and "А про «красная» — не знаю." in reply
+    ok = ok and "научи что такое красная планета = ответ" in reply
+    ok = ok and reason == "знакомые слова фразы: планета"
+    ok = ok and confidence == "не уверен"
+    # Кирпичики wordfacts: подбор слов и поиск по одному слову.
+    ok = ok and wordfacts._key_words("Что такое красная планета?!") == ["красная", "планета"]
+    ok = ok and wordfacts._key_words("расскажи про уютный дом") == ["уютный"]  # «дом» короткий
+    ok = ok and wordfacts.known(state.memory, state.synonyms, "красная планета") \
+        == [("планета", "небесное тело", None)]
+    # Незнакомых слов нет вовсе — фраза целиком из стоп-слов и коротышей:
+    # lookup говорит «нечего проверять», мышление даёт запасной ответ.
+    ok = ok and wordfacts.lookup(state.memory, state.synonyms, "что такое") is None
+    ok = ok and mind.no_answer("ничего не подошло — запасной ответ")
+    ok = ok and mind.no_answer("знакомые слова фразы: планета")
+    ok = ok and not mind.no_answer("врождённый рефлекс «приветствие»")
+    # Ни одного знакомого слова — запасной ответ, а не оглядка по словам.
+    empty = AppState(ram=True)
+    empty.memory.set_fact("планета", "небесное тело")
+    reply, reason, _ = mind.think_with_source("что такое абориген", empty)
+    ok = ok and "нечего ответить" in reply and "запасной" in reason
+    # Знакомые слова слабее рефлексов: приветствие важнее оглядки
+    # (факт про «привет» не заводим — проверяем именно порядок источников).
+    hello = AppState(ram=True)
+    reply, reason, _ = mind.think_with_source("привет как жизнь", hello)
+    ok = ok and "Здравствуй" in reply and "рефлекс" in reason
+    # Прямой факт на всю фразу по-прежнему важнее оглядки по словам.
+    direct = AppState(ram=True)
+    direct.memory.set_fact("красная планета", "марс")
+    direct.memory.set_fact("планета", "небесное тело")
+    reply, reason, _ = mind.think_with_source("что такое красная планета", direct)
+    ok = ok and "марс" in reply and reason.startswith("факт из памяти")
+    # Синоним слова ведёт к факту: «жилище» -> пара -> «апартаменты».
+    pair = AppState(ram=True)
+    pair.synonyms.add("жилище", "апартаменты")
+    pair.memory.set_fact("апартаменты", "большое жильё")
+    reply, reason, _ = mind.think_with_source("расскажи про уютное жилище", pair)
+    ok = ok and "это синоним «апартаменты»" in reply and "большое жильё" in reply
+    ok = ok and "знакомые слова фразы" in reason
+    # Ответ по словам — слепая зона: фраза целиком так и не отвечает.
+    zones = AppState(ram=True)
+    zones.memory.set_fact("планета", "небесное тело")
+    _, reason, _ = mind.think_with_source("что такое красная планета", zones)
+    zones.gaps.note("что такое красная планета")
+    ok = ok and zones.gaps.count() == 1 and mind.no_answer(reason)
+    return Check("знакомые слова", ok,
+                 "незнакомая фраза делится знанием о знакомых словах")
+
+
 def run_extra_checks() -> List[Check]:
     """Выполняет проверки этого модуля (вызывается из core/selfcheck.py)."""
     results = []
-    for one in (check_fuzzy_lessons, check_fuzzy_priority):
+    for one in (check_fuzzy_lessons, check_fuzzy_priority, check_known_words):
         try:
             results.append(one())
         except Exception as error:

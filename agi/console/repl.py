@@ -52,8 +52,10 @@ def run(state: AppState) -> None:
             reply, reason, confidence = mind.think_with_source(text, state)
             # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
             # её считают отдельно и запоминают (data/gaps.json): из таких
-            # фраз вырастает самообучение («чему научиться»).
-            if reason.startswith("ничего не подошло"):
+            # фраз вырастает самообучение («чему научиться»). Ответ
+            # по знакомым словам (этап 12) тоже не закрывает фразу целиком —
+            # правило «не ответили» живёт в одном месте: mind.no_answer.
+            if mind.no_answer(reason):
                 state.counters.bump("без ответа")
                 state.gaps.note(text)
                 hint = learn_hint(state)
