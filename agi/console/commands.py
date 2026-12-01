@@ -62,8 +62,8 @@ def cmd_status(args: str, state: AppState) -> str:
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),
-        "— в этой сессии: моих реплик {}, команд {}, фраз {}".format(
-            user_lines,
+        "— в этой сессии: моих ответов {}, команд {}, фраз {}".format(
+            agent_lines,
             state.counters.value("команды"),
             state.counters.value("фразы"),
         ),

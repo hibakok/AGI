@@ -10,7 +10,7 @@ from collections import namedtuple
 from pathlib import Path
 from typing import Callable, List
 
-from . import identity, mind, storage
+from . import chain, identity, mind, storage
 from .counters import Counters
 from .goals import Goals
 from .journal import Journal
@@ -188,6 +188,46 @@ def check_reasons() -> Check:
     return Check("источник ответа", ok, "урок, рефлекс, факт и запасной ответ различимы")
 
 
+def check_chains() -> Check:
+    """Цепочки: факт ссылается на факт, цикл замыкается (этап 9)."""
+    state = AppState(ram=True)
+    state.memory.set_fact("москва", "столица россии")
+    state.memory.set_fact("столица", "главный город")
+    # Продолжение по ссылке: в значении есть слово-ключ «столица».
+    ok = chain.follow(state.memory, "москва") == ["столица = главный город"]
+    ok = ok and chain.follow(state.memory, "париж") == []
+    full = chain.describe(state.memory, "москва")
+    ok = ok and full == ("столица россии", ["столица = главный город"])
+    # Цикл «а = б, б = а» не водит программу по кругу.
+    looped = AppState(ram=True)
+    looped.memory.set_fact("а", "б")
+    looped.memory.set_fact("б", "а")
+    ok = ok and chain.follow(looped.memory, "а") in ([], ["б = а"])
+    # Ответ мышления дописывает продолжение и объясняет его в «почему».
+    reply, reason, _ = mind.think_with_source("что такое москва", state)
+    ok = ok and "столица россии" in reply and "по цепочке" in reply
+    ok = ok and "по цепочке" in reason
+    return Check("цепочки", ok, "факт ссылается на факт, цикл не зацикливает")
+
+
+def check_composite() -> Check:
+    """Составные вопросы: «что такое X и что такое Y» (этап 9)."""
+    state = AppState(ram=True)
+    state.memory.set_fact("москва", "столица россии")
+    state.memory.set_fact("париж", "столица франции")
+    reply = mind.think("что такое москва и что такое париж", state)
+    ok = "столица россии" in reply and "столица франции" in reply
+    # «и» во второй части без своего оборота — оборот переносится.
+    short = mind.think("что такое москва и париж", state)
+    ok = ok and "столица франции" in short
+    # Часть без факта честно говорит «нечего сказать», соседям не мешает.
+    mixed = mind.think("что такое москва и что такое абориген", state)
+    ok = ok and "столица россии" in mixed and "нечего сказать" in mixed
+    # Без «и» ничего не делится — прежнее поведение.
+    ok = ok and "столица россии" in mind.think("что такое москва", state)
+    return Check("составные вопросы", ok, "«X и Y» — ответ на каждую часть")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
@@ -201,6 +241,8 @@ CHECKS: List[Callable[[], Check]] = [
     check_scripts,
     check_recall,
     check_reasons,
+    check_chains,
+    check_composite,
 ]
 
 

@@ -184,7 +184,7 @@ def check_journal_commands() -> None:
            bool(diary) and "П: привет" in diary, str(diary)[:200])
     status = commands.try_handle("статус", state)
     expect("самонаблюдение: «статус» показывает счётчики",
-           bool(status) and "реплик" in status and "фраз" in status, str(status)[:200])
+           bool(status) and "ответов" in status and "фраз" in status, str(status)[:200])
 
 
 def check_journal_e2e() -> None:
@@ -317,6 +317,66 @@ def check_why_e2e() -> None:
            "ещё не было" in second.stdout, second.stdout[-200:])
 
 
+def check_chains_unit() -> None:
+    """Цепочки (этап 9): модульная проверка кирпичиков core/chain.py."""
+    from agi.core import chain
+    from agi.core.memory import Memory
+    from agi.core.state import AppState
+
+    memory = Memory()
+    memory.set_fact("москва", "столица россии")
+    memory.set_fact("столица", "главный город")
+    expect("цепочки: прямое продолжение находится",
+           chain.follow(memory, "москва") == ["столица = главный город"])
+    expect("цепочки: без ссылок — пусто",
+           chain.follow(memory, "париж") == [])
+    expect("цепочки: describe даёт факт и продолжения",
+           chain.describe(memory, "москва") == ("столица россии", ["столица = главный город"]))
+    looped = Memory()
+    looped.set_fact("а", "б")
+    looped.set_fact("б", "а")
+    expect("цепочки: цикл не зацикливается",
+           chain.follow(looped, "а") in ([], ["б = а"]))
+    state = AppState(ram=True)
+    state.memory.set_fact("москва", "столица россии")
+    state.memory.set_fact("столица", "главный город")
+    reply = mind_reply(state, "что такое москва")
+    expect("цепочки: ответ дописывает продолжение",
+           "столица россии" in reply and "по цепочке" in reply, str(reply)[:200])
+
+
+def check_chains_e2e() -> None:
+    """Сквозная проверка: цепочка фактов переживает перезапуск и отвечает."""
+    first = _run_program("запомни москва = столица России\n"
+                         "запомни столица = главный город\nвыход\n")
+    expect("цепочки: программа сохранила оба факта",
+           first.returncode == 0 and first.stdout.count("Запомнено") == 2,
+           first.stderr.strip()[:200])
+    second = _run_program("что такое москва\nпочему\nвыход\n")
+    expect("цепочки: ответ идёт по цепочке после перезапуска",
+           "столица России" in second.stdout and "по цепочке" in second.stdout,
+           second.stdout[-300:])
+    expect("цепочки: «почему» объясняет цепочку",
+           "по цепочке" in second.stdout, second.stdout[-300:])
+
+
+def check_composite_e2e() -> None:
+    """Сквозная проверка: составной вопрос из двух частей."""
+    first = _run_program("запомни москва = столица России\n"
+                         "запомни париж = столица Франции\nвыход\n")
+    expect("составные: программа сохранила оба факта",
+           first.returncode == 0 and first.stdout.count("Запомнено") == 2,
+           first.stderr.strip()[:200])
+    second = _run_program("что такое москва и что такое париж\nвыход\n")
+    expect("составные: обе части получают ответ",
+           "столица России" in second.stdout and "столица Франции" in second.stdout,
+           second.stdout[-300:])
+    third = _run_program("что такое москва и что такое абориген\nвыход\n")
+    expect("составные: часть без факта — честное «нечего сказать»",
+           "столица России" in third.stdout and "нечего сказать" in third.stdout,
+           third.stdout[-300:])
+
+
 def check_entry() -> None:
     """Точка входа: start.py импортируется без ошибок."""
     import start  # noqa: F401 — достаточно, что импорт проходит
@@ -420,6 +480,9 @@ def main() -> int:
     check_scripts_e2e()
     check_recall_e2e()
     check_why_e2e()
+    check_chains_unit()
+    check_chains_e2e()
+    check_composite_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
