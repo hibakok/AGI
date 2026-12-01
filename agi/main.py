@@ -16,6 +16,10 @@ def run() -> None:
     # научиться» не тащит решённое из прошлого, баннер честно сообщает
     # число вычищенных.
     closed = learn.close_answered(state)
+    # Обучение в момент диалога (этап 16): горячая зона — фраза, которую
+    # спрашивали больше одного раза, — Агни сам поднимает при старте.
+    # Сначала гигиена, потом горячая зона: показывается живая зона,
+    # а не та, что уже отвечает.
     ui.print_banner(identity.intro(
         state.memory.count(),
         state.lessons.count(),
@@ -23,6 +27,7 @@ def run() -> None:
         state.scripts.count(),
         state.synonyms.count(),
         closed,
+        learn.hot_zone_line(state),
     ))
     repl.run(state)
     ui.print_goodbye()

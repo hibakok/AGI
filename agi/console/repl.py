@@ -4,13 +4,15 @@
 и считается счётчиками (core/counters.py) — это «самонаблюдение»
 (этап 4 docs/ROADMAP.md). Фраза без ответа попадает в слепые зоны
 (core/gaps.py, этап 11): Агни учится на том, чего не знает, и после
-HINT_AFTER фраз сам предлагает «чему научиться».
+HINT_AFTER фраз сам предлагает «чему научиться»; фразу, которую
+спрашивают повторно, Агни называет прямо в ответе и просит научить
+именно её (этап 16, learn.repeated_hint — обучение в момент диалога).
 """
 from __future__ import annotations
 
 from ..core import mind
 from ..core.state import AppState
-from . import commands, reader, ui
+from . import commands, learn, reader, ui
 
 # После скольких фраз без ответа Агни сам предлагает научить его
 # (авто-подсказка этапа 11 docs/ROADMAP.md; 0 — не предлагать).
@@ -29,6 +31,33 @@ def learn_hint(state: AppState) -> str:
         return ""
     return ("Я не смог ответить на {} фраз — научите меня: «научи фраза = ответ», "
             "а список пробелов — «чему научиться».".format(total))
+
+
+def note_gap(text: str, reply: str, reason: str, state: AppState) -> str:
+    """Запоминает фразу без ответа и дописывает подсказки самообучения.
+
+    Единый путь «фразы без ответа» (этап 11 + этап 16): счётчик,
+    слепая зона (data/gaps.json — из таких фраз вырастает самообучение)
+    и подсказки. Точная подсказка по горячей зоне (этап 16: фразу
+    спрашивают повторно — Агни сам называет её и просит научить именно
+    её) важнее общей (learn_hint — про все зоны разом): когда срабатывают
+    обе, показывается точная. Ответ по знакомым словам сам просит
+    научить («Научи меня целиком») — точная подсказка его не дублирует,
+    работает общая. Возвращает ответ с подсказкой (или исходный,
+    если подсказок нет).
+
+    Этим же кирпичиком пользуется мастерская (tools/checklib.py,
+    repl_learn) — путь живого диалога один на всех.
+    """
+    state.counters.bump("без ответа")
+    asked = state.gaps.note(text)
+    hint = learn_hint(state)
+    repeated = learn.repeated_hint(text, asked)
+    if repeated and mind.is_fallback(reason):
+        hint = repeated
+    if hint:
+        return reply + "\n" + hint
+    return reply
 
 
 def run(state: AppState) -> None:
@@ -56,11 +85,7 @@ def run(state: AppState) -> None:
             # по знакомым словам (этап 12) тоже не закрывает фразу целиком —
             # правило «не ответили» живёт в одном месте: mind.no_answer.
             if mind.no_answer(reason):
-                state.counters.bump("без ответа")
-                state.gaps.note(text)
-                hint = learn_hint(state)
-                if hint:
-                    reply = reply + "\n" + hint
+                reply = note_gap(text, reply, reason, state)
         else:
             state.counters.bump("команды")
             reason = "команда «{}»".format(text.split()[0].lower())

@@ -136,6 +136,18 @@ def fallback(text: str) -> str:
     )
 
 
+def is_fallback(reason: str) -> bool:
+    """Правда ли, что ответ — запасной (источников не нашлось вовсе).
+
+    Кирпичик этапа 16 docs/ROADMAP.md: запасной ответ и ответ
+    по знакомым словам — оба «без ответа» (no_answer), но различаются
+    для подсказок: ответ по знакомым словам уже сам просит научить
+    («Научи меня целиком: …»), запасной — нет. Одно место, где живёт
+    это различие, чтобы вызывающие не сравнивали строки сами.
+    """
+    return reason.startswith("ничего не подошло")
+
+
 def no_answer(reason: str) -> bool:
     """Правда ли, что ответ не ответил на суть фразы (для слепых зон).
 
@@ -145,8 +157,7 @@ def no_answer(reason: str) -> bool:
     где живёт это правило, — цикл диалога (console/repl.py) спрашивает
     здесь, а не сравнивает строки сам.
     """
-    return reason.startswith("ничего не подошло") or \
-        reason.startswith("знакомые слова")
+    return is_fallback(reason) or reason.startswith("знакомые слова")
 
 
 def answered(phrase: str, state: AppState) -> bool:

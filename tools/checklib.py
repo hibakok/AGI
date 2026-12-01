@@ -62,9 +62,10 @@ def repl_learn(phrase: str, state) -> tuple:
     """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
 
     Общий кирпичик проверок этапов (tools/stage_check.py, tools/
-    stage14_check.py): повторяет путь repl.run для фразы без команды —
-    счётчики, мышление, запись зоны, авто-подсказка. Возвращает
-    (ответ, причина, уверенность).
+    stage14_check.py, tools/stage16_check.py): счётчики, мышление,
+    запись зоны и подсказки самообучения — всё через кирпичик цикла
+    диалога repl.note_gap, чтобы путь живой реплики был один на всех.
+    Возвращает (ответ, причина, уверенность).
     """
     from agi.console import repl
     from agi.core import mind
@@ -72,11 +73,7 @@ def repl_learn(phrase: str, state) -> tuple:
     state.counters.bump("фразы")
     reply, reason, confidence = mind.think_with_source(phrase, state)
     if mind.no_answer(reason):
-        state.counters.bump("без ответа")
-        state.gaps.note(phrase)
-        hint = repl.learn_hint(state)
-        if hint:
-            reply = reply + "\n" + hint
+        reply = repl.note_gap(phrase, reply, reason, state)
     return reply, reason, confidence
 
 
