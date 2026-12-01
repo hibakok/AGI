@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from ..core import gapgroups
+from ..core import gapgroups, mind
 from ..core.state import AppState
 
 # Сколько зон показывать в «чему научиться»: длинные списки утомляют.
@@ -23,7 +23,7 @@ TOP_LIMIT = 10
 def _times_word(count: int) -> str:
     """Слово «раз» в нужной форме: 1 раз, 2 раза, 5 раз, 21 раз.
 
-    Кирпичик русской грамматики (как _paths_word в core/mind.py):
+    Кирпичик русской грамматики (как paths_word в core/facts.py):
     смотрим остаток всего числа, а не последнюю цифру — «11 раз»
     и «21 раз» требуют разной логики.
     """
@@ -126,6 +126,19 @@ def gaps_report(state: AppState) -> str:
     lines.append("— «когда <слова> = <ответ>» — правило по словам")
     lines.append("      (закрывает сразу все зоны, где есть эти слова)")
     return "\n".join(lines)
+
+
+def close_answered(state: AppState) -> int:
+    """Закрывает слепые зоны, которые теперь отвечаются: сколько закрыто.
+
+    Кирпичик этапа 13 docs/ROADMAP.md (знание закрывает зоны): новое
+    знание — факт («запомни») или пара синонимов («синоним») — может
+    закрыть фразы, которые раньше были слепыми зонами. Правило закрытия
+    одно на все источники: фраза закрыта, если у мышления есть теперь
+    полный ответ (mind.answered — то же правило, что у самих зон).
+    Команда честно сообщит число (closed_zones рядом).
+    """
+    return state.gaps.resolve_if(lambda phrase: mind.answered(phrase, state))
 
 
 def close_gap(state: AppState, phrase: str, reply: str) -> str:

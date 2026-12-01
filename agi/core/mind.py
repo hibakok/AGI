@@ -2,17 +2,18 @@
 
 Порядок ответа: сначала точные уроки пользователя (научен — отвечаю
 как учили), потом точные правила пользователя («когда слова — ответ»),
-потом факты из памяти (о них спросили в свободной речи; если значение
-факта ссылается на другие факты — мышление проходит по ссылкам, см.
-core/chain.py; прямого факта нет — пробуем словарь синонимов, см.
-core/synonyms.py), потом уроки по опечатке (лёгкое обобщение, этап 11:
-фраза с 1–2 правками получает ответ похожего урока, но точное знание
-всегда важнее угаданного, поэтому нечёткий урок идёт после точных
-источников, см. core/fuzzy.py), потом врождённые рефлексы (core/
-reflexes.py — приветствие, настроение, благодарность, прощание; каждый
-рефлекс — маленькая функция и одна строка в REFLEXES), потом знакомые
-слова фразы (этап 12, core/wordfacts.py: прямой фразы нет, но часть
-слов знакома — Агни честно делится знанием), потом запасной ответ.
+потом факты из памяти (о них спросили в свободной речи; поиск факта,
+цепочки вниз и вверх и уверенность по длине — соседняя ветвь core/
+facts.py, вынесена из этого файла по лимиту строк; пробуем и словарь
+синонимов, см. core/synonyms.py), потом уроки по опечатке (лёгкое
+обобщение, этап 11: фраза с 1–2 правками получает ответ похожего
+урока, но точное знание всегда важнее угаданного, поэтому нечёткий
+урок идёт после точных источников, см. core/fuzzy.py), потом врождённые
+рефлексы (core/reflexes.py — приветствие, настроение, благодарность,
+прощание; каждый рефлекс — маленькая функция и одна строка в REFLEXES),
+потом знакомые слова фразы (этап 12, core/wordfacts.py: прямой фразы
+нет, но часть слов знакома — Агни честно делится знанием), потом
+запасной ответ.
 
 Если к фразе подошло несколько источников сразу, приоритет выбирает
 ответ (как и раньше), а причина дополнительно объясняет выбор: что ещё
@@ -20,201 +21,16 @@ reflexes.py — приветствие, настроение, благодарн
 
 Уверенность ответа по фактам зависит от длины цепочки (этап 10):
 прямой факт — «уверен», каждая ссылка в цепочке снижает уверенность
-(см. _chain_confidence). Ответ по опечатке честно уверен меньше —
+(см. facts.chain_confidence). Ответ по опечатке честно уверен меньше —
 «скорее уверен» (см. _lesson_reply).
 """
 from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, reflexes, text, wordfacts
+from . import facts, reflexes, text, wordfacts
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
-
-# Вопросные обороты, которые отбрасываются перед поиском факта:
-# «что такое москва» -> ищем факт «москва».
-_QUESTION_PREFIXES = (
-    "что такое",
-    "расскажи про",
-    "расскажи о",
-    "что ты знаешь про",
-    "что ты знаешь о",
-)
-
-
-def _strip_question(key: str) -> str:
-    """Убирает вопросный оборот в начале фразы: «что такое москва» -> «москва».
-
-    Оборот узнаётся по целым словам: «что такое» не тронет фразу
-    «что такое-то». Неизвестный оборот остаётся как есть.
-    """
-    for prefix in _QUESTION_PREFIXES:
-        if key == prefix:
-            return ""
-        if key.startswith(prefix + " "):
-            return key[len(prefix) + 1:].strip()
-    return key
-
-
-def _fact_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, Optional[str]]]:
-    """Ищет факт, о котором спросили в свободной речи.
-
-    Возвращает тройку (ключ, значение, синоним) или None. Синоним —
-    слово пользователя, которое не нашлось в памяти само, но числится
-    в словаре синонимов (см. core/synonyms.py) и привело к чужому ключу:
-    «что такое главный город» с парой «столица = главный город» найдёт
-    факт «столица». Прямое совпадение всегда важнее синонима; синонимы
-    не выдумывают факты — нет факта, нет ответа.
-    """
-    key = _strip_question(text.normalize(phrase))
-    if not key:
-        return None
-    for fact_key, fact_value in state.memory.items():
-        if text.normalize(fact_key) == key:
-            return fact_key, fact_value, None
-    for synonym in state.synonyms.lookup(key):
-        for fact_key, fact_value in state.memory.items():
-            if text.normalize(fact_key) == synonym:
-                return fact_key, fact_value, key
-    return None
-
-
-def _chain_confidence(links: int) -> str:
-    """Уверенность по длине цепочки фактов: длиннее — меньше уверенности.
-
-    Кирпичик этапа 10 docs/ROADMAP.md. Прямой факт (0 продолжений) —
-    «уверен»; одна ссылка — «скорее уверен»; две и больше — «не уверен»
-    (каждый шаг по ссылке — шанс, что цепочка ведёт не туда). Когда
-    путей несколько, уверенность идёт по кратчайшему пути: короткая
-    ветвь — лучшее, что есть у мышления.
-    """
-    if links <= 0:
-        return "уверен"
-    if links == 1:
-        return "скорее уверен"
-    return "не уверен"
-
-
-def _paths_word(count: int) -> str:
-    """Слово «путь» в нужной форме: 1 путь, 2 пути, 5 путей.
-
-    Маленький кирпичик русской грамматики для честного ответа
-    о числе путей (см. _paths_lines).
-    """
-    if count % 10 == 1 and count % 100 != 11:
-        return "путь"
-    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
-        return "пути"
-    return "путей"
-
-
-def _paths_lines(all_paths: List[List[str]], truncated: bool) -> List[str]:
-    """Строки ответа о путях цепочки: один путь — построчно, несколько — списком.
-
-    Кирпичик этапа 10 (подсчёт путей): один путь печатается как раньше
-    («Ещё по цепочке: столица = главный город»), несколько — с числом
-    путей и каждый своей строкой («— столица = главный город -> …»).
-    truncated — обход остановился на пределе путей, ответ честно
-    признаётся, что показал не все.
-    """
-    if not all_paths:
-        return []
-    if len(all_paths) == 1:
-        return ["Ещё по цепочке: {}.".format(step) for step in all_paths[0]]
-    lines = ["Ещё по цепочке — {} {}:".format(len(all_paths), _paths_word(len(all_paths)))]
-    lines += ["— " + " -> ".join(path) for path in all_paths]
-    if truncated:
-        lines.append("…показал не все пути.")
-    return lines
-
-
-def _fact_reply(key: str, value: str, state: AppState,
-                via: Optional[str] = None) -> Tuple[str, str, str]:
-    """Ответ по факту со всеми путями цепочки: (текст, причина, уверенность).
-
-    Кирпичик этапа 9 docs/ROADMAP.md: если слова значения сами являются
-    ключами памяти, к ответу дописываются эти продолжения. Пример: факты
-    «москва = столица россии» и «столица = главный город» дают ответ
-    «Я это помню: москва = столица россии. Ещё по цепочке: столица =
-    главный город». Без продолжений ответ остаётся прежним.
-
-    Этап 10 (подсчёт путей): продолжения ищутся всеми ветвями (chain.
-    paths), ответ показывает каждый путь, а причина называет их число
-    («+2 пути по цепочке»). Уверенность — по кратчайшему пути: чем
-    длиннее самый короткий путь, тем осторожнее ответ.
-
-    via — слово, приведшее к факту через словарь синонимов (None —
-    ключ спросили напрямую): ответ и причина честно говорят об этом.
-    """
-    lines: List[str] = []
-    if via is not None:
-        lines.append("«{}» — синоним «{}» по вашему словарю.".format(via, key))
-    lines.append("Я это помню: {} = {}.".format(key, value))
-    normalized = text.normalize(key)
-    all_paths = chain.paths(state.memory, normalized)
-    truncated = bool(all_paths) and chain.paths_truncated(state.memory, normalized)
-    lines += _paths_lines(all_paths, truncated)
-    # Обратная сторона (этап 10): какие факты ссылаются на сам ключ.
-    upward = chain.referenced_by(state.memory, normalized)
-    if upward:
-        lines.append("На «{}» ссылаются:".format(key))
-        lines += ["— {}".format(one) for one in upward[:_REVERSE_SHOWN]]
-        if len(upward) > _REVERSE_SHOWN:
-            lines.append("…и ещё {}.".format(len(upward) - _REVERSE_SHOWN))
-    reason = "факт из памяти «{}»".format(key)
-    if via is not None:
-        reason += " (через синоним «{}»)".format(via)
-    if all_paths:
-        if len(all_paths) == 1:
-            reason += " (+{} по цепочке)".format(len(all_paths[0]))
-        else:
-            reason += " (+{} {} по цепочке)".format(len(all_paths), _paths_word(len(all_paths)))
-        if truncated:
-            reason += ", показал не все"
-    if upward:
-        reason += " (на «{}» ссылаются ещё {})".format(key, len(upward))
-    shortest = min(len(path) for path in all_paths) if all_paths else 0
-    return "\n".join(lines), reason, _chain_confidence(shortest)
-
-
-# Сколько фактов показывать в ответе по обратной цепочке: длинные списки
-# утомляют, остальные считаются одной строкой «…и ещё N».
-_REVERSE_SHOWN = 5
-
-
-def _reverse_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, List[str]]]:
-    """Факты, чьи значения ссылаются на слово вопроса: (слово, список).
-
-    Кирпичик этапа 10 docs/ROADMAP.md (обратные цепочки): прямой факт
-    не нашёлся — но, может, слово встречается в чужих значениях?
-    «что такое главный город» с фактом «столица = главный город»
-    получит честный ответ: прямого факта нет, но слово встречается.
-    None — слова нет ни в одном значении.
-    """
-    key = _strip_question(text.normalize(phrase))
-    if not key:
-        return None
-    found = chain.referenced_by(state.memory, key)
-    if not found:
-        return None
-    return key, found
-
-
-def _reverse_reply(key: str, found: List[str]) -> Tuple[str, str, str]:
-    """Ответ по обратной цепочке: (текст, причина, уверенность).
-
-    Прямого факта нет, поэтому ответ честно говорит об этом и перечисляет
-    факты, в значениях которых слово встречается (не больше _REVERSE_SHOWN,
-    остальные — строкой «…и ещё N»). Уверенность — «скорее уверен»:
-    факты ваши, но связь выведена, а не дана напрямую.
-    """
-    lines = ["Прямого факта про «{}» нет, но это слово встречается в памяти:".format(key)]
-    lines += ["— {}".format(one) for one in found[:_REVERSE_SHOWN]]
-    if len(found) > _REVERSE_SHOWN:
-        lines.append("…и ещё {}.".format(len(found) - _REVERSE_SHOWN))
-    reason = ("факт по обратной цепочке: слово «{}» встречается в памяти — {}"
-              .format(key, found[0]))
-    return "\n".join(lines), reason, "скорее уверен"
 
 
 def _split_composite(phrase: str) -> List[str]:
@@ -239,7 +55,7 @@ def _split_composite(phrase: str) -> List[str]:
     # Части без вопросных оборотов в середине: «москва и что такое париж»
     # -> обе части получают оборот первой, если он у неё есть.
     first_prefix = ""
-    for prefix in _QUESTION_PREFIXES:
+    for prefix in facts.QUESTION_PREFIXES:
         if head.startswith(prefix + " "):
             first_prefix = prefix + " "
             break
@@ -251,7 +67,7 @@ def _split_composite(phrase: str) -> List[str]:
             # Переносим оборот первой части на остальные, если у части
             # нет своего («что такое москва и париж» -> обе с оборотом).
             own = any(part.startswith(other + " ")
-                     for other in _QUESTION_PREFIXES)
+                     for other in facts.QUESTION_PREFIXES)
             if not own:
                 part = first_prefix + part
         cleaned.append(part)
@@ -330,6 +146,21 @@ def no_answer(reason: str) -> bool:
         reason.startswith("знакомые слова")
 
 
+def answered(phrase: str, state: AppState) -> bool:
+    """Есть ли теперь полный ответ на фразу (для закрытия слепых зон).
+
+    Кирпичик этапа 13 docs/ROADMAP.md. Правило — то же, что у слепых
+    зон (no_answer): фраза закрыта, если мышление нашло для неё полный
+    ответ — урок, правило, факт (с цепочками и синонимами) или рефлекс.
+    Запасной ответ и оглядка по знакомым словам фразу не закрывают:
+    она остаётся зоной, из которой вырастет урок. Так «запомни»
+    и «синоним» закрывают именно те зоны, которые начали отвечаться:
+    знание, закрывшее фразу, закрывает и её зону (console/learn.py,
+    close_answered).
+    """
+    return not no_answer(think_with_source(phrase, state)[1])
+
+
 # Короткие имена источников ответа — для объяснения конфликтов («почему»):
 # именительный падеж (кто главнее) и родительный (главнее чего).
 _SOURCE_TITLES = {
@@ -363,11 +194,11 @@ def _also_matched(phrase: str, state: AppState,
         if rule is not None:
             found.append(("правило", "ваше правило «когда {}»".format(rule[1])))
     if winner != "факт":
-        fact = _fact_lookup(phrase, state)
+        fact = facts.fact_lookup(phrase, state)
         if fact is not None:
             found.append(("факт", "факт «{}»".format(fact[0])))
         else:
-            reverse = _reverse_lookup(phrase, state)
+            reverse = facts.reverse_lookup(phrase, state)
             if reverse is not None:
                 found.append(("факт", "факт по обратной цепочке: {}".format(reverse[1][0])))
     if winner != "рефлекс":
@@ -431,17 +262,17 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     if rule is not None:
         reply, condition = rule
         return reply, "ваше правило «когда {}»".format(condition), "уверен", "правило"
-    fact = _fact_lookup(phrase, state)
+    fact = facts.fact_lookup(phrase, state)
     if fact is not None:
         key, value, via = fact
-        reply, reason, confidence = _fact_reply(key, value, state, via)
+        reply, reason, confidence = facts.fact_reply(key, value, state, via)
         return reply, reason, confidence, "факт"
     similar = state.lessons.lookup_similar(phrase)
     if similar is not None:
         return _lesson_reply(*similar)
-    reverse = _reverse_lookup(phrase, state)
+    reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
-        reply, reason, confidence = _reverse_reply(*reverse)
+        reply, reason, confidence = facts.reverse_reply(*reverse)
         return reply, reason, confidence, "факт"
     words = set(text.normalize(phrase).split())
     for reflex in REFLEXES:

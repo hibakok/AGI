@@ -161,7 +161,15 @@ def cmd_remember(args: str, state: AppState) -> str:
     if not key or not value:
         return "Ключ и значение не должны быть пустыми."
     state.memory.set_fact(key, value)
-    return "Запомнено: {} = {}.".format(key, value)
+    # Факт закрывает слепые зоны, которые теперь отвечаются им (этап 13):
+    # подсказка «чему научиться» советует закрывать зоны фактами — теперь
+    # они правда закрываются. Факт по одному слову зону не закрывает:
+    # фраза целиком всё ещё без ответа (правило — mind.answered).
+    closed = learn.close_answered(state)
+    answer = "Запомнено: {} = {}.".format(key, value)
+    if closed:
+        answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
+    return answer
 
 
 def cmd_recall(args: str, state: AppState) -> str:
@@ -234,9 +242,17 @@ def cmd_synonym(args: str, state: AppState) -> str:
     one, _, other = args.partition("=")
     if not state.synonyms.add(one, other):
         return "Оба слова не должны быть пустыми (и это не одно слово дважды)."
-    return "Синонимы запомнены: «{}» = «{}» (в обе стороны).".format(
+    # Пара синонимов закрывает зоны, фразы которых теперь находят факт
+    # через словарь (этап 13): «что такое сити» с парой «сити = столица»
+    # и фактом «столица» больше не слепая. Правило закрытия — то же,
+    # что у «запомни» (mind.answered).
+    closed = learn.close_answered(state)
+    answer = "Синонимы запомнены: «{}» = «{}» (в обе стороны).".format(
         " ".join(one.split()), " ".join(other.split())
     )
+    if closed:
+        answer += " Эта пара закрыла {}.".format(learn.closed_zones(closed))
+    return answer
 
 
 def cmd_synonyms(args: str, state: AppState) -> str:

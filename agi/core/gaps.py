@@ -22,7 +22,7 @@ save_records из core/storage.py, тихие ошибки, ОЗУ без пут
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from ..system.files import PathLike
 from . import storage, text
@@ -100,6 +100,23 @@ class Gaps:
             return 0
         kept = [item for item in self._items
                 if not condition <= set(item[0].split())]
+        closed = len(self._items) - len(kept)
+        if closed:
+            self._items = kept
+            self._save()
+        return closed
+
+    def resolve_if(self, answered: Callable[[str], bool]) -> int:
+        """Закрывает все зоны, на которые функция отвечает True.
+
+        Кирпичик этапа 13 docs/ROADMAP.md (знание закрывает зоны):
+        answered — функция «фраза → bool», которая говорит, отвечает
+        ли фразу теперь какой-нибудь источник (например, mind.answered —
+        «запомни» и «синоним» так закрывают зоны, которые начали
+        отвечаться). Зона, для которой answered вернул False, остаётся.
+        Возвращает число закрытых зон (0 — ни одна не закрылась).
+        """
+        kept = [item for item in self._items if not answered(item[0])]
         closed = len(self._items) - len(kept)
         if closed:
             self._items = kept
