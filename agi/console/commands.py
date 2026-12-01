@@ -19,13 +19,26 @@ from ..system import info
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
 
-# Команда: варианты имён, описание для «помощь», функция-обработчик.
-Command = namedtuple("Command", ["names", "description", "handler"])
+# Команда: варианты имён, описание для «помощь», группа (тема справки),
+# функция-обработчик. Группа задаётся рядом с командой — добавление новой
+# команды по-прежнему одно изменение в одном месте.
+Command = namedtuple("Command", ["names", "description", "group", "handler"])
+
+# Порядок групп в справке: сверху вниз.
+GROUP_ORDER = (
+    "Диалог",
+    "Память",
+    "Обучение",
+    "Правила",
+    "Цели",
+    "Самонаблюдение",
+    "Программа",
+)
 
 
 def cmd_help(args: str, state: AppState) -> str:
-    """помощь: список всех команд."""
-    return help_text()
+    """помощь [тема]: список команд (всех или одной группы)."""
+    return help_text(args.strip())
 
 
 def cmd_whoami(args: str, state: AppState) -> str:
@@ -37,9 +50,12 @@ def cmd_status(args: str, state: AppState) -> str:
     """статус: самопроверка и состояние программы."""
     checks = run_checks()
     user_lines, agent_lines = state.journal.stats()
+    # Пометка статуса: «+ » — всё хорошо (зелёный), «! » — есть проблемы
+    # (красный). При печати пометка убирается, в журнал не попадает (ui.plain).
+    mark = "+ " if all(one.ok for one in checks) else "! "
     lines = [
         "Состояние:",
-        "— самопроверка: " + summary(checks),
+        mark + "самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
         "— фактов в памяти: {}".format(state.memory.count()),
         "— выученных уроков: {}".format(state.lessons.count()),
@@ -56,7 +72,7 @@ def cmd_status(args: str, state: AppState) -> str:
     ]
     failed = [one.name for one in checks if not one.ok]
     if failed:
-        lines.append("— проблемы: " + ", ".join(failed))
+        lines.append("! проблемы: " + ", ".join(failed))
     return "\n".join(lines)
 
 
@@ -260,25 +276,36 @@ def cmd_exit(args: str, state: AppState) -> str:
 
 
 COMMANDS: List[Command] = [
-    Command(("помощь", "help", "?", "справка"), "список команд", cmd_help),
-    Command(("кто", "about", "whoami"), "кто я такой", cmd_whoami),
-    Command(("статус", "status"), "самопроверка и состояние", cmd_status),
-    Command(("дневник", "diary"), "краткий отчёт о текущей сессии", cmd_diary),
-    Command(("почему", "why"), "откуда взялся последний ответ", cmd_why),
-    Command(("время", "time"), "текущие дата и время", cmd_time),
-    Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение", cmd_remember),
-    Command(("вспомни", "recall"), "вспомнить факт по ключу", cmd_recall),
-    Command(("забудь", "forget"), "удалить факт по ключу", cmd_forget),
-    Command(("память", "memory"), "список всех фактов", cmd_memory),
-    Command(("научи", "teach"), "обучить: научи фраза = ответ", cmd_teach),
-    Command(("уроки", "lessons"), "список выученных фраз и ответов", cmd_lessons),
-    Command(("разучи", "unlearn"), "удалить урок: разучи фраза", cmd_unlearn),
-    Command(("когда", "when"), "правило: когда слова = ответ", cmd_when),
-    Command(("правила", "rules"), "список ваших правил", cmd_rules),
-    Command(("отмени", "cancel"), "удалить правило: отмени слова условия", cmd_cancel),
-    Command(("цель", "goal"), "цель: добавь текст / готово N (см. «цели»)", cmd_goal),
-    Command(("цели", "goals"), "список ваших целей", cmd_goals_list),
-    Command(("выход", "exit", "quit", "q"), "завершить программу", cmd_exit),
+    Command(("помощь", "help", "?", "справка"), "список команд (всех или темы)",
+            "Программа", cmd_help),
+    Command(("кто", "about", "whoami"), "кто я такой", "Диалог", cmd_whoami),
+    Command(("статус", "status"), "самопроверка и состояние",
+            "Самонаблюдение", cmd_status),
+    Command(("дневник", "diary"), "краткий отчёт о текущей сессии",
+            "Самонаблюдение", cmd_diary),
+    Command(("почему", "why"), "откуда взялся последний ответ",
+            "Самонаблюдение", cmd_why),
+    Command(("время", "time"), "текущие дата и время", "Диалог", cmd_time),
+    Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение",
+            "Память", cmd_remember),
+    Command(("вспомни", "recall"), "вспомнить факт по ключу", "Память", cmd_recall),
+    Command(("забудь", "forget"), "удалить факт по ключу", "Память", cmd_forget),
+    Command(("память", "memory"), "список всех фактов", "Память", cmd_memory),
+    Command(("научи", "teach"), "обучить: научи фраза = ответ",
+            "Обучение", cmd_teach),
+    Command(("уроки", "lessons"), "список выученных фраз и ответов",
+            "Обучение", cmd_lessons),
+    Command(("разучи", "unlearn"), "удалить урок: разучи фраза",
+            "Обучение", cmd_unlearn),
+    Command(("когда", "when"), "правило: когда слова = ответ", "Правила", cmd_when),
+    Command(("правила", "rules"), "список ваших правил", "Правила", cmd_rules),
+    Command(("отмени", "cancel"), "удалить правило: отмени слова условия",
+            "Правила", cmd_cancel),
+    Command(("цель", "goal"), "цель: добавь текст / готово N (см. «цели»)",
+            "Цели", cmd_goal),
+    Command(("цели", "goals"), "список ваших целей", "Цели", cmd_goals_list),
+    Command(("выход", "exit", "quit", "q"), "завершить программу",
+            "Программа", cmd_exit),
 ]
 
 # Быстрый поиск команды по любому из её имён (в нижнем регистре).
@@ -298,11 +325,48 @@ def try_handle(text: str, state: AppState) -> Optional[str]:
     return command.handler(rest.strip(), state)
 
 
-def help_text() -> str:
-    """Список всех команд с описаниями."""
-    lines = ["Команды (можно писать в любом регистре):"]
-    for command in COMMANDS:
-        lines.append("— {} — {}".format(" / ".join(command.names), command.description))
+def _match_group(topic: str) -> Optional[str]:
+    """Группа по началу её имени (без учёта регистра) или None.
+
+    «память» и «Пам» найдут группу «Память»; пустая строка ничего не находит.
+    """
+    if not topic:
+        return None
+    lowered = topic.lower()
+    for group in GROUP_ORDER:
+        if group.lower().startswith(lowered):
+            return group
+    return None
+
+
+def _group_lines(group: str) -> List[str]:
+    """Строки справки для одной группы команд (в порядке реестра)."""
+    return ["— {} — {}".format(" / ".join(command.names), command.description)
+            for command in COMMANDS if command.group == group]
+
+
+def help_text(topic: str = "") -> str:
+    """Справка по командам: все группы или одна тема (если узнана).
+
+    Тема — начало имени группы без учёта регистра: «помощь память» покажет
+    группу «Память». Незнакомая тема — перечень доступных тем.
+    """
+    if topic:
+        group = _match_group(topic)
+        if group is None:
+            return ("Темы «{}» нет. Доступные темы: {}.".format(
+                topic, ", ".join(GROUP_ORDER)))
+        lines = ["Команды темы «{}»:".format(group)]
+        lines += _group_lines(group)
+        lines.append("Другие темы: {}.".format(
+            ", ".join(name for name in GROUP_ORDER if name != group)))
+        return "\n".join(lines)
+    lines = ["Команды (можно писать в любом регистре; «помощь тема» — одна группа):"]
+    for group in GROUP_ORDER:
+        lines.append("")
+        lines.append(group + ":")
+        lines += _group_lines(group)
+    lines.append("")
     lines.append("Ещё я понимаю простые фразы: привет, как дела, спасибо, пока — "
                 "то, чему меня научили («научи»), и ваши правила («когда»).")
     return "\n".join(lines)

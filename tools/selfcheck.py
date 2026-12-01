@@ -65,6 +65,55 @@ def check_console() -> None:
            "удалён" in forget and state.memory.get_fact("город") is None, str(forget))
 
 
+def check_interface() -> None:
+    """Интерфейс (этап 6): цветовые пометки статусов и справка по темам."""
+    from agi.console import commands, ui
+    from agi.core.state import AppState
+    from agi.system import paths
+
+    state = AppState(ram=True)
+    expect("интерфейс: пометки статуса убираются из текста",
+           ui.plain("+ успех\n! проблема\nбез пометки") == "успех\nпроблема\nбез пометки")
+    expect("интерфейс: текст без пометок не меняется",
+           ui.plain("просто строка") == "просто строка")
+    expect("интерфейс: приглашение ввода на месте",
+           ui.user_prompt().startswith("Вы>"))
+    status = commands.try_handle("статус", state)
+    marked = any(line.startswith("+ ") or line.startswith("! ")
+                 for line in status.splitlines())
+    expect("интерфейс: «статус» помечен цветом", marked, str(status)[:120])
+    expect("интерфейс: чистый статус содержит самопроверку",
+           "самопроверка" in ui.plain(status))
+    expect("интерфейс: у каждой команды есть группа",
+           all(command.group in commands.GROUP_ORDER for command in commands.COMMANDS))
+    expect("интерфейс: каждая группа непуста",
+           all(any(command.group == group for command in commands.COMMANDS)
+               for group in commands.GROUP_ORDER))
+    full = commands.help_text()
+    expect("интерфейс: полная справка перечисляет все команды",
+           all(command.names[0] in full for command in commands.COMMANDS))
+    memory_help = commands.help_text("память")
+    expect("интерфейс: тема показывает свои команды",
+           "запомни" in memory_help and "вспомни" in memory_help)
+    expect("интерфейс: тема не показывает чужие команды",
+           "отмени" not in memory_help and "дневник" not in memory_help)
+    unknown = commands.help_text("нетакая")
+    expect("интерфейс: незнакомая тема называет доступные",
+           "Память" in unknown and "Диалог" in unknown)
+    expect("интерфейс: «помощь память» работает через реестр",
+           "запомни" in commands.try_handle("помощь память", state))
+    # Сквозной запуск: статус на экране, а журнал — без цветовых пометок.
+    run = _run_program("статус\nвыход\n")
+    journal_file = Path(paths.journal_path())
+    journal_text = journal_file.read_text(encoding="utf-8") if journal_file.exists() else ""
+    expect("интерфейс: живой запуск отвечает статусом",
+           run.returncode == 0 and "самопроверка" in run.stdout,
+           run.stderr.strip()[:200])
+    expect("интерфейс: пометки не попадают в журнал",
+           "самопроверка" in journal_text and "+ самопроверка" not in journal_text,
+           journal_text[:200])
+
+
 def check_mind() -> None:
     """Мышление: рефлексы и запасной ответ."""
     from agi.core import identity, mind
@@ -355,6 +404,7 @@ def main() -> int:
     data_folder = _isolated_data_dir()
     check_core()
     check_console()
+    check_interface()
     check_mind()
     check_learning()
     check_storage()

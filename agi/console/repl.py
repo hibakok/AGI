@@ -37,5 +37,6 @@ def run(state: AppState) -> None:
         # Запоминаем, откуда последний ответ: это покажет «почему».
         state.last_reason = reason
         state.last_confidence = confidence
-        state.journal.write_agent(reply)
+        # Журнал — данные, а не оформление: пометки статуса не пишем.
+        state.journal.write_agent(ui.plain(reply))
         ui.print_reply(reply)

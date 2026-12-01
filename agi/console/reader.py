@@ -4,10 +4,11 @@
 реплики (модуль readline — стандартная библиотека; подключается лениво,
 чтобы не утяжелять запуск). На Windows readline нет — там история просто
 недоступна, программа работает как раньше (см. этап 6 docs/ROADMAP.md).
+Приглашение «Вы> » рисует ui.user_prompt() — цветом, если терминал умеет.
 """
 from __future__ import annotations
 
-PROMPT = "Вы> "
+from . import ui
 
 # История ввода включается один раз (None — ещё не пробовали).
 _history_on = None
@@ -38,8 +39,9 @@ def read_line():
     и превращается в команду «выход».
     """
     try:
-        return input(PROMPT)
+        return input(ui.user_prompt())
     except EOFError:
         return None
     except KeyboardInterrupt:
+        print()  # убрать «повисшее» приглашение перед прощанием
         return "выход"
