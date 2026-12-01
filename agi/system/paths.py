@@ -1,0 +1,28 @@
+"""Пути к данным программы: папка data и файлы в ней.
+
+Нижний слой: модуль только вычисляет пути и ничего не читает и не пишет.
+Папка data лежит рядом с пакетом agi (в корне программы) и в git не
+попадает (см. .gitignore). Переменная окружения AGI_DATA перенаправляет
+данные в другую папку — этим пользуются проверки (tools/selfcheck.py).
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+# Корень программы — папка, в которой лежит пакет agi
+# (на два уровня выше этого файла: agi/system/paths.py -> agi/system -> agi -> корень).
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def data_dir() -> Path:
+    """Папка данных: AGI_DATA, если задана, иначе <корень>/data."""
+    custom = os.environ.get("AGI_DATA")
+    if custom:
+        return Path(custom)
+    return _ROOT / "data"
+
+
+def memory_path() -> Path:
+    """Файл долговременной памяти: data/memory.json."""
+    return data_dir() / "memory.json"

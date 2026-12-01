@@ -7,9 +7,10 @@
 from __future__ import annotations
 
 from collections import namedtuple
+from pathlib import Path
 from typing import Callable, List
 
-from . import identity, mind
+from . import identity, mind, storage
 from .memory import Memory
 from .state import AppState
 from ..system import info
@@ -49,11 +50,25 @@ def check_time() -> Check:
     return Check("время", ok, info.now_string())
 
 
+def check_storage() -> Check:
+    """Хранение: сохранить → перечитать; битый файл — не катастрофа."""
+    import tempfile  # ленивый импорт: старт программы не утяжеляется
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "memory.json"
+        saved = storage.save_facts(path, {"тест": "значение"})
+        ok = saved and storage.load_facts(path) == {"тест": "значение"}
+        path.write_text("{битый json", encoding="utf-8")
+        ok = ok and storage.load_facts(path) == {}
+    return Check("хранение", ok, "сохранение и загрузка фактов")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
     check_mind,
     check_time,
+    check_storage,
 ]
 
 

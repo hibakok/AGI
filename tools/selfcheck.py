@@ -9,8 +9,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,6 +83,32 @@ def check_entry() -> None:
     expect("вход: start.py импортируется", True)
 
 
+def check_storage() -> None:
+    """Хранение: словарь ↔ файл JSON, устойчивость к неприятностям."""
+    from agi.core import storage
+    from agi.core.memory import Memory
+    from agi.system import paths
+
+    path = Path(paths.data_dir()) / "unit.json"
+    expect("хранение: нет файла — память пуста", storage.load_facts(path) == {})
+    expect("хранение: сохранение проходит",
+           storage.save_facts(path, {"город": "Москва"}))
+    expect("хранение: загрузка возвращает факты",
+           storage.load_facts(path) == {"город": "Москва"})
+    path.write_text("{битый json", encoding="utf-8")
+    expect("хранение: битый JSON — память пуста", storage.load_facts(path) == {})
+    path.write_text("[1, 2, 3]", encoding="utf-8")
+    expect("хранение: не словарь — память пуста", storage.load_facts(path) == {})
+    path.write_text('{"город": 5, "имя": "Агни"}', encoding="utf-8")
+    expect("хранение: не-строки отброшены",
+           storage.load_facts(path) == {"имя": "Агни"})
+    first = Memory(path=path)
+    first.set_fact("приветствие", "салют")
+    second = Memory(path=path)
+    expect("хранение: новая память читает сохранённое",
+           second.get_fact("приветствие") == "салют")
+
+
 def _run_program(stdin_text: str):
     """Запускает «python -m agi», подаёт текст на вход, ждёт окончания."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
@@ -107,14 +135,40 @@ def check_e2e() -> None:
     expect("сквозной: рассказ о себе", "Что я уже умею" in second.stdout)
 
 
+def check_persist_e2e() -> None:
+    """Сквозная проверка: факт живёт между запусками программы."""
+    first = _run_program("запомни проверка_запуска = ок\nвыход\n")
+    expect("хранение: программа сохранила факт",
+           first.returncode == 0 and "Запомнено" in first.stdout,
+           first.stderr.strip()[:200])
+    second = _run_program("вспомни проверка_запуска\nвыход\n")
+    expect("хранение: факт пережил перезапуск",
+           "проверка_запуска = ок" in second.stdout)
+
+
+def _isolated_data_dir() -> str:
+    """Временная папка данных, чтобы проверка не трогала данные пользователя.
+
+    Переменная AGI_DATA направляет туда и программу, и её проверки
+    (см. agi/system/paths.py).
+    """
+    folder = tempfile.mkdtemp(prefix="agi_selfcheck_")
+    os.environ["AGI_DATA"] = folder
+    return folder
+
+
 def main() -> int:
     """Запускает все группы проверок и печатает итог."""
     print("Проверка репозитория: " + str(ROOT) + "\n")
+    data_folder = _isolated_data_dir()
     check_core()
     check_console()
     check_mind()
+    check_storage()
     check_entry()
     check_e2e()
+    check_persist_e2e()
+    shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
     if FAIL:
