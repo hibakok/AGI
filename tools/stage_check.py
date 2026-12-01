@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from checklib import expect
+from checklib import expect, mind_reply
 
 
 def check_paths_unit() -> None:
@@ -77,6 +77,36 @@ def check_noanswer_counter() -> None:
     status = commands.try_handle("статус", state)
     expect("без ответа: «статус» показывает счётчик",
            "без ответа" in status, str(status)[:200])
+
+
+def check_fuzzy_lessons() -> None:
+    """Опечатки в уроках (этап 11): обобщение работает через команды."""
+    from agi.console import commands
+    from agi.core import mind
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    commands.try_handle("научи доброе утро = Доброе утро! Чаю?", state)
+    reply = mind_reply(state, "Доброе утроо!!!")
+    expect("опечатки: урок отвечает на фразу с одной правкой",
+           reply == "Доброе утро! Чаю?", str(reply))
+    reply = mind_reply(state, "даброе утроо")
+    expect("опечатки: две правки в длинной фразе тоже отвечают",
+           reply == "Доброе утро! Чаю?", str(reply))
+    reply, reason, confidence = mind.think_with_source("доброе утроо", state)
+    expect("опечатки: «почему» честно называет опечатку",
+           "правк" in reason and confidence == "скорее уверен", str(reason))
+    expect("опечатки: точная фраза — уверенность прежняя",
+           mind.think_with_source("доброе утро", state)[2] == "уверен")
+    # Короткий урок не срабатывает на похожую фразу («дым» — не «дом»).
+    commands.try_handle("научи дом = мой ответ", state)
+    expect("опечатки: короткий урок не узнаётся с опечаткой",
+           "запасной" in mind.think_with_source("дым", state)[1])
+    # Прямое совпадение с уроком, а опечатка — не главное.
+    commands.try_handle("когда доброе = по правилу", state)
+    reply = mind_reply(state, "доброе утроо")
+    expect("опечатки: точное правило главнее нечёткого урока",
+           reply == "по правилу", str(reply))
 
 
 def check_gaps_commands() -> None:

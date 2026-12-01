@@ -450,13 +450,21 @@ CHECKS: List[Callable[[], Check]] = [
 
 
 def run_checks() -> List[Check]:
-    """Выполняет все проверки; упавшая проверка не роняет программу."""
+    """Выполняет все проверки; упавшая проверка не роняет программу.
+
+    Основные проверки — список CHECKS выше; проверки мышления этапа 11
+    (опечатки в уроках) живут в checks_think.py (лимит 500 строк)
+    и подключаются здесь одной строкой.
+    """
     results = []
     for one in CHECKS:
         try:
             results.append(one())
         except Exception as error:
             results.append(Check(one.__name__, False, "исключение: {!r}".format(error)))
+    from .checks_think import run_extra_checks
+
+    results += run_extra_checks()
     return results
 
 

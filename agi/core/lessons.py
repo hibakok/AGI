@@ -5,13 +5,17 @@
     {"фраза (нормализованная)": "ответ", ...}
 Ключ — нормализованная фраза (text.normalize), поэтому «Привет!!»
 и «привет» находят один и тот же урок. Значение — ответ программы.
+
+Этап 11 (лёгкое обобщение): урок срабатывает и на фразу с опечаткой —
+«доброе утроо» получает ответ урока «доброе утро» (lookup_similar +
+core/fuzzy.py, расстояние Левенштейна; прямое совпадение важнее).
 """
 from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import storage, text
+from . import fuzzy, storage, text
 
 
 class Lessons:
@@ -44,6 +48,18 @@ class Lessons:
         Возвращает ответ или None, если фразе не учили.
         """
         return self._items.get(text.normalize(phrase))
+
+    def lookup_similar(self, phrase: str) -> Optional[Tuple[str, str, int]]:
+        """Похожий урок для фразы с опечаткой: (фраза урока, ответ, правки) / None.
+
+        Этап 11 (лёгкое обобщение): прямой lookup не нашёл — пробуем уроки,
+        отличающиеся на 1–2 правки (расстояние Левенштейна, core/fuzzy.py).
+        Порог правок зависит от длины фразы урока: короткие фразы не
+        узнаются по опечатке вовсе, чтобы «дом» не превращался в «дым».
+        Вызов идёт только после прямого miss: точное совпадение всегда
+        важнее нечёткого.
+        """
+        return fuzzy.best_match(text.normalize(phrase), self)
 
     def forget(self, phrase: str) -> bool:
         """Удаляет урок по фразе. True — урок был, False — такого урока нет."""
