@@ -51,7 +51,9 @@ def cmd_learn_what(args: str, state: AppState) -> str:
     """чему научиться [N] [= ответ]: показать слепые зоны и как их закрыть.
 
     Этап 11 docs/ROADMAP.md. Без аргументов — список зон с подсказками
-    («чему научиться»). «чему научиться N» — показать фразу зоны номер N.
+    («чему научиться»). «чему научиться N» — раскрыть зону номер N:
+    фраза + частичное знание по её словам (этап 13: знакомые слова
+    с фактами и незнакомые — учить не вслепую) + способ закрытия.
     «чему научиться N = ответ» — закрыть зону N уроком сразу из списка.
     """
     rest = args.strip()
@@ -69,8 +71,7 @@ def cmd_learn_what(args: str, state: AppState) -> str:
     if not found:
         return "Зоны с номером {} нет (посмотрите «чему научиться»).".format(number)
     if "=" not in rest:
-        return ("Эта зона — «{}». Закройте её так: чему научиться {} = ваш ответ "
-                "(или «научи {} = ваш ответ»).".format(phrase, number, phrase))
+        return learn.gap_details(state, number, phrase)
     _, _, reply = rest.partition("=")
     return learn.close_gap(state, phrase, reply)
 

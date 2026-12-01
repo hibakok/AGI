@@ -28,7 +28,7 @@ start.py / python -m agi
         │
    agi/console     интерфейс: ui (вывод), reader (ввод и история),
                    commands (реестр команд), repl (цикл диалога),
-                   learn (тексты самообучения, этап 11)
+                   learn (тексты самообучения, этапы 11–13)
         │
    agi/core        ядро: identity (модель себя), memory (память),
                    storage (хранение в файл), lessons (уроки пользователя,

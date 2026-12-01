@@ -400,3 +400,63 @@ def check_zone_close_e2e() -> None:
     tail = second.stdout.split("Эта пара закрыла 1 слепую зону.", 1)[1]
     expect("закрытие: зона исчезла и тут",
            "что такое черешня" not in tail, tail[:200])
+
+
+def check_hygiene_e2e() -> None:
+    """Сквозная проверка (этап 13): гигиена слепых зон при старте.
+
+    Зона может «протухнуть»: файлы данных правили вручную или принесли
+    из старой версии — зона висит в списке, а фраза уже отвечает.
+    Имитируем это честно: живой запуск выучивает урок и записывает
+    настоящую зону, потом в data/gaps.json дописывается зона, которую
+    отвечает этот урок. Следующий запуск закрывает её сам: баннер
+    сообщает число, «чему научиться» не тащит решённое из прошлого,
+    закрытие переживает перезапуск, а без протухших зон баннер молчит.
+    Папка данных своя (AGI_DATA), чтобы чужие зоны не путали счёт.
+    """
+    import json
+    import os
+    import shutil
+    import tempfile
+
+    from agi.system import paths
+
+    folder = tempfile.mkdtemp(prefix="agi_hygiene_")
+    saved = os.environ.get("AGI_DATA")
+    os.environ["AGI_DATA"] = folder
+    try:
+        # Живой запуск: урок «эхо» выучен, зона «что такое марс» записана.
+        first = run_program("научи эхо = я тебя слышу\nчто такое марс\nвыход\n")
+        expect("гигиена: подготовка прошла",
+               first.returncode == 0 and "Выучил" in first.stdout,
+               first.stderr.strip()[:200])
+        expect("гигиена: зона и вправду записалась",
+               "что такое марс" in run_program("чему научиться\nвыход\n").stdout)
+        # Ручная правка данных (как будто зона из старой версии):
+        # зона «эхо» уже отвечает уроком, но висит в списке зон.
+        gaps_file = Path(paths.gaps_path())
+        records = json.loads(gaps_file.read_text(encoding="utf-8"))
+        records.append(["эхо", 3])
+        gaps_file.write_text(
+            json.dumps(records, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        second = run_program("чему научиться\nвыход\n")
+        expect("гигиена: баннер сообщает число закрытых",
+               "При старте закрыто слепых зон, которые уже отвечаются: 1"
+               in second.stdout, second.stdout[:300])
+        expect("гигиена: решённая зона не тащится из прошлого",
+               "эхо" not in second.stdout
+               and "что такое марс" in second.stdout,
+               second.stdout[-300:])
+        third = run_program("чему научиться\nвыход\n")
+        expect("гигиена: закрытие пережило перезапуск и баннер молчит",
+               "При старте закрыто" not in third.stdout
+               and "эхо" not in third.stdout,
+               third.stdout[:300])
+    finally:
+        if saved is None:
+            del os.environ["AGI_DATA"]
+        else:
+            os.environ["AGI_DATA"] = saved
+        shutil.rmtree(folder, ignore_errors=True)

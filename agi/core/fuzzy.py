@@ -9,7 +9,9 @@
 Модуль маленький и самостоятельный (как core/text.py): не знает ни про
 консоль, ни про хранение — только про строки. Порог MAX_EDITS защищает
 от ложных срабатываний: фразы из трёх букв не распознаются по опечатке
-(порог для них строже), длинные фразы прощают до двух правок.
+(порог для них строже), длинные фразы прощают до двух правок. Для поиска
+«похожа ли фраза не дальше пары правок» есть быстрый кирпичик within
+(этап 13): он не считает дальние таблицы целиком.
 """
 from __future__ import annotations
 
@@ -71,6 +73,48 @@ def allowed_edits(length: int) -> int:
     return MAX_EDITS
 
 
+def within(one: str, two: str, limit: int) -> int:
+    """Расстояние Левенштейна с потолком: точное, если оно не больше limit.
+
+    Кирпичик скорости (этап 13): когда важно только «похожи ли фразы
+    не дальше limit» — так спрашивает best_match, которому достаточно
+    MAX_EDITS, — полный счёт не нужен. Две экономии: разница длин больше
+    limit означает расстояние заведомо больше (каждый лишний символ —
+    минимум одна правка); а если минимум текущей строки таблицы уже
+    превысил limit, итоговое расстояние только вырастет (любой путь
+    через таблицу проходит каждую строку) — счёт обрывается. Дальше
+    потолка возвращается limit + 1: точное число там вызывающему
+    не нужно, а проверка «> limit» отличает «далеко» без сюрпризов.
+    distance() остаётся точной всегда — ей считают проверок ради.
+    """
+    if abs(len(one) - len(two)) > limit:
+        return limit + 1
+    if one == two:
+        return 0
+    if not one:
+        return len(two)
+    if not two:
+        return len(one)
+    # shorter — внутренняя строка (столбцы), чтобы буфер был короче.
+    if len(two) < len(one):
+        one, two = two, one
+    previous = list(range(len(two) + 1))
+    for index, symbol in enumerate(one, start=1):
+        current = [index]
+        for other_index, other_symbol in enumerate(two, start=1):
+            cost = 0 if symbol == other_symbol else 1
+            best = min(
+                current[-1] + 1,            # вставка
+                previous[other_index] + 1,  # удаление
+                previous[other_index - 1] + cost,  # замена или совпадение
+            )
+            current.append(best)
+        if min(current) > limit:
+            return limit + 1
+        previous = current
+    return previous[-1]
+
+
 def _pair(key: str, reply: str, edits: int) -> Tuple[str, str, int]:
     """Сборка тройки (фраза урока, ответ, правки) — кирпичик читаемости."""
     return key, reply, edits
@@ -85,13 +129,18 @@ def best_match(phrase: str, lessons) -> Optional[Tuple[str, str, int]]:
     правок; при равенстве — алфавитно первый (порядок устойчив, выбор
     не случаен). Уроки, чьи фразы дальше порога allowed_edits, не
     подходят: опечатка не обязана превращать вопрос в чужой урок.
+
+    Правки считает within с потолком MAX_EDITS (этап 13, скорость):
+    далёкие уроки отбрасываются после пары строк таблицы вместо
+    полного счёта, а близкие получают то же точное число, что и
+    раньше — порог allowed_edits никогда не больше MAX_EDITS.
     """
     key = phrase.strip()
     if not key:
         return None
     best: Optional[Tuple[str, str, int]] = None
     for lesson_key, lesson_reply in lessons.items():
-        edits = distance(key, lesson_key)
+        edits = within(key, lesson_key, MAX_EDITS)
         if edits > allowed_edits(len(lesson_key)):
             continue
         if best is None or edits < best[2]:

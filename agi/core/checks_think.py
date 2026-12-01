@@ -24,6 +24,9 @@ def check_fuzzy_lessons() -> Check:
     и «доброо утро» (замена + вставка = две правки), но не превращать
     короткие фразы в чужие уроки («дом» не узнаётся с опечаткой вовсе).
     Прямое совпадение остаётся важнее, «почему» честно называет опечатку.
+    Этап 13 проверяет и кирпичик скорости within: точное расстояние
+    до потолка, limit+1 дальше него (best_match на нём, гигиена зон
+    при старте обязана быть быстрой).
     """
     from . import fuzzy
 
@@ -34,6 +37,16 @@ def check_fuzzy_lessons() -> Check:
     ok = ok and fuzzy.distance("привет", "пирвет") == 2  # перестановка
     ok = ok and fuzzy.distance("привет", "привет") == 0
     ok = ok and fuzzy.distance("", "абв") == 3 and fuzzy.distance("", "") == 0
+    # Кирпичик скорости (этап 13): within даёт точное число до потолка
+    # и limit+1 дальше него — best_match на нём экономит, не искажая выбор.
+    ok = ok and fuzzy.within("кот", "код", 2) == 1
+    ok = ok and fuzzy.within("кот", "коты", 2) == 1
+    ok = ok and fuzzy.within("привет", "пирвет", 2) == 2
+    ok = ok and fuzzy.within("дом", "дом", 2) == 0
+    ok = ok and fuzzy.within("аб", "ба", 5) == 2
+    ok = ok and fuzzy.within("привет", "пока", 2) == 3   # дальше потолка
+    ok = ok and fuzzy.within("длинная фраза", "фраза", 2) == 3  # разница длин
+    ok = ok and fuzzy.within("кот", "код", 0) == 1       # потолок ноль — честен
     # Пороги: короткие фразы не прощают опечаток, длинные — до двух правок.
     ok = ok and fuzzy.allowed_edits(3) == 0
     ok = ok and fuzzy.allowed_edits(5) == 1

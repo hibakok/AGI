@@ -332,6 +332,49 @@ def check_knowledge_closes_zones() -> None:
            "закрыл" not in reply and "Запомнено" in reply, reply)
 
 
+def check_zone_details() -> None:
+    """Детали зоны (этап 13): «чему научиться N» раскрывает частичное знание.
+
+    Зона с частичным ответом (часть слов знакома — есть факты) показывается
+    со знакомыми словами и их фактами и с незнакомыми словами: учить
+    не вслепую. Зона без знакомых слов — как раньше, без блока знания.
+    Синоним знакомого слова зоны тоже показывается как знание.
+    """
+    from agi.console import commands
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    state.memory.set_fact("планета", "небесное тело")
+    repl_learn("что такое красная планета", state)
+    details = commands.try_handle("чему научиться 1", state)
+    expect("детали: зона называется",
+           "Эта зона — «что такое красная планета»." in details,
+           details[:200])
+    expect("детали: знакомое слово со своим фактом",
+           "— про «планета» я знаю: планета = небесное тело." in details,
+           details[:300])
+    expect("детали: незнакомое слово названо честно",
+           "— а про «красная» — не знаю." in details, details[:300])
+    expect("детали: подсказка закрытия на месте",
+           "чему научиться 1 = ваш ответ" in details, details[:300])
+    # Зона без знакомых слов — без блока «уже известно».
+    clean = AppState(ram=True)
+    repl_learn("абракадабра", clean)
+    details = commands.try_handle("чему научиться 1", clean)
+    expect("детали: без знакомых слов — без блока знания",
+           "Эта зона — «абракадабра»." in details
+           and "уже известно" not in details, details[:200])
+    # Синоним знакомого слова зоны — тоже знание.
+    pair = AppState(ram=True)
+    pair.memory.set_fact("апартаменты", "большое жильё")
+    pair.synonyms.add("жилище", "апартаменты")
+    repl_learn("расскажи про уютное жилище", pair)
+    details = commands.try_handle("чему научиться 1", pair)
+    expect("детали: синоним слова зоны — тоже знание",
+           "это синоним «апартаменты»" in details
+           and "большое жильё" in details, details[:300])
+
+
 def repl_learn(phrase: str, state) -> tuple:
     """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
 

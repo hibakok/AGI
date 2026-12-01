@@ -8,12 +8,15 @@ commands.py): показать слепые зоны, подсказать, ка
 формата. Эти функции — часть консоли (ветвь interface), данные зон —
 в ядре (core/gaps.py), а поиск похожих зон — в core/gapgroups.py
 (этап 12: частотный анализ, подсказка «одним правилом — несколько зон»).
+Этап 13 добавил целостность: знание закрывает зоны (close_answered —
+его же зовёт гигиена при старте), а «чему научиться N» раскрывает
+зону с частичным знанием по её словам (gap_details).
 """
 from __future__ import annotations
 
 from typing import List, Tuple
 
-from ..core import gapgroups, mind
+from ..core import gapgroups, mind, wordfacts
 from ..core.state import AppState
 
 # Сколько зон показывать в «чему научиться»: длинные списки утомляют.
@@ -137,8 +140,61 @@ def close_answered(state: AppState) -> int:
     одно на все источники: фраза закрыта, если у мышления есть теперь
     полный ответ (mind.answered — то же правило, что у самих зон).
     Команда честно сообщит число (closed_zones рядом).
+
+    Тот же кирпичик работает при старте программы (main.run) — гигиена
+    зон: данные могли поменяться вне диалога (файлы правили вручную,
+    принесли из старой версии), и зона может уже отвечаться — тогда
+    она закрывается сама, а баннер сообщает число вычищенных.
     """
     return state.gaps.resolve_if(lambda phrase: mind.answered(phrase, state))
+
+
+def zone_known_lines(state: AppState, phrase: str) -> List[str]:
+    """Строки частичного знания зоны: что уже известно по её словам.
+
+    Кирпичик этапа 13 docs/ROADMAP.md: зона может частично отвечаться —
+    часть её слов знакома (есть факты, может и через синоним).
+    Эти строки показывают знакомые слова с их фактами и незнакомые
+    слова — учить не вслепую: видно, какое слово известно, а какого
+    не хватает. Пустой список — знакомых слов нет вовсе (или у них
+    нет фактов): подсказывать нечего, показывается только зона.
+    """
+    found = wordfacts.lookup(state.memory, state.synonyms, phrase)
+    if found is None:
+        return []
+    facts, unknown = found
+    if not facts:
+        return []
+    lines: List[str] = []
+    for key, value, via in facts:
+        if via is not None:
+            lines.append("— про «{}» я знаю (это синоним «{}»): {} = {}."
+                         .format(via, key, key, value))
+        else:
+            lines.append("— про «{}» я знаю: {} = {}.".format(key, key, value))
+    if unknown:
+        lines.append("— а про {} — не знаю.".format(
+            ", ".join("«{}»".format(word) for word in unknown)))
+    return lines
+
+
+def gap_details(state: AppState, number: int, phrase: str) -> str:
+    """Текст «чему научиться N»: зона + известное по её словам + как закрыть.
+
+    Кирпичик этапа 13 docs/ROADMAP.md: пользователь открыл зону
+    из списка — показать и фразу, и частичное знание по словам зоны
+    (zone_known_lines: знакомые слова с фактами, незнакомые — честно),
+    и способ закрытия. Так учить не вслепую: знакомые слова
+    подсказывают, чему именно не хватает.
+    """
+    lines = ["Эта зона — «{}».".format(phrase)]
+    known = zone_known_lines(state, phrase)
+    if known:
+        lines.append("Что уже известно по словам зоны:")
+        lines += known
+    lines.append("Закройте её так: чему научиться {} = ваш ответ "
+                 "(или «научи {} = ваш ответ»).".format(number, phrase))
+    return "\n".join(lines)
 
 
 def close_gap(state: AppState, phrase: str, reply: str) -> str:
