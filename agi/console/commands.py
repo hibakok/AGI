@@ -43,6 +43,9 @@ def cmd_status(args: str, state: AppState) -> str:
         "— время работы: " + info.uptime_string(state.born_monotonic),
         "— фактов в памяти: {}".format(state.memory.count()),
         "— выученных уроков: {}".format(state.lessons.count()),
+        "— целей в списке: {} (незавершённых: {})".format(
+            state.goals.count(), state.goals.open_count()
+        ),
         "— в этой сессии: моих реплик {}, команд {}, фраз {}".format(
             user_lines,
             state.counters.value("команды"),
@@ -153,6 +156,61 @@ def cmd_unlearn(args: str, state: AppState) -> str:
     return "Урока «{}» не было.".format(phrase)
 
 
+def cmd_goal_add(args: str, state: AppState) -> str:
+    """цель добавь текст: добавить цель в список."""
+    number = state.goals.add(args)
+    if number == 0:
+        return "Формат: цель добавь текст цели"
+    return "Цель добавлена: №{} — {}.".format(number, args.strip())
+
+
+def cmd_goals_list(args: str, state: AppState) -> str:
+    """цели: список всех целей с отметками."""
+    if state.goals.count() == 0:
+        return "Целей нет: список пуст."
+    lines = ["Ваши цели ({}):".format(state.goals.count())]
+    for number, text, done in state.goals.items():
+        mark = "[x]" if done else "[ ]"
+        lines.append("— №{} {} {}".format(number, mark, text))
+    open_count = state.goals.open_count()
+    if open_count:
+        lines.append("Незавершённых: {}. Отметить: «цель готово N».".format(open_count))
+    return "\n".join(lines)
+
+
+def cmd_goal_done(args: str, state: AppState) -> str:
+    """цель готово N: отметить цель выполненной."""
+    number = _parse_number(args)
+    if number is None:
+        return "Формат: цель готово N (N — номер цели из списка «цели»)."
+    if not state.goals.mark_done(number):
+        return "Цели с номером {} нет (посмотрите «цели»).".format(number)
+    text = state.goals.items()[number - 1][1]
+    return "Цель №{} выполнена: {}.".format(number, text)
+
+
+def _parse_number(text: str) -> Optional[int]:
+    """Число из текста или None (для «цель готово N»)."""
+    cleaned = text.strip()
+    return int(cleaned) if cleaned.isdigit() else None
+
+
+# Подкоманды «цель»: слово → обработчик (args уже без слова «цель»).
+_GOAL_SUB = {
+    "добавь": cmd_goal_add,
+    "готово": cmd_goal_done,
+}
+
+
+def cmd_goal(args: str, state: AppState) -> str:
+    """цель: маршрутизатор подкоманд (добавь / готово)."""
+    sub, _, rest = args.strip().partition(" ")
+    handler = _GOAL_SUB.get(sub.lower())
+    if handler is None:
+        return "Формат: цель добавь текст — добавить; цель готово N — отметить."
+    return handler(rest, state)
+
+
 def cmd_exit(args: str, state: AppState) -> str:
     """выход: завершить программу."""
     return EXIT_REPLY
@@ -171,6 +229,8 @@ COMMANDS: List[Command] = [
     Command(("научи", "teach"), "обучить: научи фраза = ответ", cmd_teach),
     Command(("уроки", "lessons"), "список выученных фраз и ответов", cmd_lessons),
     Command(("разучи", "unlearn"), "удалить урок: разучи фраза", cmd_unlearn),
+    Command(("цель", "goal"), "цель: добавь текст / готово N (см. «цели»)", cmd_goal),
+    Command(("цели", "goals"), "список ваших целей", cmd_goals_list),
     Command(("выход", "exit", "quit", "q"), "завершить программу", cmd_exit),
 ]
 

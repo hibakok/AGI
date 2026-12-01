@@ -9,6 +9,10 @@ from .core.state import AppState
 def run() -> None:
     """Единая точка запуска: баннер → диалог → прощание."""
     state = AppState()
-    ui.print_banner(identity.intro(state.memory.count(), state.lessons.count()))
+    ui.print_banner(identity.intro(
+        state.memory.count(),
+        state.lessons.count(),
+        state.goals.open_count(),
+    ))
     repl.run(state)
     ui.print_goodbye()

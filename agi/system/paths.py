@@ -36,3 +36,8 @@ def lessons_path() -> Path:
 def journal_path() -> Path:
     """Файл журнала сессии: data/journal.log (см. core/journal.py)."""
     return data_dir() / "journal.log"
+
+
+def goals_path() -> Path:
+    """Файл целей пользователя: data/goals.json (см. core/goals.py)."""
+    return data_dir() / "goals.json"

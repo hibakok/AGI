@@ -157,6 +157,54 @@ def check_journal_e2e() -> None:
            "П: привет" in second.stdout, second.stdout[-200:])
 
 
+def check_goals_commands() -> None:
+    """Цели: добавление, список, отметка — через команды консоли."""
+    from agi.console import commands
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    expect("цели: список изначально пуст",
+           "Целей нет" in commands.try_handle("цели", state))
+    added = commands.try_handle("цель добавь выучить стих", state)
+    expect("цели: «цель добавь» добавляет цель",
+           "Цель добавлена: №1" in added, str(added))
+    commands.try_handle("цель добавь полить цветы", state)
+    listing = commands.try_handle("цели", state)
+    expect("цели: «цели» показывает обе цели",
+           "выучить стих" in listing and "полить цветы" in listing, str(listing)[:200])
+    expect("цели: открытые цели видны в списке",
+           "[ ]" in listing and "Незавершённых: 2" in listing, str(listing)[:200])
+    done = commands.try_handle("цель готово 1", state)
+    expect("цели: «цель готово N» отмечает цель",
+           "выполнена" in done and "выучить стих" in done, str(done))
+    expect("цели: отметка видна в списке", "[x]" in commands.try_handle("цели", state))
+    expect("цели: «статус» показывает цели",
+           "целей в списке" in commands.try_handle("статус", state))
+    expect("цели: несуществующий номер отклоняется",
+           "нет" in commands.try_handle("цель готово 99", state))
+    expect("цели: пустая цель отклоняется",
+           "Формат" in commands.try_handle("цель добавь", state))
+
+
+def check_goals_e2e() -> None:
+    """Сквозная проверка: цели переживают перезапуск, напоминание в баннере."""
+    first = _run_program("цель добавь позвонить маме\nвыход\n")
+    expect("цели: программа добавила цель",
+           first.returncode == 0 and "Цель добавлена" in first.stdout,
+           first.stderr.strip()[:200])
+    second = _run_program("цели\nвыход\n")
+    expect("цели: цель пережила перезапуск",
+           "позвонить маме" in second.stdout, second.stdout[-200:])
+    expect("цели: незавершённая цель видна в баннере",
+           "незавершённых целей" in second.stdout.lower(), second.stdout[:200])
+    third = _run_program("цель готово 1\nвыход\n")
+    expect("цели: цель можно отметить во втором запуске",
+           "выполнена" in third.stdout, third.stdout[-200:])
+    fourth = _run_program("выход\n")
+    expect("цели: выполненная цель не напоминает о себе",
+           "незавершённых целей" not in fourth.stdout.lower(), fourth.stdout[:200])
+
+
 def check_entry() -> None:
     """Точка входа: start.py импортируется без ошибок."""
     import start  # noqa: F401 — достаточно, что импорт проходит
@@ -253,6 +301,8 @@ def main() -> int:
     check_learning_persist_e2e()
     check_journal_commands()
     check_journal_e2e()
+    check_goals_commands()
+    check_goals_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

@@ -11,6 +11,7 @@ import time
 
 from ..system import paths
 from .counters import Counters
+from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
@@ -32,6 +33,9 @@ class AppState:
         # Журнал сессии: реплики диалога в data/journal.log
         # (этап 4 docs/ROADMAP.md — самонаблюдение).
         self.journal = Journal() if ram else Journal(path=paths.journal_path())
+        # Цели пользователя: список «что сделать» в data/goals.json
+        # (этап 5 docs/ROADMAP.md — цели и шаги).
+        self.goals = Goals() if ram else Goals(path=paths.goals_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         self.born_monotonic = time.monotonic()  # момент старта (для «статус»)

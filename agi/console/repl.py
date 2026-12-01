@@ -13,6 +13,7 @@ from . import commands, reader, ui
 
 def run(state: AppState) -> None:
     """Крутит диалог до команды «выход» или конца ввода (Ctrl+D)."""
+    reader.enable_history()  # стрелки вверх/вниз повторяют прежние реплики
     state.journal.start_session()
     while True:
         line = reader.read_line()

@@ -12,6 +12,7 @@ from typing import Callable, List
 
 from . import identity, mind, storage
 from .counters import Counters
+from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
@@ -111,6 +112,27 @@ def check_counters() -> Check:
     return Check("счётчики", ok, "считают события сессии")
 
 
+def check_goals() -> Check:
+    """Цели: добавляются, отмечаются, считаются; битый файл — не беда."""
+    import tempfile  # ленивый импорт: старт программы не утяжеляется
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "goals.json"
+        goals = Goals(path=path)
+        first = goals.add("выучить стих")
+        second = goals.add("полить цветы")
+        ok = first == 1 and second == 2 and goals.open_count() == 2
+        ok = ok and goals.mark_done(1) and goals.open_count() == 1
+        ok = ok and not goals.mark_done(99) and not goals.add("   ")
+        # Цели переживают перезапуск: новая копия читает тот же файл.
+        reread = Goals(path=path)
+        ok = ok and reread.count() == 2 and reread.items()[0] == (1, "выучить стих", True)
+        # Битый файл — не катастрофа: список пуст, программа работает.
+        path.write_text("{битый json", encoding="utf-8")
+        ok = ok and Goals(path=path).count() == 0
+    return Check("цели", ok, "добавление, отметка, сохранение, битый файл")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
@@ -120,6 +142,7 @@ CHECKS: List[Callable[[], Check]] = [
     check_learning,
     check_journal,
     check_counters,
+    check_goals,
 ]
 
 
