@@ -17,3 +17,5 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Быстрая проверка репозитория
         run: python tools/selfcheck.py
+      - name: Замер времени запуска
+        run: python tools/measure.py
