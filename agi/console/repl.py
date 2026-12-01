@@ -1,4 +1,9 @@
-"""Цикл диалога: прочитать строку → команда или мышление → напечатать ответ."""
+"""Цикл диалога: прочитать строку → команда или мышление → напечатать ответ.
+
+Каждая реплика по пути записывается в журнал сессии (core/journal.py)
+и считается счётчиками (core/counters.py) — это «самонаблюдение»
+(этап 4 docs/ROADMAP.md).
+"""
 from __future__ import annotations
 
 from ..core import mind
@@ -8,6 +13,7 @@ from . import commands, reader, ui
 
 def run(state: AppState) -> None:
     """Крутит диалог до команды «выход» или конца ввода (Ctrl+D)."""
+    state.journal.start_session()
     while True:
         line = reader.read_line()
         if line is None:
@@ -15,9 +21,15 @@ def run(state: AppState) -> None:
         text = line.strip()
         if not text:
             continue
+        state.journal.write_user(text)
         reply = commands.try_handle(text, state)
         if reply is commands.EXIT_REPLY:
+            state.journal.write_agent("выход")
             return
         if reply is None:
+            state.counters.bump("фразы")
             reply = mind.think(text, state)
+        else:
+            state.counters.bump("команды")
+        state.journal.write_agent(reply)
         ui.print_reply(reply)

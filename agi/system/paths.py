@@ -31,3 +31,8 @@ def memory_path() -> Path:
 def lessons_path() -> Path:
     """Файл уроков пользователя: data/lessons.json (см. core/lessons.py)."""
     return data_dir() / "lessons.json"
+
+
+def journal_path() -> Path:
+    """Файл журнала сессии: data/journal.log (см. core/journal.py)."""
+    return data_dir() / "journal.log"

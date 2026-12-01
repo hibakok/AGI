@@ -45,7 +45,7 @@ def check_console() -> None:
     from agi.console import commands
     from agi.core.state import AppState
 
-    state = AppState()
+    state = AppState(ram=True)
     expect("консоль: реестр команд не пуст", len(commands.COMMANDS) > 0)
     expect("консоль: у каждой команды есть описание",
            all(command.description for command in commands.COMMANDS))
@@ -70,7 +70,7 @@ def check_mind() -> None:
     from agi.core import identity, mind
     from agi.core.state import AppState
 
-    state = AppState()
+    state = AppState(ram=True)
     expect("мышление: узнаёт приветствие", identity.NAME in mind.think("Привет!!!", state))
     expect("мышление: отвечает на незнакомое", "помощь" in mind.think("ыыы 123", state))
     expect("мышление: пустой ввод не ломает", mind.think("", state) != "")
@@ -81,7 +81,7 @@ def check_learning() -> None:
     from agi.console import commands
     from agi.core.state import AppState
 
-    state = AppState()
+    state = AppState(ram=True)
     expect("обучение: уроков изначально нет", state.lessons.count() == 0)
     commands.try_handle("научи проверка фраза = проверка ответ", state)
     expect("обучение: «научи» сохраняет урок",
@@ -115,6 +115,46 @@ def check_learning_persist_e2e() -> None:
     expect("обучение: урок пережил перезапуск",
            "я тебя слышу" in second.stdout,
            second.stdout[-200:])
+
+
+def check_journal_commands() -> None:
+    """Самонаблюдение: команда «дневник» и счётчики через реестр команд."""
+    from agi.console import commands
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    # Журнал в ОЗУ, как в настоящей сессии: реплики писал бы цикл диалога.
+    state.journal.start_session()
+    state.journal.write_user("привет")
+    state.journal.write_agent(mind_reply(state, "привет"))
+    state.counters.bump("фразы")
+    diary = commands.try_handle("дневник", state)
+    expect("самонаблюдение: «дневник» отвечает",
+           bool(diary) and "Дневник сессии" in diary, str(diary)[:120])
+    expect("самонаблюдение: «дневник» показывает реплики",
+           bool(diary) and "П: привет" in diary, str(diary)[:200])
+    status = commands.try_handle("статус", state)
+    expect("самонаблюдение: «статус» показывает счётчики",
+           bool(status) and "реплик" in status and "фраз" in status, str(status)[:200])
+
+
+def check_journal_e2e() -> None:
+    """Сквозная проверка: журнал пишется на диск и переживает перезапуск."""
+    from agi.system import paths
+
+    first = _run_program("привет\nдневник\nвыход\n")
+    expect("самонаблюдение: «дневник» в живом запуске",
+           first.returncode == 0 and "Дневник сессии" in first.stdout,
+           first.stderr.strip()[:200])
+    journal_file = Path(paths.journal_path())
+    text = journal_file.read_text(encoding="utf-8") if journal_file.exists() else ""
+    expect("самонаблюдение: файл журнала создан",
+           "П: привет" in text and "А:" in text, text[:200])
+    expect("самонаблюдение: строка-разделитель сессии на месте",
+           "=== сессия" in text, text[:100])
+    second = _run_program("дневник\nвыход\n")
+    expect("самонаблюдение: журнал пережил перезапуск",
+           "П: привет" in second.stdout, second.stdout[-200:])
 
 
 def check_entry() -> None:
@@ -211,6 +251,8 @@ def main() -> int:
     check_e2e()
     check_persist_e2e()
     check_learning_persist_e2e()
+    check_journal_commands()
+    check_journal_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

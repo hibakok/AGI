@@ -12,7 +12,8 @@ start.py / python -m agi
         │
    agi/console     ui, reader, commands, repl
         │
-   agi/core        identity, memory, storage, lessons, text, mind, state, selfcheck
+   agi/core        identity, memory, storage, lessons, text, mind, state, selfcheck,
+                   journal (журнал сессии), counters (счётчики сессии)
         │
    agi/system      info, files, paths
 ```
@@ -46,7 +47,7 @@ start.py / python -m agi
 
 | Функция | Вход | Выход | Функция |
 |---|---|---|---|
-| `run(state)` | state: AppState | None | Читает строку; команда → ответ консоли, иначе — мышление; печать ответа; выход по «выход» или EOF |
+| `run(state)` | state: AppState | None | Пишет строку-разделитель в журнал, крутит диалог: каждая реплика пишется в журнал и считается счётчиками; команда → ответ консоли (счётчик «команды»), иначе — мышление (счётчик «фразы»); выход по «выход» или EOF |
 
 ## agi/console/commands.py — реестр команд
 
@@ -56,7 +57,8 @@ start.py / python -m agi
 | `Command` | — | namedtuple | поля: names (варианты имён), description, handler |
 | `cmd_help` | args: str, state | str | список всех команд |
 | `cmd_whoami` | args: str, state | str | рассказ о себе (`identity.about()`) |
-| `cmd_status` | args: str, state | str | самопроверка + время работы + память + окружение |
+| `cmd_status` | args: str, state | str | самопроверка + время работы + память + счётчики сессии + строки журнала + окружение |
+| `cmd_diary` | args: str, state | str | краткий отчёт о сессии: старт, длительность, реплики, команды, фразы + последние строки журнала |
 | `cmd_time` | args: str, state | str | текущие дата и время |
 | `cmd_remember` | args: «ключ = значение», state | str | сохранить факт в память; подсказка формата при ошибке |
 | `cmd_recall` | args: ключ, state | str | значение по ключу или «нет ключа» |
@@ -140,7 +142,35 @@ start.py / python -m agi
 
 | Элемент | Вход | Выход | Функция |
 |---|---|---|---|
-| `AppState` | — | — | данные сессии: `memory` (память, `data/memory.json`), `lessons` (уроки, `data/lessons.json`) и `born_monotonic` (момент старта для «статус») |
+| `AppState(ram=False)` | ram: bool | — | данные сессии: `memory` (память, `data/memory.json`), `lessons` (уроки, `data/lessons.json`), `journal` (журнал, `data/journal.log`), `counters` (счётчики, ОЗУ) и `born_monotonic` (момент старта). `ram=True` — всё только в ОЗУ: файлы не читаются и не пишутся (так работают проверки) |
+
+## agi/core/journal.py — журнал сессии (самонаблюдение)
+
+Формат строки: `[ЧЧ:ММ:СС] П: текст` (пользователь) / `[ЧЧ:ММ:СС] А: текст` (ответ), многострочный ответ склеивается через « \| ». При старте сессии — строка `=== сессия ДД.ММ.ГГГГ ЧЧ:ММ:СС ===`. Файл `data/journal.log` — обычный текст, самообрезается до `max_lines` строк.
+
+| Метод | Вход | Выход | Функция |
+|---|---|---|---|
+| `Journal(path=None, max_lines=MAX_LINES)` | путь к файлу или None, предел строк | — | без пути — реплики только в ОЗУ (кольцевой буфер последних RECENT_LIMIT строк); с путём — каждая реплика сразу дописывается в файл |
+| `Journal.start_session()` | — | None | строка-разделитель «=== сессия … ===» перед началом диалога |
+| `Journal.write_user(text)` | str | None | записать реплику пользователя |
+| `Journal.write_agent(text)` | str | None | записать ответ программы |
+| `Journal.write_note(text, mark="")` | str, str | None | кирпичик записи: одна строка в конец файла; пустой текст пропускается; неудача не роняет программу |
+| `Journal.stats()` | — | (int, int) | сколько реплик пользователя и ответов записано |
+| `Journal.last_entries(limit=10)` | int | список str | последние строки журнала: с файлом — чтение с конца поблочно; без файла — из кольцевого буфера ОЗУ |
+| `Journal.count()` | — | int | сколько всего строк в файле журнала (0 — файла нет) |
+| `Journal._append_line(line)` | str | bool | дописать строку в конец файла (папка создаётся сама) |
+| `Journal._trim_if_needed()` | — | None | если строк больше max_lines — оставить последние (атомарная перезапись) |
+| `_tail(path, limit)` | путь, int | список str | последние строки текстового файла: чтение с конца блоками по 64 КБ, не грузя файл целиком |
+
+## agi/core/counters.py — счётчики сессии (самонаблюдение)
+
+| Метод | Вход | Выход | Функция |
+|---|---|---|---|
+| `Counters()` | — | — | заводит все счётчики с нуля |
+| `Counters.bump(name)` | str | None | увеличить счётчик name на 1 |
+| `Counters.value(name)` | str | int | значение счётчика (0, если не заводился) |
+| `Counters.items()` | — | список пар (str, int) | все счётчики по алфавиту имён |
+| `Counters.count()` | — | int | сколько разных счётчиков заведено |
 
 ## agi/core/mind.py — мышление (свободная речь, не команды)
 
@@ -164,6 +194,8 @@ start.py / python -m agi
 | `check_time()` | — | Check | часы и формат времени |
 | `check_storage()` | — | Check | хранение: сохранить → перечитать во временной папке; битый JSON даёт пустую память |
 | `check_learning()` | — | Check | обучение: урок сохраняется, применяется и забывается |
+| `check_journal()` | — | Check | журнал: реплики пишутся, читаются с конца, самообрезается |
+| `check_counters()` | — | Check | счётчики: увеличиваются, читаются, сортируются |
 | `CHECKS` | — | список функций | все проверки; одно место добавления новых |
 | `run_checks()` | — | список Check | выполняет все; исключение в проверке не роняет программу |
 | `summary(checks)` | список Check | str | итог вида «4/4 пройдено» |
@@ -173,6 +205,7 @@ start.py / python -m agi
 | Функция | Вход | Выход | Функция |
 |---|---|---|---|
 | `now_string()` | — | str | «ДД.ММ.ГГГГ ЧЧ:ММ:СС» |
+| `clock_string()` | — | str | «ЧЧ:ММ:СС» (для строк журнала) |
 | `python_string()` | — | str | «Python 3.x.y» |
 | `platform_string()` | — | str | имя ОС |
 | `format_seconds(seconds)` | float | str | «ЧЧ:ММ:СС» |
@@ -194,6 +227,7 @@ start.py / python -m agi
 | `data_dir()` | — | Path | папка данных: переменная окружения AGI_DATA, если задана, иначе `<корень>/data` |
 | `memory_path()` | — | Path | файл долговременной памяти: `data/memory.json` |
 | `lessons_path()` | — | Path | файл уроков пользователя: `data/lessons.json` |
+| `journal_path()` | — | Path | файл журнала сессии: `data/journal.log` |
 
 ## tools/selfcheck.py — быстрая проверка репозитория (мастерская, не часть программы)
 
@@ -206,6 +240,8 @@ start.py / python -m agi
 | `check_learning()` | — | None | обучение через команды: научи/уроки/разучи, выученный ответ выдаётся на ту же фразу |
 | `mind_reply(state, phrase)` | state, str | str | ответ мышления на фразу, минуя реестр команд (вспомогательный) |
 | `check_learning_persist_e2e()` | — | None | сквозная проверка: урок, выученный одним запуском, работает в следующем |
+| `check_journal_commands()` | — | None | самонаблюдение: «дневник» и «статус» через реестр команд (ОЗУ-состояние) |
+| `check_journal_e2e()` | — | None | сквозная проверка: журнал пишется на диск, разделитель сессии на месте, переживает перезапуск |
 | `check_storage()` | — | None | хранение: словарь ↔ JSON; нет файла, битый JSON, не словарь, не-строки; память перечитывает сохранённое |
 | `check_entry()` | — | None | start.py импортируется без ошибок |
 | `_run_program(stdin_text)` | str | CompletedProcess | запускает `python -m agi`, подаёт ввод, ждёт конца |

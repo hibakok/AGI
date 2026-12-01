@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Callable, List
 
 from . import identity, mind, storage
+from .counters import Counters
+from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
 from .state import AppState
@@ -38,7 +40,7 @@ def check_memory() -> Check:
 
 def check_mind() -> Check:
     """Мышление отвечает и на знакомое, и на незнакомое."""
-    state = AppState()
+    state = AppState(ram=True)
     known = mind.think("Привет!!!", state)
     unknown = mind.think("абракадабра", state)
     ok = identity.NAME in known and "помощь" in unknown
@@ -66,12 +68,47 @@ def check_storage() -> Check:
 
 def check_learning() -> Check:
     """Обучение: урок сохраняется, применяется и забывается."""
-    state = AppState()
+    state = AppState(ram=True)
     state.lessons.teach("тест фраза", "тест ответ")
     used = mind.think("Тест, фраза!!!", state)  # та же фраза, но иначе записана
     ok = used == "тест ответ"
     ok = ok and state.lessons.forget("тест фраза") and mind.think("тест фраза", state) != "тест ответ"
     return Check("обучение", ok, "уроки учатся, применяются и забываются")
+
+
+def check_journal() -> Check:
+    """Журнал: реплики пишутся, читаются с конца, самообрезается."""
+    import tempfile  # ленивый импорт: старт программы не утяжеляется
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "journal.log"
+        journal = Journal(path=path)
+        journal.start_session()
+        journal.write_user("привет")
+        journal.write_agent("Здравствуй!")
+        ok = journal.stats() == (1, 1)
+        entries = journal.last_entries()
+        ok = ok and len(entries) == 3 and entries[-2].endswith("П: привет")
+        ok = ok and entries[-1].endswith("А: Здравствуй!")
+        # Самообрезка: журнал не растёт бесконечно (маленький предел).
+        small = Journal(path=Path(folder) / "small.log", max_lines=5)
+        for i in range(8):
+            small.write_user("реплика {}".format(i))
+        ok = ok and small.count() == 5 and small.last_entries(1)[0].endswith("реплика 7")
+    return Check("журнал", ok, "реплики, чтение с конца, самообрезка")
+
+
+def check_counters() -> Check:
+    """Счётчики: увеличиваются, читаются, сортируются по алфавиту."""
+    counters = Counters()
+    counters.bump("команды")
+    counters.bump("команды")
+    counters.bump("фразы")
+    ok = counters.value("команды") == 2 and counters.value("фразы") == 1
+    ok = ok and counters.value("нет такого") == 0
+    ok = ok and counters.items() == [("команды", 2), ("фразы", 1)]
+    ok = ok and counters.count() == 2
+    return Check("счётчики", ok, "считают события сессии")
 
 
 CHECKS: List[Callable[[], Check]] = [
@@ -81,6 +118,8 @@ CHECKS: List[Callable[[], Check]] = [
     check_time,
     check_storage,
     check_learning,
+    check_journal,
+    check_counters,
 ]
 
 

@@ -1,21 +1,37 @@
-"""Единое состояние приложения: память, уроки и момент запуска."""
+"""Единое состояние приложения: память, уроки, журнал, счётчики.
+
+Все части состояния создаются здесь, в одном месте, — и получают путь
+к своему файлу. Параметр ram=True (или paths=None у отдельной части)
+делает часть «бумажной»: она живёт только в ОЗУ и ничего не пишет
+на диск — так работают проверки и команда «статус».
+"""
 from __future__ import annotations
 
 import time
 
 from ..system import paths
+from .counters import Counters
+from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
 
 
 class AppState:
-    """Все данные, которые живут, пока программа работает."""
+    """Все данные, которые живут, пока программа работает.
 
-    def __init__(self):
-        # Долговременная память: факты загружаются из data/memory.json
-        # и сохраняются при каждом изменении.
-        self.memory = Memory(path=paths.memory_path())
+    ram=True — всё только в ОЗУ (проверки, «статус»: файлы не трогаются).
+    """
+
+    def __init__(self, ram: bool = False):
+        # Долговременная память: факты из data/memory.json
+        # (сохраняются при каждом изменении).
+        self.memory = Memory() if ram else Memory(path=paths.memory_path())
         # Уроки пользователя: «фраза -> ответ» из data/lessons.json
         # (этап 3 docs/ROADMAP.md — простое обучение).
-        self.lessons = Lessons(path=paths.lessons_path())
+        self.lessons = Lessons() if ram else Lessons(path=paths.lessons_path())
+        # Журнал сессии: реплики диалога в data/journal.log
+        # (этап 4 docs/ROADMAP.md — самонаблюдение).
+        self.journal = Journal() if ram else Journal(path=paths.journal_path())
+        # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
+        self.counters = Counters()
         self.born_monotonic = time.monotonic()  # момент старта (для «статус»)

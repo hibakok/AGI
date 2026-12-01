@@ -15,6 +15,11 @@ def now_string() -> str:
     return time.strftime("%d.%m.%Y %H:%M:%S")
 
 
+def clock_string() -> str:
+    """Только текущее время, например «12:30:05» (для строк журнала)."""
+    return time.strftime("%H:%M:%S")
+
+
 def python_string() -> str:
     """Версия Python, например «Python 3.11.2»."""
     return "Python " + platform.python_version()

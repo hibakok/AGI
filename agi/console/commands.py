@@ -36,17 +36,44 @@ def cmd_whoami(args: str, state: AppState) -> str:
 def cmd_status(args: str, state: AppState) -> str:
     """статус: самопроверка и состояние программы."""
     checks = run_checks()
+    user_lines, agent_lines = state.journal.stats()
     lines = [
         "Состояние:",
         "— самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
         "— фактов в памяти: {}".format(state.memory.count()),
         "— выученных уроков: {}".format(state.lessons.count()),
+        "— в этой сессии: моих реплик {}, команд {}, фраз {}".format(
+            user_lines,
+            state.counters.value("команды"),
+            state.counters.value("фразы"),
+        ),
+        "— строк в журнале: {}".format(state.journal.count()),
         "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
     ]
     failed = [one.name for one in checks if not one.ok]
     if failed:
         lines.append("— проблемы: " + ", ".join(failed))
+    return "\n".join(lines)
+
+
+def cmd_diary(args: str, state: AppState) -> str:
+    """дневник: краткий отчёт о текущей сессии."""
+    user_lines, agent_lines = state.journal.stats()
+    entries = state.journal.last_entries()
+    lines = [
+        "Дневник сессии:",
+        "— начата: " + info.now_string(),
+        "— длится: " + info.uptime_string(state.born_monotonic),
+        "— реплик обменяно: {}".format(user_lines + agent_lines),
+        "— команд выполнено: {}".format(state.counters.value("команды")),
+        "— фраз обработано: {}".format(state.counters.value("фразы")),
+    ]
+    if entries:
+        lines.append("— последние реплики:")
+        lines += ["  " + one for one in entries]
+    else:
+        lines.append("— пока ни одной реплики.")
     return "\n".join(lines)
 
 
@@ -135,6 +162,7 @@ COMMANDS: List[Command] = [
     Command(("помощь", "help", "?", "справка"), "список команд", cmd_help),
     Command(("кто", "about", "whoami"), "кто я такой", cmd_whoami),
     Command(("статус", "status"), "самопроверка и состояние", cmd_status),
+    Command(("дневник", "diary"), "краткий отчёт о текущей сессии", cmd_diary),
     Command(("время", "time"), "текущие дата и время", cmd_time),
     Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение", cmd_remember),
     Command(("вспомни", "recall"), "вспомнить факт по ключу", cmd_recall),
