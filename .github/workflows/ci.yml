@@ -19,3 +19,5 @@ jobs:
         run: python tools/selfcheck.py
       - name: Замер времени запуска
         run: python tools/measure.py
+      - name: Замер потребления памяти
+        run: python tools/memcheck.py
