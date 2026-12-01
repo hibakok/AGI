@@ -76,6 +76,47 @@ def check_mind() -> None:
     expect("мышление: пустой ввод не ломает", mind.think("", state) != "")
 
 
+def check_learning() -> None:
+    """Обучение: уроки учатся, применяются и забываются (через команды)."""
+    from agi.console import commands
+    from agi.core.state import AppState
+
+    state = AppState()
+    expect("обучение: уроков изначально нет", state.lessons.count() == 0)
+    commands.try_handle("научи проверка фраза = проверка ответ", state)
+    expect("обучение: «научи» сохраняет урок",
+           state.lessons.lookup("проверка фраза") == "проверка ответ")
+    reply = mind_reply(state, "Проверка, фраза!!!")
+    expect("обучение: выученный ответ выдаётся на ту же фразу",
+           reply == "проверка ответ", str(reply))
+    listing = commands.try_handle("уроки", state)
+    expect("обучение: «уроки» показывает урок",
+           "проверка фраза" in listing, str(listing))
+    unlearned = commands.try_handle("разучи проверка фраза", state)
+    expect("обучение: «разучи» удаляет урок",
+           "забыт" in unlearned and state.lessons.lookup("проверка фраза") is None,
+           str(unlearned))
+
+
+def mind_reply(state, phrase: str) -> str:
+    """Ответ мышления на фразу (уроки + рефлексы), минуя реестр команд."""
+    from agi.core import mind
+
+    return mind.think(phrase, state)
+
+
+def check_learning_persist_e2e() -> None:
+    """Сквозная проверка: урок переживает перезапуск программы."""
+    first = _run_program("научи эхо = я тебя слышу\nвыход\n")
+    expect("обучение: программа выучила урок",
+           first.returncode == 0 and "Выучил" in first.stdout,
+           first.stderr.strip()[:200])
+    second = _run_program("ЭХО!!!\nвыход\n")
+    expect("обучение: урок пережил перезапуск",
+           "я тебя слышу" in second.stdout,
+           second.stdout[-200:])
+
+
 def check_entry() -> None:
     """Точка входа: start.py импортируется без ошибок."""
     import start  # noqa: F401 — достаточно, что импорт проходит
@@ -164,10 +205,12 @@ def main() -> int:
     check_core()
     check_console()
     check_mind()
+    check_learning()
     check_storage()
     check_entry()
     check_e2e()
     check_persist_e2e()
+    check_learning_persist_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

@@ -1,27 +1,21 @@
 """Мышление: ответы на свободную речь (всё, что не команды).
 
-Кирпичики-рефлексы: каждый рефлекс — маленькая функция ответа и одна
-строка в списке REFLEXES. Новый рефлекс добавляется в одном месте.
+Порядок ответа: сначала уроки пользователя (научен — отвечаю как учили),
+потом врождённые рефлексы, потом запасной ответ. Каждый рефлекс —
+маленькая функция ответа и одна строка в списке REFLEXES.
 """
 from __future__ import annotations
 
-import re
 from collections import namedtuple
 from typing import Callable, List
 
-from . import identity
+from . import identity, text
 from .state import AppState
 
 # Рефлекс: any_of — слова-синонимы (в речи должно быть хотя бы одно),
 # all_of — слова, которые должны быть в речи все сразу (для фраз вроде «как дела»),
 # respond — функция ответа.
 Reflex = namedtuple("Reflex", ["any_of", "all_of", "respond"])
-
-
-def normalize(text: str) -> str:
-    """Приводит текст к нижнему регистру и убирает знаки препинания."""
-    cleaned = re.sub(r"[^\w\s]", " ", text.lower())
-    return " ".join(cleaned.split())
 
 
 def _greeting(_: str) -> str:
@@ -72,10 +66,16 @@ def fallback(text: str) -> str:
     )
 
 
-def think(text: str, state: AppState) -> str:
-    """Главный кирпичик мышления: подбирает ответ на свободную речь."""
-    words = set(normalize(text).split())
+def think(phrase: str, state: AppState) -> str:
+    """Главный кирпичик мышления: подбирает ответ на свободную речь.
+
+    Порядок: уроки пользователя -> рефлексы -> запасной ответ.
+    """
+    learned = state.lessons.lookup(phrase)
+    if learned is not None:
+        return learned
+    words = set(text.normalize(phrase).split())
     for reflex in REFLEXES:
         if _matches(reflex, words):
-            return reflex.respond(text)
-    return fallback(text)
+            return reflex.respond(phrase)
+    return fallback(phrase)

@@ -41,6 +41,7 @@ def cmd_status(args: str, state: AppState) -> str:
         "— самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
         "— фактов в памяти: {}".format(state.memory.count()),
+        "— выученных уроков: {}".format(state.lessons.count()),
         "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
     ]
     failed = [one.name for one in checks if not one.ok]
@@ -96,6 +97,35 @@ def cmd_memory(args: str, state: AppState) -> str:
     return "\n".join(lines)
 
 
+def cmd_teach(args: str, state: AppState) -> str:
+    """научи фраза = ответ: привязать ответ к фразе (простое обучение)."""
+    if "=" not in args:
+        return "Формат: научи фраза = ответ"
+    phrase, _, reply = args.partition("=")
+    if not state.lessons.teach(phrase, reply):
+        return "Фраза и ответ не должны быть пустыми."
+    return "Выучил: «{}» -> «{}».".format(" ".join(phrase.split()), " ".join(reply.split()))
+
+
+def cmd_lessons(args: str, state: AppState) -> str:
+    """уроки: список всех выученных фраз и ответов."""
+    if state.lessons.count() == 0:
+        return "Уроков нет: меня ещё ничему не учили."
+    lines = ["Выученные уроки ({}):".format(state.lessons.count())]
+    lines += ["— {} -> {}".format(phrase, reply) for phrase, reply in state.lessons.items()]
+    return "\n".join(lines)
+
+
+def cmd_unlearn(args: str, state: AppState) -> str:
+    """разучи фразу: удалить урок."""
+    phrase = args.strip()
+    if not phrase:
+        return "Формат: разучи фраза"
+    if state.lessons.forget(phrase):
+        return "Урок «{}» забыт.".format(phrase)
+    return "Урока «{}» не было.".format(phrase)
+
+
 def cmd_exit(args: str, state: AppState) -> str:
     """выход: завершить программу."""
     return EXIT_REPLY
@@ -110,6 +140,9 @@ COMMANDS: List[Command] = [
     Command(("вспомни", "recall"), "вспомнить факт по ключу", cmd_recall),
     Command(("забудь", "forget"), "удалить факт по ключу", cmd_forget),
     Command(("память", "memory"), "список всех фактов", cmd_memory),
+    Command(("научи", "teach"), "обучить: научи фраза = ответ", cmd_teach),
+    Command(("уроки", "lessons"), "список выученных фраз и ответов", cmd_lessons),
+    Command(("разучи", "unlearn"), "удалить урок: разучи фраза", cmd_unlearn),
     Command(("выход", "exit", "quit", "q"), "завершить программу", cmd_exit),
 ]
 
@@ -135,5 +168,6 @@ def help_text() -> str:
     lines = ["Команды (можно писать в любом регистре):"]
     for command in COMMANDS:
         lines.append("— {} — {}".format(" / ".join(command.names), command.description))
-    lines.append("Ещё я понимаю простые фразы: привет, как дела, спасибо, пока.")
+    lines.append("Ещё я понимаю простые фразы: привет, как дела, спасибо, пока — "
+                "и то, чему меня научили («научи»).")
     return "\n".join(lines)

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable, List
 
 from . import identity, mind, storage
+from .lessons import Lessons
 from .memory import Memory
 from .state import AppState
 from ..system import info
@@ -63,12 +64,23 @@ def check_storage() -> Check:
     return Check("хранение", ok, "сохранение и загрузка фактов")
 
 
+def check_learning() -> Check:
+    """Обучение: урок сохраняется, применяется и забывается."""
+    state = AppState()
+    state.lessons.teach("тест фраза", "тест ответ")
+    used = mind.think("Тест, фраза!!!", state)  # та же фраза, но иначе записана
+    ok = used == "тест ответ"
+    ok = ok and state.lessons.forget("тест фраза") and mind.think("тест фраза", state) != "тест ответ"
+    return Check("обучение", ok, "уроки учатся, применяются и забываются")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
     check_mind,
     check_time,
     check_storage,
+    check_learning,
 ]
 
 

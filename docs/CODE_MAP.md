@@ -12,7 +12,7 @@ start.py / python -m agi
         │
    agi/console     ui, reader, commands, repl
         │
-   agi/core        identity, memory, storage, mind, state, selfcheck
+   agi/core        identity, memory, storage, lessons, text, mind, state, selfcheck
         │
    agi/system      info, files, paths
 ```
@@ -62,6 +62,9 @@ start.py / python -m agi
 | `cmd_recall` | args: ключ, state | str | значение по ключу или «нет ключа» |
 | `cmd_forget` | args: ключ, state | str | удалить ключ или «нет ключа» |
 | `cmd_memory` | args: str, state | str | список всех фактов (или «память пуста») |
+| `cmd_teach` | args: «фраза = ответ», state | str | сохранить урок (`научи`); подсказка формата при ошибке |
+| `cmd_lessons` | args: str, state | str | список всех уроков (или «уроков нет») |
+| `cmd_unlearn` | args: фраза, state | str | удалить урок (`разучи`) или «урока не было» |
 | `cmd_exit` | args: str, state | str (EXIT_REPLY) | сигнал завершить программу |
 | `COMMANDS` | — | список Command | все команды; одно место добавления новых |
 | `INDEX` | — | dict | поиск команды по любому имени (нижний регистр) |
@@ -89,12 +92,30 @@ start.py / python -m agi
 
 | Элемент | Вход | Выход | Функция |
 |---|---|---|---|
-| `NAME`, `VERSION`, `KIND` | — | str | имя «Агни», версия «0.2.0», род программы |
-| `full_name()` | — | str | «Агни 0.2.0» |
+| `NAME`, `VERSION`, `KIND` | — | str | имя «Агни», версия «0.3.0», род программы |
+| `full_name()` | — | str | «Агни 0.3.0» |
 | `description()` | — | str | короткое описание: кто я и на какой стадии |
 | `abilities()` | — | список str | список умений |
 | `about()` | — | str | развёрнутый ответ «кто ты» (описание + умения) |
-| `intro(facts=0)` | facts: int (число фактов из прошлых встреч) | str | приветствие для баннера; при facts > 0 сообщает, сколько помнит |
+| `intro(facts=0, lessons=0)` | facts: int, lessons: int | str | приветствие для баннера; при facts/lessons > 0 сообщает, сколько помнит фактов и уроков |
+
+## agi/core/text.py — нормализация текста (общий кирпичик)
+
+| Функция | Вход | Выход | Функция |
+|---|---|---|---|
+| `normalize(text)` | str | str | нижний регистр, без знаков препинания, пробелы сжаты: «Привет, мир!» -> «привет мир»; ею пользуются и мышление, и уроки, поэтому одинаковые фразы совпадают |
+
+## agi/core/lessons.py — уроки пользователя (простое обучение)
+
+| Метод | Вход | Выход | Функция |
+|---|---|---|---|
+| `Lessons(path=None)` | path: путь к JSON-файлу или None | — | без пути — уроки только в ОЗУ; с путём — грузятся из файла при создании |
+| `Lessons.teach(phrase, reply)` | str, str | bool | сохранить урок (фраза нормализуется); False — пустая фраза или ответ |
+| `Lessons.lookup(phrase)` | str | str / None | ответ урока по нормализованной фразе или None |
+| `Lessons.forget(phrase)` | str | bool | удалить урок; True — был, False — не было |
+| `Lessons.items()` | — | список пар (str, str) | все уроки по алфавиту фраз |
+| `Lessons.count()` | — | int | число уроков |
+| `Lessons._save()` | — | None | записать уроки в файл, если путь задан; неудача не роняет программу |
 
 ## agi/core/memory.py — память (ОЗУ + файл)
 
@@ -119,19 +140,18 @@ start.py / python -m agi
 
 | Элемент | Вход | Выход | Функция |
 |---|---|---|---|
-| `AppState` | — | — | данные сессии: `memory` (долговременная память, файл `data/memory.json`) и `born_monotonic` (момент старта для «статус») |
+| `AppState` | — | — | данные сессии: `memory` (память, `data/memory.json`), `lessons` (уроки, `data/lessons.json`) и `born_monotonic` (момент старта для «статус») |
 
 ## agi/core/mind.py — мышление (свободная речь, не команды)
 
 | Элемент | Вход | Выход | Функция |
 |---|---|---|---|
 | `Reflex` | — | namedtuple | any_of (слова-синонимы), all_of (все слова фразы), respond (функция ответа) |
-| `normalize(text)` | str | str | нижний регистр, без знаков препинания и лишних пробелов |
 | `_greeting / _mood / _thanks / _farewell` | str (не используется) | str | маленькие ответы-рефлексы |
 | `REFLEXES` | — | список Reflex | все рефлексы; одно место добавления новых |
 | `_matches(reflex, words)` | Reflex, set слов | bool | рефлекс подходит, если есть все слова all_of и хотя бы одно из any_of |
 | `fallback(text)` | str | str | ответ, когда ни один рефлекс не подошёл |
-| `think(text, state)` | str, AppState | str | главный кирпичик: перебрать рефлексы, иначе fallback |
+| `think(phrase, state)` | str, AppState | str | главный кирпичик: сначала уроки пользователя, потом рефлексы, иначе fallback |
 
 ## agi/core/selfcheck.py — самопроверка
 
@@ -143,6 +163,7 @@ start.py / python -m agi
 | `check_mind()` | — | Check | мышление отвечает и на знакомое, и на незнакомое |
 | `check_time()` | — | Check | часы и формат времени |
 | `check_storage()` | — | Check | хранение: сохранить → перечитать во временной папке; битый JSON даёт пустую память |
+| `check_learning()` | — | Check | обучение: урок сохраняется, применяется и забывается |
 | `CHECKS` | — | список функций | все проверки; одно место добавления новых |
 | `run_checks()` | — | список Check | выполняет все; исключение в проверке не роняет программу |
 | `summary(checks)` | список Check | str | итог вида «4/4 пройдено» |
@@ -172,6 +193,7 @@ start.py / python -m agi
 |---|---|---|---|
 | `data_dir()` | — | Path | папка данных: переменная окружения AGI_DATA, если задана, иначе `<корень>/data` |
 | `memory_path()` | — | Path | файл долговременной памяти: `data/memory.json` |
+| `lessons_path()` | — | Path | файл уроков пользователя: `data/lessons.json` |
 
 ## tools/selfcheck.py — быстрая проверка репозитория (мастерская, не часть программы)
 
@@ -181,6 +203,9 @@ start.py / python -m agi
 | `check_core()` | — | None | встроенная самопроверка программы |
 | `check_console()` | — | None | реестр команд; сохранение/вспоминание/удаление факта через команды |
 | `check_mind()` | — | None | рефлексы и запасной ответ |
+| `check_learning()` | — | None | обучение через команды: научи/уроки/разучи, выученный ответ выдаётся на ту же фразу |
+| `mind_reply(state, phrase)` | state, str | str | ответ мышления на фразу, минуя реестр команд (вспомогательный) |
+| `check_learning_persist_e2e()` | — | None | сквозная проверка: урок, выученный одним запуском, работает в следующем |
 | `check_storage()` | — | None | хранение: словарь ↔ JSON; нет файла, битый JSON, не словарь, не-строки; память перечитывает сохранённое |
 | `check_entry()` | — | None | start.py импортируется без ошибок |
 | `_run_program(stdin_text)` | str | CompletedProcess | запускает `python -m agi`, подаёт ввод, ждёт конца |
@@ -188,3 +213,4 @@ start.py / python -m agi
 | `check_persist_e2e()` | — | None | факт, сохранённый одним запуском, читается следующим |
 | `_isolated_data_dir()` | — | str | временная папка данных + AGI_DATA: проверка не трогает данные пользователя |
 | `main()` | — | int | изоляция данных, все проверки, уборка, итог и код выхода (0 — всё хорошо) |
+| `PASS`, `FAIL` | — | списки str | накопленные имена пройденных/упавших проверок |

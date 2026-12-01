@@ -26,3 +26,8 @@ def data_dir() -> Path:
 def memory_path() -> Path:
     """Файл долговременной памяти: data/memory.json."""
     return data_dir() / "memory.json"
+
+
+def lessons_path() -> Path:
+    """Файл уроков пользователя: data/lessons.json (см. core/lessons.py)."""
+    return data_dir() / "lessons.json"
