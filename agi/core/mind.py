@@ -116,7 +116,9 @@ def _chain_confidence(links: int) -> str:
 
     Кирпичик этапа 10 docs/ROADMAP.md. Прямой факт (0 продолжений) —
     «уверен»; одна ссылка — «скорее уверен»; две и больше — «не уверен»
-    (каждый шаг по ссылке — шанс, что цепочка ведёт не туда).
+    (каждый шаг по ссылке — шанс, что цепочка ведёт не туда). Когда
+    путей несколько, уверенность идёт по кратчайшему пути: короткая
+    ветвь — лучшее, что есть у мышления.
     """
     if links <= 0:
         return "уверен"
@@ -125,9 +127,42 @@ def _chain_confidence(links: int) -> str:
     return "не уверен"
 
 
+def _paths_word(count: int) -> str:
+    """Слово «путь» в нужной форме: 1 путь, 2 пути, 5 путей.
+
+    Маленький кирпичик русской грамматики для честного ответа
+    о числе путей (см. _paths_lines).
+    """
+    if count % 10 == 1 and count % 100 != 11:
+        return "путь"
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return "пути"
+    return "путей"
+
+
+def _paths_lines(all_paths: List[List[str]], truncated: bool) -> List[str]:
+    """Строки ответа о путях цепочки: один путь — построчно, несколько — списком.
+
+    Кирпичик этапа 10 (подсчёт путей): один путь печатается как раньше
+    («Ещё по цепочке: столица = главный город»), несколько — с числом
+    путей и каждый своей строкой («— столица = главный город -> …»).
+    truncated — обход остановился на пределе путей, ответ честно
+    признаётся, что показал не все.
+    """
+    if not all_paths:
+        return []
+    if len(all_paths) == 1:
+        return ["Ещё по цепочке: {}.".format(step) for step in all_paths[0]]
+    lines = ["Ещё по цепочке — {} {}:".format(len(all_paths), _paths_word(len(all_paths)))]
+    lines += ["— " + " -> ".join(path) for path in all_paths]
+    if truncated:
+        lines.append("…показал не все пути.")
+    return lines
+
+
 def _fact_reply(key: str, value: str, state: AppState,
                 via: Optional[str] = None) -> Tuple[str, str, str]:
-    """Ответ по факту с продолжением по цепочке: (текст, причина, уверенность).
+    """Ответ по факту со всеми путями цепочки: (текст, причина, уверенность).
 
     Кирпичик этапа 9 docs/ROADMAP.md: если слова значения сами являются
     ключами памяти, к ответу дописываются эти продолжения. Пример: факты
@@ -135,8 +170,10 @@ def _fact_reply(key: str, value: str, state: AppState,
     «Я это помню: москва = столица россии. Ещё по цепочке: столица =
     главный город». Без продолжений ответ остаётся прежним.
 
-    Уверенность зависит от длины цепочки (этап 10): чем больше
-    продолжений, тем меньше уверенности (см. _chain_confidence).
+    Этап 10 (подсчёт путей): продолжения ищутся всеми ветвями (chain.
+    paths), ответ показывает каждый путь, а причина называет их число
+    («+2 пути по цепочке»). Уверенность — по кратчайшему пути: чем
+    длиннее самый короткий путь, тем осторожнее ответ.
 
     via — слово, приведшее к факту через словарь синонимов (None —
     ключ спросили напрямую): ответ и причина честно говорят об этом.
@@ -145,11 +182,12 @@ def _fact_reply(key: str, value: str, state: AppState,
     if via is not None:
         lines.append("«{}» — синоним «{}» по вашему словарю.".format(via, key))
     lines.append("Я это помню: {} = {}.".format(key, value))
-    continued = chain.follow(state.memory, text.normalize(key))
-    for one in continued:
-        lines.append("Ещё по цепочке: {}.".format(one))
+    normalized = text.normalize(key)
+    all_paths = chain.paths(state.memory, normalized)
+    truncated = bool(all_paths) and chain.paths_truncated(state.memory, normalized)
+    lines += _paths_lines(all_paths, truncated)
     # Обратная сторона (этап 10): какие факты ссылаются на сам ключ.
-    upward = chain.referenced_by(state.memory, text.normalize(key))
+    upward = chain.referenced_by(state.memory, normalized)
     if upward:
         lines.append("На «{}» ссылаются:".format(key))
         lines += ["— {}".format(one) for one in upward[:_REVERSE_SHOWN]]
@@ -158,11 +196,17 @@ def _fact_reply(key: str, value: str, state: AppState,
     reason = "факт из памяти «{}»".format(key)
     if via is not None:
         reason += " (через синоним «{}»)".format(via)
-    if continued:
-        reason += " (+{} по цепочке)".format(len(continued))
+    if all_paths:
+        if len(all_paths) == 1:
+            reason += " (+{} по цепочке)".format(len(all_paths[0]))
+        else:
+            reason += " (+{} {} по цепочке)".format(len(all_paths), _paths_word(len(all_paths)))
+        if truncated:
+            reason += ", показал не все"
     if upward:
         reason += " (на «{}» ссылаются ещё {})".format(key, len(upward))
-    return "\n".join(lines), reason, _chain_confidence(len(continued))
+    shortest = min(len(path) for path in all_paths) if all_paths else 0
+    return "\n".join(lines), reason, _chain_confidence(shortest)
 
 
 # Сколько фактов показывать в ответе по обратной цепочке: длинные списки

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from checklib import FAIL, PASS, ROOT, expect, isolated_data_dir, mind_reply, run_program
 import e2e
+import stage_check
 
 
 def check_core() -> None:
@@ -431,6 +432,9 @@ def main() -> int:
     e2e.check_why_e2e()
     check_chains_unit()
     e2e.check_chains_e2e()
+    stage_check.check_paths_unit()
+    e2e.check_paths_e2e()
+    stage_check.check_noanswer_counter()
     e2e.check_composite_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)

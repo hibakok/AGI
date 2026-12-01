@@ -348,6 +348,48 @@ def check_reverse() -> Check:
     return Check("обратные цепочки", ok, "факты, ссылающиеся на слово, тоже отвечают")
 
 
+def check_paths() -> Check:
+    """Подсчёт путей: все ветви цепочки находятся и считаются (этап 10)."""
+    state = AppState(ram=True)
+    state.memory.set_fact("москва", "столица россии")
+    state.memory.set_fact("столица", "главный город")
+    # Одна ветвь — путь один, прежний формат ответа.
+    ok = chain.paths(state.memory, "москва") == [["столица = главный город"]]
+    ok = ok and chain.follow(state.memory, "москва") == ["столица = главный город"]
+    ok = ok and not chain.paths_truncated(state.memory, "москва")
+    reply, reason, _ = mind.think_with_source("что такое москва", state)
+    ok = ok and "Ещё по цепочке: столица = главный город." in reply
+    ok = ok and "+1 по цепочке" in reason
+    # Вторая ветвь: «россии = большая страна» — путей уже два.
+    state.memory.set_fact("россии", "большая страна")
+    ok = ok and len(chain.paths(state.memory, "москва")) == 2
+    reply, reason, confidence = mind.think_with_source("что такое москва", state)
+    ok = ok and "2 пути" in reply and "— столица = главный город" in reply
+    ok = ok and "— россии = большая страна" in reply
+    ok = ok and "+2 пути по цепочке" in reason
+    # Уверенность — по кратчайшему пути: обе ветви длиной 1, значит
+    # «скорее уверен» (а не «не уверен» от суммы шагов).
+    ok = ok and confidence == "скорее уверен"
+    # Ветвление больше предела: показаны не все пути — ответ признаётся.
+    wide = AppState(ram=True)
+    wide.memory.set_fact("исток", "альфа бета гамма дельта")
+    wide.memory.set_fact("альфа", "один")
+    wide.memory.set_fact("бета", "два")
+    wide.memory.set_fact("гамма", "три")
+    wide.memory.set_fact("дельта", "четыре")
+    ok = ok and len(chain.paths(wide.memory, "исток")) == chain.MAX_PATHS
+    ok = ok and chain.paths_truncated(wide.memory, "исток")
+    reply, reason, _ = mind.think_with_source("что такое исток", wide)
+    ok = ok and "показал не все" in reply and "показал не все" in reason
+    # Цикл не зацикливает обход, глубина ограничена — как и раньше.
+    looped = AppState(ram=True)
+    looped.memory.set_fact("зима", "лето")
+    looped.memory.set_fact("лето", "весна")
+    looped.memory.set_fact("весна", "зима")
+    ok = ok and chain.paths(looped.memory, "зима") == [["лето = весна", "весна = зима"]]
+    return Check("подсчёт путей", ok, "все ветви цепочки находятся и считаются")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
@@ -366,6 +408,7 @@ CHECKS: List[Callable[[], Check]] = [
     check_synonyms,
     check_transitive,
     check_reverse,
+    check_paths,
     check_conflicts,
 ]
 

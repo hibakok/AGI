@@ -64,10 +64,11 @@ def cmd_status(args: str, state: AppState) -> str:
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),
-        "— в этой сессии: моих ответов {}, команд {}, фраз {}".format(
+        "— в этой сессии: моих ответов {}, команд {}, фраз {} (без ответа: {})".format(
             agent_lines,
             state.counters.value("команды"),
             state.counters.value("фразы"),
+            state.counters.value("без ответа"),
         ),
         "— строк в журнале: {}".format(state.journal.count()),
         "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
@@ -88,7 +89,10 @@ def cmd_diary(args: str, state: AppState) -> str:
         "— длится: " + info.uptime_string(state.born_monotonic),
         "— реплик обменяно: {}".format(user_lines + agent_lines),
         "— команд выполнено: {}".format(state.counters.value("команды")),
-        "— фраз обработано: {}".format(state.counters.value("фразы")),
+        "— фраз обработано: {} (остались без ответа: {})".format(
+            state.counters.value("фразы"),
+            state.counters.value("без ответа"),
+        ),
     ]
     if entries:
         lines.append("— последние реплики:")

@@ -30,6 +30,10 @@ def run(state: AppState) -> None:
         if reply is None:
             state.counters.bump("фразы")
             reply, reason, confidence = mind.think_with_source(text, state)
+            # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
+            # её считают отдельно: из таких фраз вырастают будущие уроки.
+            if reason.startswith("ничего не подошло"):
+                state.counters.bump("без ответа")
         else:
             state.counters.bump("команды")
             reason = "команда «{}»".format(text.split()[0].lower())
