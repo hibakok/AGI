@@ -13,12 +13,14 @@
 (см. core/mind.py, _fact_lookup). Синонимы не выдумывают: без факта
 ответа не будет, будет честный запасной ответ.
 
-Словарь знает только прямые пары: транзитивность («а = б, б = в» —
-значит «а = в») оставлена будущим этапам, чтобы шаг оставался малым.
+Словарь транзитивен (этап 10 docs/ROADMAP.md): если «а = б» и «б = в»,
+то «а» и «в» — тоже синонимы; поиск идёт по графу пар в ширину и
+никогда не ходит по кругу («в = а» его просто замкнёт). Прямые пары
+в ответе первыми, дальние (через цепочку пар) — за ними.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
 from . import storage, text
@@ -33,6 +35,10 @@ class Synonyms:
         при каждом изменении (см. agi/core/storage.py)."""
         self._path = path
         self._pairs: List[Tuple[str, str]] = []
+        # Кэш соседей по графу пар (слово -> синонимы): строится лениво
+        # при первом поиске, сбрасывается при изменении словаря — так же,
+        # как кэш _ordered у правил (core/scripts.py).
+        self._neighbors_cache: Optional[Dict[str, List[str]]] = None
         if self._path is not None:
             self._pairs = self._parse(storage.load_records(self._path))
 
@@ -51,6 +57,7 @@ class Synonyms:
         # список); повтор в любую сторону не дублируется.
         if (one, two) not in self._pairs and (two, one) not in self._pairs:
             self._pairs.append((one, two))
+            self._neighbors_cache = None  # словарь изменился — кэш соседей устарел
             self._save()
         return True
 
@@ -58,16 +65,40 @@ class Synonyms:
         """Синонимы слова (в обе стороны) или пустой список.
 
         Слово нормализуется: «Главный город!» найдёт пару «столица».
-        Порядок — как пары записывались, без повторов.
+        Поиск транзитивен (этап 10): пары «а = б» и «б = в» дают и «а = в».
+        Прямые синонимы идут первыми, дальние — за ними; по кругу поиск
+        не ходит: каждое слово посещается один раз.
         """
         key = text.normalize(word)
+        if not key:
+            return []
+        neighbors = self._neighbors()
         result: List[str] = []
-        for one, two in self._pairs:
-            if one == key and two not in result:
-                result.append(two)
-            elif two == key and one not in result:
-                result.append(one)
+        frontier = [key]          # слова, чьих соседей проверяем сейчас
+        visited = {key}           # слова, которые уже в ответе или в очереди
+        while frontier:
+            current = frontier.pop(0)
+            for neighbor in neighbors.get(current, []):
+                if neighbor in visited:
+                    continue  # уже видели — цикл в словаре замыкается здесь
+                visited.add(neighbor)
+                result.append(neighbor)
+                frontier.append(neighbor)
         return result
+
+    def _neighbors(self) -> Dict[str, List[str]]:
+        """Индекс «слово -> его прямые синонимы» по всем парам (кэш).
+
+        Кирпичик транзитивного поиска: строится один раз и переиспользуется,
+        пока словарь не изменится (add/forget сбрасывают кэш).
+        """
+        if self._neighbors_cache is None:
+            index: Dict[str, List[str]] = {}
+            for one, two in self._pairs:
+                index.setdefault(one, []).append(two)
+                index.setdefault(two, []).append(one)
+            self._neighbors_cache = index
+        return self._neighbors_cache
 
     def forget(self, word: str) -> bool:
         """Удаляет все пары, в которых слово участвует.
@@ -79,6 +110,7 @@ class Synonyms:
         if len(kept) == len(self._pairs):
             return False
         self._pairs = kept
+        self._neighbors_cache = None  # словарь изменился — кэш соседей устарел
         self._save()
         return True
 

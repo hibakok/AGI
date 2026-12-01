@@ -205,10 +205,20 @@ def check_chains() -> Check:
     looped.memory.set_fact("б", "а")
     ok = ok and chain.follow(looped.memory, "а") in ([], ["б = а"])
     # Ответ мышления дописывает продолжение и объясняет его в «почему».
-    reply, reason, _ = mind.think_with_source("что такое москва", state)
+    reply, reason, confidence = mind.think_with_source("что такое москва", state)
     ok = ok and "столица россии" in reply and "по цепочке" in reply
     ok = ok and "по цепочке" in reason
-    return Check("цепочки", ok, "факт ссылается на факт, цикл не зацикливает")
+    # Уверенность зависит от длины цепочки (этап 10): прямее — твёрже.
+    ok = ok and confidence == "скорее уверен" and "+1 по цепочке" in reason
+    deep = AppState(ram=True)
+    deep.memory.set_fact("москва", "столица россии")
+    deep.memory.set_fact("столица", "главный город")
+    deep.memory.set_fact("город", "населённый пункт")
+    _, reason, confidence = mind.think_with_source("что такое москва", deep)
+    ok = ok and confidence == "не уверен" and "+2 по цепочке" in reason
+    ok = ok and mind.think_with_source("что такое город", deep)[2] == "уверен"
+    return Check("цепочки", ok, "факт ссылается на факт, цикл не зацикливает, "
+                               "уверенность — по длине цепочки")
 
 
 def check_composite() -> Check:
@@ -284,6 +294,60 @@ def check_conflicts() -> Check:
     return Check("конфликты источников", ok, "приоритет объясняется в «почему»")
 
 
+def check_transitive() -> Check:
+    """Транзитивные синонимы: «а = б, б = в» значит «а = в» (этап 10)."""
+    synonyms = Synonyms()
+    synonyms.add("а", "б")
+    synonyms.add("б", "в")
+    # Прямой синоним первым, дальний (через цепочку пар) — за ним.
+    ok = synonyms.lookup("а") == ["б", "в"]
+    ok = ok and synonyms.lookup("в") == ["б", "а"]
+    ok = ok and synonyms.lookup("дерево") == []
+    # Цикл в словаре не зацикливает поиск: «в = а» замыкает граф.
+    looped = Synonyms()
+    looped.add("а", "б")
+    looped.add("б", "в")
+    looped.add("в", "а")
+    ok = ok and sorted(looped.lookup("а")) == ["б", "в"]
+    # Транзитивный синоним ведёт вопрос к факту через две пары.
+    state = AppState(ram=True)
+    state.memory.set_fact("столица", "главный город")
+    state.synonyms.add("столица", "град")
+    state.synonyms.add("град", "сити")
+    reply, reason, _ = mind.think_with_source("Что такое сити?", state)
+    ok = ok and "столица = главный город" in reply and "синоним" in reply
+    ok = ok and "синоним" in reason
+    # Удаление пары размыкает цепочку: дальний синоним больше не находится.
+    state.synonyms.forget("град")
+    ok = ok and "помощь" in mind.think("что такое сити", state)
+    return Check("транзитивные синонимы", ok, "цепочка пар даёт дальние синонимы")
+
+
+def check_reverse() -> Check:
+    """Обратные цепочки: кто ссылается на слово — тоже отвечает (этап 10)."""
+    state = AppState(ram=True)
+    state.memory.set_fact("москва", "столица россии")
+    state.memory.set_fact("столица", "главный город")
+    # Кирпичик: какие факты ссылаются на слово из вопроса.
+    ok = chain.referenced_by(state.memory, "столица") == ["москва = столица россии"]
+    ok = ok and chain.referenced_by(state.memory, "главный город") == ["столица = главный город"]
+    ok = ok and chain.referenced_by(state.memory, "москва") == []
+    ok = ok and chain.referenced_by(state.memory, "столичный") == []
+    # Прямой факт есть: ответ дописывает ссылки вверх («наизнанку»).
+    reply, reason, _ = mind.think_with_source("что такое столица", state)
+    ok = ok and "На «столица» ссылаются" in reply and "москва = столица россии" in reply
+    ok = ok and "ссылаются" in reason
+    # Прямого факта нет — обратная цепочка честно отвечает сама.
+    bare = AppState(ram=True)
+    bare.memory.set_fact("столица", "главный город")
+    reply, reason, confidence = mind.think_with_source("что такое главный город", bare)
+    ok = ok and "Прямого факта" in reply and "столица = главный город" in reply
+    ok = ok and "обратной цепочке" in reason and confidence == "скорее уверен"
+    # Нигде не встречается — прежний честный запасной ответ.
+    ok = ok and "помощь" in mind.think("что такое абориген", bare)
+    return Check("обратные цепочки", ok, "факты, ссылающиеся на слово, тоже отвечают")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
@@ -300,6 +364,8 @@ CHECKS: List[Callable[[], Check]] = [
     check_chains,
     check_composite,
     check_synonyms,
+    check_transitive,
+    check_reverse,
     check_conflicts,
 ]
 

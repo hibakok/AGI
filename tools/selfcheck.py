@@ -162,8 +162,61 @@ def check_synonyms_commands() -> None:
     removed = commands.try_handle("несиноним столица", state)
     expect("синонимы: «несиноним» удаляет пару",
            "удалены" in removed and state.synonyms.count() == 0, str(removed))
-    expect("синонимы: без синонима вопрос честно молчит",
-           "помощь" in mind_reply(state, "что такое главный город"))
+    # Этап 10 (обратные цепочки) изменил поведение: слово «главный город»
+    # встречается в значении факта, поэтому вопрос теперь получает ответ
+    # по обратной цепочке. Смысл проверки прежний: без пары ответ идёт
+    # НЕ через синоним (слова «синоним» в ответе нет).
+    after = mind_reply(state, "что такое главный город")
+    expect("синонимы: без пары ответ идёт не через синоним",
+           "синоним" not in after and "столица = главный город" in after, str(after))
+
+
+def check_transitive_commands() -> None:
+    """Транзитивные синонимы (этап 10): цепочка пар ведёт к факту — через команды."""
+    from agi.console import commands
+    from agi.core import mind
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    commands.try_handle("запомни столица = главный город", state)
+    commands.try_handle("синоним столица = град", state)
+    commands.try_handle("синоним град = сити", state)
+    reply = mind_reply(state, "Что такое сити?")
+    expect("транзитивные: дальний синоним ведёт вопрос к факту",
+           "столица = главный город" in reply and "синоним" in reply, str(reply))
+    reply, reason, _ = mind.think_with_source("что такое сити", state)
+    expect("транзитивные: «почему» честно называет синоним",
+           "через синоним" in reason, str(reason))
+    removed = commands.try_handle("несиноним град", state)
+    expect("транзитивные: размыкание цепочки удаляет дальний путь",
+           "удалены" in removed and "помощь" in mind_reply(state, "что такое сити"),
+           str(removed))
+
+
+def check_reverse_commands() -> None:
+    """Обратные цепочки (этап 10): слово вопроса ищется в чужих значениях."""
+    from agi.core import mind
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    state.memory.set_fact("москва", "столица россии")
+    state.memory.set_fact("столица", "главный город")
+    reply = mind_reply(state, "что такое главный город")
+    expect("обратные: без прямого факта слово ищется в значениях",
+           "Прямого факта" in reply and "столица = главный город" in reply, str(reply))
+    reply, reason, _ = mind.think_with_source("что такое столица", state)
+    expect("обратные: прямой факт дописывает ссылки вверх",
+           "На «столица» ссылаются" in reply and "москва = столица россии" in reply,
+           str(reply)[:200])
+    expect("обратные: «почему» объясняет ссылки вверх",
+           "ссылаются" in reason, str(reason))
+    # Урок главнее: «почему» честно называет и обратный факт проигравшим.
+    conflicted = AppState(ram=True)
+    conflicted.memory.set_fact("столица", "главный город")
+    conflicted.lessons.teach("главный город", "по-урочному")
+    reply, reason, _ = mind.think_with_source("главный город", conflicted)
+    expect("обратные: конфликт с уроком поясняет обратную цепочку",
+           reply == "по-урочному" and "обратной цепочке" in reason, str(reason))
 
 
 def check_conflicts_commands() -> None:
@@ -277,7 +330,7 @@ def check_scripts_commands() -> None:
 
 def check_chains_unit() -> None:
     """Цепочки (этап 9): модульная проверка кирпичиков core/chain.py."""
-    from agi.core import chain
+    from agi.core import chain, mind
     from agi.core.memory import Memory
     from agi.core.state import AppState
 
@@ -301,6 +354,16 @@ def check_chains_unit() -> None:
     reply = mind_reply(state, "что такое москва")
     expect("цепочки: ответ дописывает продолжение",
            "столица россии" in reply and "по цепочке" in reply, str(reply)[:200])
+    # Уверенность по длине цепочки (этап 10): одна ссылка — «скорее уверен»,
+    # две — «не уверен», прямой факт без ссылок — «уверен».
+    _, reason, confidence = mind.think_with_source("что такое москва", state)
+    expect("цепочки: одна ссылка — «скорее уверен»",
+           confidence == "скорее уверен" and "+1 по цепочке" in reason, str(reason))
+    state.memory.set_fact("город", "населённый пункт")
+    expect("цепочки: две ссылки — «не уверен»",
+           mind.think_with_source("что такое москва", state)[2] == "не уверен")
+    expect("цепочки: прямой факт без ссылок — «уверен»",
+           mind.think_with_source("что такое город", state)[2] == "уверен")
 
 
 def check_entry() -> None:
@@ -352,6 +415,10 @@ def main() -> int:
     e2e.check_learning_persist_e2e()
     check_synonyms_commands()
     e2e.check_synonyms_e2e()
+    check_transitive_commands()
+    e2e.check_transitive_e2e()
+    check_reverse_commands()
+    e2e.check_reverse_e2e()
     check_conflicts_commands()
     e2e.check_conflicts_e2e()
     check_journal_commands()
