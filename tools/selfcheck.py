@@ -438,6 +438,8 @@ def main() -> int:
     stage_check.check_gaps_commands()
     e2e.check_gaps_e2e()
     e2e.check_hint_e2e()
+    stage_check.check_gap_groups()
+    e2e.check_similar_e2e()
     e2e.check_composite_e2e()
     stage_check.check_fuzzy_lessons()
     e2e.check_fuzzy_e2e()

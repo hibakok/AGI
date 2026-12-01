@@ -211,6 +211,75 @@ def check_known_words_commands() -> None:
            str(counters.counters.value("без ответа")))
 
 
+def check_gap_groups() -> None:
+    """Похожие зоны (этап 12, частотный анализ): группы и закрытие правилом.
+
+    Зоны с общим словом показываются группой («чему научиться»),
+    стоп-слова и короткие слова группы не собирают, порядок —
+    по пользе. «когда» закрывает все зоны со словами условия и честно
+    сообщает число; без закрытых зон сообщение не появляется.
+    """
+    from agi.console import commands
+    from agi.core import gapgroups
+    from agi.core.gaps import Gaps
+    from agi.core.state import AppState
+
+    # Кирпичик группировки: общее слово собирает зоны, стоп-слова нет.
+    gaps = Gaps()
+    for phrase in ("сколько стоит кофе", "где купить кофе", "абракадабра"):
+        gaps.note(phrase)
+    expect("похожие: общее слово собирает зоны",
+           gapgroups.by_word(gaps) == [("кофе", ["сколько стоит кофе", "где купить кофе"])],
+           str(gapgroups.by_word(gaps)))
+    # Стоп-слова группы не собирают: «сколько» в двух зонах — не тема.
+    questions = Gaps()
+    for phrase in ("сколько стоит кофе", "сколько стоит чай"):
+        questions.note(phrase)
+    words = [word for word, _ in gapgroups.by_word(questions, limit=0)]
+    expect("похожие: «сколько» — стоп-слово, группы не собирает",
+           "сколько" not in words and "стоит" in words, str(words))
+    # Порядок по пользе: больше зон — выше.
+    more = Gaps()
+    for phrase in ("где чайный", "дай чайный", "чайный вкус", "где кофе"):
+        more.note(phrase)
+    top_word, top_phrases = gapgroups.by_word(more)[0]
+    expect("похожие: более полезная группа выше", top_word == "чайный",
+           str(gapgroups.by_word(more)))
+    # «чему научиться» показывает группу, «когда» закрывает обе зоны.
+    state = AppState(ram=True)
+    for phrase in ("сколько стоит кофе", "где купить кофе", "абракадабра"):
+        repl_learn(phrase, state)
+    report = commands.try_handle("чему научиться", state)
+    expect("похожие: «чему научиться» показывает группу",
+           "Похожие зоны" in report and "«кофе» (2 зоны)" in report
+           and "сколько стоит кофе" in report and "где купить кофе" in report,
+           report[:300])
+    # «запомни» создаёт факт, но зона остаётся (факт = прямой ответ,
+    # правило = ответ по словам; проверяем, что зона не закрывается зря).
+    answer = commands.try_handle("когда кофе = кофе — это напиток", state)
+    expect("похожие: «когда» закрывает обе зоны разом",
+           "Оно закрыло 2 слепые зоны." in answer, answer)
+    expect("похожие: посторонняя зона остаётся",
+           "абракадабра" in commands.try_handle("чему научиться", state))
+    expect("похожие: группы исчезают после закрытия",
+           "Похожие зоны" not in commands.try_handle("чему научиться", state))
+    # Правило с двумя словами закрывает только зоны с обоими словами.
+    two = AppState(ram=True)
+    for phrase in ("сколько стоит кофе", "где купить кофе", "кофе с молоком"):
+        repl_learn(phrase, two)
+    reply = commands.try_handle("когда кофе с молоком = топ", two)
+    expect("похожие: правило из двух слов закрывает точнее",
+           "Оно закрыло 1 слепую зону." in reply
+           and two.gaps.items() == [("сколько стоит кофе", 1), ("где купить кофе", 1)],
+           reply + str(two.gaps.items()))
+    # Правило без попаданий не хвастается закрытием.
+    quiet = AppState(ram=True)
+    repl_learn("абракадабра", quiet)
+    reply = commands.try_handle("когда совсеем другое = пусто", quiet)
+    expect("похожие: без закрытых зон — без сообщения",
+           "закрыло" not in reply and "Правило запомнено" in reply, reply)
+
+
 def repl_learn(phrase: str, state) -> tuple:
     """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
 

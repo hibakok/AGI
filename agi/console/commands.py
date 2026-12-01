@@ -266,9 +266,16 @@ def cmd_when(args: str, state: AppState) -> str:
     condition, _, reply = args.partition("=")
     if not state.scripts.add(condition, reply):
         return "Слова условия и ответ не должны быть пустыми."
-    return "Правило запомнено: когда «{}» -> «{}».".format(
+    # Правило закрывает слепые зоны, содержащие слова условия (этап 12,
+    # частотный анализ): зона со словами условия больше не слепая —
+    # правило отвечает на неё, как и на любую другую такую речь.
+    closed = state.gaps.resolve_matching(condition.split())
+    answer = "Правило запомнено: когда «{}» -> «{}».".format(
         " ".join(condition.split()), " ".join(reply.split())
     )
+    if closed:
+        answer += " Оно закрыло {}.".format(learn.closed_zones(closed))
+    return answer
 
 
 def cmd_rules(args: str, state: AppState) -> str:

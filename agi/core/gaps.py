@@ -84,6 +84,28 @@ class Gaps:
         self._save()
         return True
 
+    def resolve_matching(self, words) -> int:
+        """Закрывает все зоны, которым подходит правило с условием words.
+
+        Кирпичик этапа 12 (частотный анализ): правило «когда слова =
+        ответ» срабатывает на любую речь со всеми словами условия —
+        значит, слепые зоны, содержащие эти слова, больше не слепые:
+        их закрывает само правило. Слова нормализуются и сравниваются
+        с нормализованными фразами зон, как это делает поиск правил
+        (Scripts.lookup в core/scripts.py). Возвращает число закрытых
+        зон; 0 — ни одна зона не содержит все слова условия.
+        """
+        condition = set(text.normalize(" ".join(words)).split())
+        if not condition:
+            return 0
+        kept = [item for item in self._items
+                if not condition <= set(item[0].split())]
+        closed = len(self._items) - len(kept)
+        if closed:
+            self._items = kept
+            self._save()
+        return closed
+
     def items(self) -> List[Tuple[str, int]]:
         """Все зоны списком (фраза, счётчик) в порядке появления."""
         return list(self._items)
