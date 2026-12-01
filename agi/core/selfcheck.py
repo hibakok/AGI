@@ -1,0 +1,74 @@
+"""Самопроверка: короткие проверки каждой ветви программы.
+
+Используется командой «статус» и инструментом tools/selfcheck.py.
+Каждая проверка — маленький кирпичик-функция; новая проверка
+добавляется одной строкой в список CHECKS.
+"""
+from __future__ import annotations
+
+from collections import namedtuple
+from typing import Callable, List
+
+from . import identity, mind
+from .memory import Memory
+from .state import AppState
+from ..system import info
+
+# Результат проверки: имя, прошла ли (ok), пояснение.
+Check = namedtuple("Check", ["name", "ok", "detail"])
+
+
+def check_identity() -> Check:
+    """Модель себя заполнена: имя, версия, описание, умения."""
+    ok = bool(identity.NAME and identity.VERSION
+               and identity.about() and identity.abilities())
+    return Check("модель себя", ok, "{} {}".format(identity.NAME, identity.VERSION))
+
+
+def check_memory() -> Check:
+    """Память: сохранить → прочитать → удалить."""
+    memory = Memory()
+    memory.set_fact("тест", "значение")
+    ok = memory.get_fact("тест") == "значение" and memory.count() == 1
+    ok = ok and memory.forget("тест") and memory.get_fact("тест") is None
+    return Check("память", ok, "сохранить-прочитать-удалить работает")
+
+
+def check_mind() -> Check:
+    """Мышление отвечает и на знакомое, и на незнакомое."""
+    state = AppState()
+    known = mind.think("Привет!!!", state)
+    unknown = mind.think("абракадабра", state)
+    ok = identity.NAME in known and "помощь" in unknown
+    return Check("мышление", ok, "рефлексы и запасной ответ на месте")
+
+
+def check_time() -> Check:
+    """Часы и формат времени."""
+    ok = len(info.now_string()) >= 16 and info.format_seconds(3725) == "01:02:05"
+    return Check("время", ok, info.now_string())
+
+
+CHECKS: List[Callable[[], Check]] = [
+    check_identity,
+    check_memory,
+    check_mind,
+    check_time,
+]
+
+
+def run_checks() -> List[Check]:
+    """Выполняет все проверки; упавшая проверка не роняет программу."""
+    results = []
+    for one in CHECKS:
+        try:
+            results.append(one())
+        except Exception as error:
+            results.append(Check(one.__name__, False, "исключение: {!r}".format(error)))
+    return results
+
+
+def summary(checks: List[Check]) -> str:
+    """Итог одной строкой, например «4/4 пройдено»."""
+    ok_count = sum(1 for one in checks if one.ok)
+    return "{}/{} пройдено".format(ok_count, len(checks))

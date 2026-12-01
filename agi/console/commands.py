@@ -1,0 +1,139 @@
+"""Команды консоли: реестр «имя → описание + обработчик».
+
+Добавить команду — три маленьких действия:
+    1) написать функцию-кирпичик cmd_имя(args, state) -> str;
+    2) добавить Command(...) в список COMMANDS;
+    3) описать её в docs/CODE_MAP.md.
+Больше нигде менять не нужно: справка и проверки подхватят сами.
+"""
+from __future__ import annotations
+
+from collections import namedtuple
+from typing import List, Optional
+
+from ..core import identity
+from ..core.selfcheck import run_checks, summary
+from ..core.state import AppState
+from ..system import info
+
+# Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
+EXIT_REPLY = "__ВЫХОД__"
+
+# Команда: варианты имён, описание для «помощь», функция-обработчик.
+Command = namedtuple("Command", ["names", "description", "handler"])
+
+
+def cmd_help(args: str, state: AppState) -> str:
+    """помощь: список всех команд."""
+    return help_text()
+
+
+def cmd_whoami(args: str, state: AppState) -> str:
+    """кто ты: рассказ о себе."""
+    return identity.about()
+
+
+def cmd_status(args: str, state: AppState) -> str:
+    """статус: самопроверка и состояние программы."""
+    checks = run_checks()
+    lines = [
+        "Состояние:",
+        "— самопроверка: " + summary(checks),
+        "— время работы: " + info.uptime_string(state.born_monotonic),
+        "— фактов в памяти: {}".format(state.memory.count()),
+        "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
+    ]
+    failed = [one.name for one in checks if not one.ok]
+    if failed:
+        lines.append("— проблемы: " + ", ".join(failed))
+    return "\n".join(lines)
+
+
+def cmd_time(args: str, state: AppState) -> str:
+    """время: текущие дата и время."""
+    return "Сейчас " + info.now_string() + "."
+
+
+def cmd_remember(args: str, state: AppState) -> str:
+    """запомни ключ = значение: сохранить факт в память."""
+    if "=" not in args:
+        return "Формат: запомни ключ = значение"
+    key, _, value = args.partition("=")
+    key, value = key.strip(), value.strip()
+    if not key or not value:
+        return "Ключ и значение не должны быть пустыми."
+    state.memory.set_fact(key, value)
+    return "Запомнено: {} = {}.".format(key, value)
+
+
+def cmd_recall(args: str, state: AppState) -> str:
+    """вспомни ключ: вернуть факт из памяти."""
+    key = args.strip()
+    if not key:
+        return "Формат: вспомни ключ"
+    value = state.memory.get_fact(key)
+    if value is None:
+        return "В памяти нет ключа «{}».".format(key)
+    return "{} = {}.".format(key, value)
+
+
+def cmd_forget(args: str, state: AppState) -> str:
+    """забудь ключ: удалить факт из памяти."""
+    key = args.strip()
+    if not key:
+        return "Формат: забудь ключ"
+    if state.memory.forget(key):
+        return "Ключ «{}» удалён из памяти.".format(key)
+    return "В памяти нет ключа «{}».".format(key)
+
+
+def cmd_memory(args: str, state: AppState) -> str:
+    """память: список всех фактов."""
+    if state.memory.count() == 0:
+        return "Память пуста."
+    lines = ["Факты в памяти ({}):".format(state.memory.count())]
+    lines += ["— {} = {}".format(key, value) for key, value in state.memory.items()]
+    return "\n".join(lines)
+
+
+def cmd_exit(args: str, state: AppState) -> str:
+    """выход: завершить программу."""
+    return EXIT_REPLY
+
+
+COMMANDS: List[Command] = [
+    Command(("помощь", "help", "?", "справка"), "список команд", cmd_help),
+    Command(("кто", "about", "whoami"), "кто я такой", cmd_whoami),
+    Command(("статус", "status"), "самопроверка и состояние", cmd_status),
+    Command(("время", "time"), "текущие дата и время", cmd_time),
+    Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение", cmd_remember),
+    Command(("вспомни", "recall"), "вспомнить факт по ключу", cmd_recall),
+    Command(("забудь", "forget"), "удалить факт по ключу", cmd_forget),
+    Command(("память", "memory"), "список всех фактов", cmd_memory),
+    Command(("выход", "exit", "quit", "q"), "завершить программу", cmd_exit),
+]
+
+# Быстрый поиск команды по любому из её имён (в нижнем регистре).
+INDEX = {name: command for command in COMMANDS for name in command.names}
+
+
+def try_handle(text: str, state: AppState) -> Optional[str]:
+    """Если текст начинается с команды — выполняет её и возвращает ответ.
+
+    Возвращает None, если это не команда (тогда отвечает мышление).
+    Возвращаемое EXIT_REPLY означает «завершить диалог» (сравнение по is).
+    """
+    first, _, rest = text.strip().partition(" ")
+    command = INDEX.get(first.lower())
+    if command is None:
+        return None
+    return command.handler(rest.strip(), state)
+
+
+def help_text() -> str:
+    """Список всех команд с описаниями."""
+    lines = ["Команды (можно писать в любом регистре):"]
+    for command in COMMANDS:
+        lines.append("— {} — {}".format(" / ".join(command.names), command.description))
+    lines.append("Ещё я понимаю простые фразы: привет, как дела, спасибо, пока.")
+    return "\n".join(lines)
