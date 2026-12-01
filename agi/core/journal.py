@@ -14,6 +14,11 @@
 Журнал самоограничен: если строк больше MAX_LINES, старые отбрасываются,
 файл не растёт бесконечно и не занимает место на диске обычного ПК.
 
+Этап 17 (память разговора) сделал журнал настоящей памятью: кирпичик
+find_user ищет в нём вопросы пользователя — «о чём мы говорили»
+(core/recap.py) пересказывает разговор по журналу, включая прошлые
+встречи (они до последнего разделителя сессий).
+
 В ОЗУ хранится только статистика (сколько вопросов, сколько ответов),
 сами строки пишутся в файл сразу и по одному: память программы от
 долгого диалога не растёт.
@@ -21,10 +26,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 from ..system import files, info
 from ..system.files import PathLike
+from . import text
 
 # Не хранить в файле больше этого числа строк (примерно 1000 обменов
 # «вопрос-ответ»): журнал остаётся лёгким на любом домашнем диске.
@@ -33,6 +39,11 @@ MAX_LINES = 2000
 # Метки сторон диалога в файле журнала.
 _USER_MARK = "П"
 _AGENT_MARK = "А"
+
+# Метка строки-разделителя сессий (пишет start_session; строка имеет
+# вид «[время] === сессия дата время ===»). По ней find_user узнаёт,
+# где закончились прошлые встречи.
+_SESSION_MARK = "=== сессия"
 
 # Сколько последних строк держать в ОЗУ (для «дневника» без файла).
 # Память от долгого диалога не растёт: старые строки вытесняются.
@@ -115,6 +126,48 @@ class Journal:
         lines = _tail(self._path, self._max_lines)
         return len(lines)
 
+    def find_user(self, words: Iterable[str] = (), limit: int = 10,
+                  exclude: str = "") -> List[Tuple[str, bool]]:
+        """Вопросы пользователя из журнала: [(фраза, из прошлой ли встречи)].
+
+        Кирпичик этапа 17 docs/ROADMAP.md (память разговора): журнал —
+        данные самонаблюдения (этап 4), и теперь они читаются обратно —
+        Агни помнит, о чём с ним говорили. Смотрит только реплики
+        пользователя («[время] П: …»), идёт от свежих к старым, не дальше
+        limit фраз. words — слова, которые должны быть во фразе все
+        сразу (пусто — любые фразы; так работает фильтр «о чём мы
+        говорили про кофе»). exclude — нормализованная фраза текущего
+        вопроса: сам вопрос себя не показывает. past=True — фраза
+        старше последнего разделителя сессий (её спрашивали в прошлой
+        встрече). С файлом читается окно последних max_lines строк,
+        без файла — кольцевой буфер ОЗУ: поиск ничего не стоит памяти.
+        """
+        if limit <= 0:
+            return []
+        if self._path is None:
+            lines = self._recent
+        else:
+            lines = _tail(self._path, self._max_lines)
+        wanted = {word for word in text.normalize(" ".join(words)).split() if word}
+        found: List[Tuple[str, bool]] = []
+        past = False
+        for line in reversed(lines):
+            if _SESSION_MARK in line:
+                past = True
+                continue
+            phrase = _user_phrase(line)
+            if phrase is None:
+                continue
+            key = text.normalize(phrase)
+            if not key or key == exclude:
+                continue
+            if not wanted <= set(key.split()):
+                continue
+            found.append((phrase, past))
+            if len(found) >= limit:
+                break
+        return found
+
     def _append_line(self, line: str) -> bool:
         """Дописывает строку в конец файла. True — удалось, False — нет.
 
@@ -146,6 +199,20 @@ class Journal:
             return
         text = "\n".join(lines[-self._max_lines:]) + "\n"
         files.write_text(self._path, text)
+
+
+def _user_phrase(line: str) -> Optional[str]:
+    """Текст реплики пользователя из строки журнала / None.
+
+    Строка пользователя выглядит «[ЧЧ:ММ:СС] П: текст» — берётся всё
+    после метки «П: ». Ответы программы («А: ») и строки-разделители
+    возвращают None: пересказу разговора (этап 17) интересны вопросы
+    пользователя, а не собственные ответы программы.
+    """
+    mark = "] " + _USER_MARK + ": "
+    if mark not in line:
+        return None
+    return line.split(mark, 1)[1]
 
 
 def _tail(path: PathLike, limit: int) -> List[str]:

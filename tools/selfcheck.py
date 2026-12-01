@@ -20,6 +20,7 @@ import e2e
 import stage14_check
 import stage15_check
 import stage16_check
+import stage17_check
 import stage_check
 
 
@@ -466,6 +467,11 @@ def main() -> int:
     stage16_check.check_repeated_known_words()
     stage16_check.check_repeated_priority()
     stage16_check.check_hot_zone_e2e()
+    stage17_check.check_recap_unit()
+    stage17_check.check_recap_filter()
+    stage17_check.check_recap_sessions()
+    stage17_check.check_recap_priority()
+    stage17_check.check_recap_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
