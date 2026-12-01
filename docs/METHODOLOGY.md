@@ -42,7 +42,8 @@ start.py / python -m agi
                    фразы, этап 12), gapgroups (похожие зоны
                    по общему слову, этап 12), reflexes (врождённые рефлексы,
                    вынесены из mind), facts (ответы по фактам, вынесены
-                   из mind), mind (мышление), state (состояние),
+                   из mind), wordsummary (сводка о слове — карта знания,
+                   этап 15), mind (мышление), state (состояние),
                    selfcheck (+ checks_think, самопроверка), journal
                    (журнал сессии), counters (счётчики сессии,
                    add — число за раз, этап 14), goals
