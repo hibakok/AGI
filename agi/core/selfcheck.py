@@ -18,6 +18,7 @@ from .lessons import Lessons
 from .memory import Memory
 from .scripts import Scripts
 from .state import AppState
+from .synonyms import Synonyms
 from ..system import info
 
 # Результат проверки: имя, прошла ли (ok), пояснение.
@@ -228,6 +229,61 @@ def check_composite() -> Check:
     return Check("составные вопросы", ok, "«X и Y» — ответ на каждую часть")
 
 
+def check_synonyms() -> Check:
+    """Синонимы: пары ищутся в обе стороны и ведут к фактам (этап 9)."""
+    import tempfile  # ленивый импорт: старт программы не утяжеляется
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "synonyms.json"
+        synonyms = Synonyms(path=path)
+        synonyms.add("столица", "Главный город!")  # форма не важна — нормализуем
+        ok = synonyms.lookup("столица") == ["главный город"]
+        ok = ok and synonyms.lookup("главный город") == ["столица"]
+        ok = ok and synonyms.lookup("дерево") == []
+        ok = ok and not synonyms.add("", "пустое слово") and not synonyms.add("а", "а")
+        ok = ok and synonyms.add("столица", "главный город") and synonyms.count() == 1
+        # Синонимы переживают перезапуск: новая копия читает тот же файл.
+        reread = Synonyms(path=path)
+        ok = ok and reread.count() == 1 and reread.lookup("столица") == ["главный город"]
+        # Битый файл — не катастрофа: словарь пуст, программа работает.
+        path.write_text("{битый json", encoding="utf-8")
+        ok = ok and Synonyms(path=path).count() == 0
+        ok = ok and synonyms.forget("столица") and not synonyms.forget("столица")
+    # Синоним помогает вспомнить факт в свободной речи — и честно молчит без факта.
+    state = AppState(ram=True)
+    state.memory.set_fact("столица", "главный город")
+    state.synonyms.add("главный город", "столица")
+    reply, reason, _ = mind.think_with_source("Что такое главный город?", state)
+    ok = ok and "столица = главный город" in reply and "синоним" in reply
+    ok = ok and "синоним" in reason
+    ok = ok and "помощь" in mind.think("что такое абориген", state)
+    return Check("синонимы", ok, "пара в обе стороны ведёт вопрос к факту")
+
+
+def check_conflicts() -> Check:
+    """Конфликты: приоритет фиксирован, выбор объясняется (этап 9)."""
+    state = AppState(ram=True)
+    # Подошли сразу трое: урок, правило и факт — побеждает урок.
+    state.lessons.teach("погода", "по-урочному")
+    state.scripts.add("погода", "по-правилу")
+    state.memory.set_fact("погода", "по-факту")
+    reply, reason, _ = mind.think_with_source("Погода?", state)
+    ok = reply == "по-урочному" and "урок" in reason
+    ok = ok and "правило" in reason and "факт" in reason and "главнее" in reason
+    # Без урока побеждает правило — и честно называет факт проигравшим.
+    other = AppState(ram=True)
+    other.scripts.add("погода", "по-правилу")
+    other.memory.set_fact("погода", "по-факту")
+    reply, reason, _ = mind.think_with_source("что такое погода", other)
+    ok = ok and reply == "по-правилу" and "факт" in reason and "главнее" in reason
+    # Один источник — без пояснения о конфликте (поведение прежнее).
+    third = AppState(ram=True)
+    third.lessons.teach("только урок", "один ответ")
+    _, reason, _ = mind.think_with_source("только урок", third)
+    ok = ok and "подошло ещё" not in reason
+    return Check("конфликты источников", ok, "приоритет объясняется в «почему»")
+
+
 CHECKS: List[Callable[[], Check]] = [
     check_identity,
     check_memory,
@@ -243,6 +299,8 @@ CHECKS: List[Callable[[], Check]] = [
     check_reasons,
     check_chains,
     check_composite,
+    check_synonyms,
+    check_conflicts,
 ]
 
 

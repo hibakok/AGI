@@ -46,3 +46,8 @@ def journal_path() -> Path:
 def goals_path() -> Path:
     """Файл целей пользователя: data/goals.json (см. core/goals.py)."""
     return data_dir() / "goals.json"
+
+
+def synonyms_path() -> Path:
+    """Файл словаря синонимов: data/synonyms.json (см. core/synonyms.py)."""
+    return data_dir() / "synonyms.json"

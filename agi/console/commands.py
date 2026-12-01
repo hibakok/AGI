@@ -59,6 +59,8 @@ def cmd_status(args: str, state: AppState) -> str:
         "— время работы: " + info.uptime_string(state.born_monotonic),
         "— фактов в памяти: {}".format(state.memory.count()),
         "— выученных уроков: {}".format(state.lessons.count()),
+        "— правил пользователя: {}".format(state.scripts.count()),
+        "— пар синонимов: {}".format(state.synonyms.count()),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),
@@ -182,6 +184,39 @@ def cmd_unlearn(args: str, state: AppState) -> str:
     return "Урока «{}» не было.".format(phrase)
 
 
+def cmd_synonym(args: str, state: AppState) -> str:
+    """синоним слово = слово: считать два слова синонимами (в обе стороны)."""
+    if "=" not in args:
+        return ("Формат: синоним слово = другое слово "
+                "(пишите слова в той форме, в какой спрашиваете)")
+    one, _, other = args.partition("=")
+    if not state.synonyms.add(one, other):
+        return "Оба слова не должны быть пустыми (и это не одно слово дважды)."
+    return "Синонимы запомнены: «{}» = «{}» (в обе стороны).".format(
+        " ".join(one.split()), " ".join(other.split())
+    )
+
+
+def cmd_synonyms(args: str, state: AppState) -> str:
+    """синонимы: список пар вашего словаря синонимов."""
+    if state.synonyms.count() == 0:
+        return "Синонимов нет: «синоним слово = слово» добавит первую пару."
+    lines = ["Синонимы пользователя ({}):".format(state.synonyms.count())]
+    lines += ["— {} = {}".format(one, two) for one, two in state.synonyms.items()]
+    lines.append("Удалить пары со словом: «несиноним слово».")
+    return "\n".join(lines)
+
+
+def cmd_unsynonym(args: str, state: AppState) -> str:
+    """несиноним слово: удалить пары синонимов с этим словом."""
+    word = args.strip()
+    if not word:
+        return "Формат: несиноним слово"
+    if state.synonyms.forget(word):
+        return "Пары со словом «{}» удалены из словаря синонимов.".format(word)
+    return "Синонимов со словом «{}» не было.".format(word)
+
+
 def cmd_when(args: str, state: AppState) -> str:
     """когда слова = ответ: правило «слова в речи — ответ»."""
     if "=" not in args:
@@ -297,6 +332,12 @@ COMMANDS: List[Command] = [
             "Обучение", cmd_lessons),
     Command(("разучи", "unlearn"), "удалить урок: разучи фраза",
             "Обучение", cmd_unlearn),
+    Command(("синоним", "synonym"), "синоним: синоним слово = слово",
+            "Обучение", cmd_synonym),
+    Command(("синонимы", "synonyms"), "список пар синонимов",
+            "Обучение", cmd_synonyms),
+    Command(("несиноним", "unsynonym"), "удалить синонимы слова: несиноним слово",
+            "Обучение", cmd_unsynonym),
     Command(("когда", "when"), "правило: когда слова = ответ", "Правила", cmd_when),
     Command(("правила", "rules"), "список ваших правил", "Правила", cmd_rules),
     Command(("отмени", "cancel"), "удалить правило: отмени слова условия",

@@ -16,6 +16,7 @@ from .journal import Journal
 from .lessons import Lessons
 from .memory import Memory
 from .scripts import Scripts
+from .synonyms import Synonyms
 
 
 class AppState:
@@ -40,6 +41,9 @@ class AppState:
         # Цели пользователя: список «что сделать» в data/goals.json
         # (этап 5 docs/ROADMAP.md — цели и шаги).
         self.goals = Goals() if ram else Goals(path=paths.goals_path())
+        # Синонимы пользователя: пары «слово = слово» в data/synonyms.json
+        # (этап 9 docs/ROADMAP.md — словарь синонимов).
+        self.synonyms = Synonyms() if ram else Synonyms(path=paths.synonyms_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

@@ -1,0 +1,182 @@
+"""Сквозные проверки: живой запуск программы и переживание перезапуска.
+
+Каждая проверка запускает «python -m agi» по-настоящему (checklib.
+run_program), подаёт реплики на вход и смотрит ответы. Данные пишутся
+в изолированную папку (AGI_DATA), которую заводит tools/selfcheck.py.
+Мастерская ИИ, не часть программы.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from checklib import expect, run_program
+
+
+def check_e2e() -> None:
+    """Сквозной запуск: программа стартует, отвечает и завершается без ошибок."""
+    first = run_program("выход\n")
+    expect("сквозной: старт и чистое завершение", first.returncode == 0,
+           first.stderr.strip()[:200])
+    expect("сквозной: печатает прощание", "До встречи" in first.stdout)
+    second = run_program("привет\nкто\nвыход\n")
+    expect("сквозной: баннер на месте",
+           "Агни" in second.stdout and "универсальный" in second.stdout)
+    expect("сквозной: рассказ о себе", "Что я уже умею" in second.stdout)
+
+
+def check_persist_e2e() -> None:
+    """Сквозная проверка: факт живёт между запусками программы."""
+    first = run_program("запомни проверка_запуска = ок\nвыход\n")
+    expect("хранение: программа сохранила факт",
+           first.returncode == 0 and "Запомнено" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("вспомни проверка_запуска\nвыход\n")
+    expect("хранение: факт пережил перезапуск",
+           "проверка_запуска = ок" in second.stdout)
+
+
+def check_learning_persist_e2e() -> None:
+    """Сквозная проверка: урок переживает перезапуск программы."""
+    first = run_program("научи эхо = я тебя слышу\nвыход\n")
+    expect("обучение: программа выучила урок",
+           first.returncode == 0 and "Выучил" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("ЭХО!!!\nвыход\n")
+    expect("обучение: урок пережил перезапуск",
+           "я тебя слышу" in second.stdout,
+           second.stdout[-200:])
+
+
+def check_synonyms_e2e() -> None:
+    """Сквозная проверка: синонимы переживают перезапуск и ведут к факту."""
+    first = run_program("запомни столица = главный город\n"
+                        "синоним главный город = столица\nвыход\n")
+    expect("синонимы: программа сохранила пару",
+           first.returncode == 0 and "Синонимы запомнены" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("что такое главный город\nпочему\nвыход\n")
+    expect("синонимы: синоним ведёт к факту после перезапуска",
+           "столица = главный город" in second.stdout,
+           second.stdout[-300:])
+    expect("синонимы: «почему» называет синоним",
+           "через синоним" in second.stdout, second.stdout[-300:])
+    third = run_program("синонимы\nвыход\n")
+    expect("синонимы: словарь виден в новом запуске",
+           "главный город = столица" in third.stdout, third.stdout[-200:])
+
+
+def check_conflicts_e2e() -> None:
+    """Сквозная проверка: конфликт объясняется в живом диалоге."""
+    run = run_program("научи погода = по-урочному\nкогда погода = по-правилу\n"
+                      "запомни погода = по-факту\nпогода\nпочему\nвыход\n")
+    expect("конфликты: в живом диалоге побеждает урок",
+           run.returncode == 0 and "по-урочному" in run.stdout,
+           run.stderr.strip()[:200])
+    expect("конфликты: «почему» объясняет приоритет вживую",
+           "подошло ещё" in run.stdout and "уроки главнее" in run.stdout,
+           run.stdout[-300:])
+
+
+def check_journal_e2e() -> None:
+    """Сквозная проверка: журнал пишется на диск и переживает перезапуск."""
+    from agi.system import paths
+
+    first = run_program("привет\nдневник\nвыход\n")
+    expect("самонаблюдение: «дневник» в живом запуске",
+           first.returncode == 0 and "Дневник сессии" in first.stdout,
+           first.stderr.strip()[:200])
+    journal_file = Path(paths.journal_path())
+    text = journal_file.read_text(encoding="utf-8") if journal_file.exists() else ""
+    expect("самонаблюдение: файл журнала создан",
+           "П: привет" in text and "А:" in text, text[:200])
+    expect("самонаблюдение: строка-разделитель сессии на месте",
+           "=== сессия" in text, text[:100])
+    second = run_program("дневник\nвыход\n")
+    expect("самонаблюдение: журнал пережил перезапуск",
+           "П: привет" in second.stdout, second.stdout[-200:])
+
+
+def check_goals_e2e() -> None:
+    """Сквозная проверка: цели переживают перезапуск, напоминание в баннере."""
+    first = run_program("цель добавь позвонить маме\nвыход\n")
+    expect("цели: программа добавила цель",
+           first.returncode == 0 and "Цель добавлена" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("цели\nвыход\n")
+    expect("цели: цель пережила перезапуск",
+           "позвонить маме" in second.stdout, second.stdout[-200:])
+    expect("цели: незавершённая цель видна в баннере",
+           "незавершённых целей" in second.stdout.lower(), second.stdout[:200])
+    third = run_program("цель готово 1\nвыход\n")
+    expect("цели: цель можно отметить во втором запуске",
+           "выполнена" in third.stdout, third.stdout[-200:])
+    fourth = run_program("выход\n")
+    expect("цели: выполненная цель не напоминает о себе",
+           "незавершённых целей" not in fourth.stdout.lower(), fourth.stdout[:200])
+
+
+def check_scripts_e2e() -> None:
+    """Сквозная проверка: правило переживает перезапуск программы."""
+    first = run_program("когда дождь = беру зонт\nвыход\n")
+    expect("правила: программа запомнила правило",
+           first.returncode == 0 and "Правило запомнено" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("на улице дождь\nвыход\n")
+    expect("правила: правило пережило перезапуск",
+           "беру зонт" in second.stdout, second.stdout[-200:])
+
+
+def check_recall_e2e() -> None:
+    """Сквозная проверка: факт отвечает на вопрос в следующем запуске."""
+    first = run_program("запомни москва = столица России\nвыход\n")
+    expect("факты: программа сохранила факт",
+           first.returncode == 0 and "Запомнено" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("что такое москва?\nвыход\n")
+    expect("факты: факт отвечает на вопрос в свободной речи",
+           "столица России" in second.stdout, second.stdout[-200:])
+
+
+def check_why_e2e() -> None:
+    """Сквозная проверка: «почему» объясняет источник последнего ответа."""
+    first = run_program("привет\nпочему\nвыход\n")
+    expect("почему: объясняет источник ответа",
+           first.returncode == 0 and "рефлекс" in first.stdout,
+           first.stderr.strip()[:200])
+    expect("почему: называет уверенность",
+           "Уверенность" in first.stdout, first.stdout[-200:])
+    second = run_program("почему\nвыход\n")
+    expect("почему: без ответов — честно говорит",
+           "ещё не было" in second.stdout, second.stdout[-200:])
+
+
+def check_chains_e2e() -> None:
+    """Сквозная проверка: цепочка фактов переживает перезапуск и отвечает."""
+    first = run_program("запомни москва = столица России\n"
+                        "запомни столица = главный город\nвыход\n")
+    expect("цепочки: программа сохранила оба факта",
+           first.returncode == 0 and first.stdout.count("Запомнено") == 2,
+           first.stderr.strip()[:200])
+    second = run_program("что такое москва\nпочему\nвыход\n")
+    expect("цепочки: ответ идёт по цепочке после перезапуска",
+           "столица России" in second.stdout and "по цепочке" in second.stdout,
+           second.stdout[-300:])
+    expect("цепочки: «почему» объясняет цепочку",
+           "по цепочке" in second.stdout, second.stdout[-300:])
+
+
+def check_composite_e2e() -> None:
+    """Сквозная проверка: составной вопрос из двух частей."""
+    first = run_program("запомни москва = столица России\n"
+                        "запомни париж = столица Франции\nвыход\n")
+    expect("составные: программа сохранила оба факта",
+           first.returncode == 0 and first.stdout.count("Запомнено") == 2,
+           first.stderr.strip()[:200])
+    second = run_program("что такое москва и что такое париж\nвыход\n")
+    expect("составные: обе части получают ответ",
+           "столица России" in second.stdout and "столица Франции" in second.stdout,
+           second.stdout[-300:])
+    third = run_program("что такое москва и что такое абориген\nвыход\n")
+    expect("составные: часть без факта — честное «нечего сказать»",
+           "столица России" in third.stdout and "нечего сказать" in third.stdout,
+           third.stdout[-300:])

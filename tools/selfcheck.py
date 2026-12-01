@@ -5,31 +5,18 @@
 Запуск из корня репозитория:  python tools/selfcheck.py
 Выходной код 0 — всё хорошо, 1 — есть проблемы. Эту же проверку
 запускает CI на GitHub (вкладка Actions).
+
+Здесь живут модульные и командные проверки (без запуска программы);
+сквозные проверки — в tools/e2e.py, общие кирпичики — в tools/checklib.py.
 """
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-PASS = []
-FAIL = []
-
-
-def expect(name: str, condition: bool, detail: str = "") -> None:
-    """Регистрирует одну проверку и печатает строку [ OK ] / [FAIL]."""
-    mark = "[ OK ]" if condition else "[FAIL]"
-    line = mark + " " + name
-    if detail:
-        line += " — " + detail
-    print(line)
-    (PASS if condition else FAIL).append(name)
+from checklib import FAIL, PASS, ROOT, expect, isolated_data_dir, mind_reply, run_program
+import e2e
 
 
 def check_core() -> None:
@@ -103,7 +90,7 @@ def check_interface() -> None:
     expect("интерфейс: «помощь память» работает через реестр",
            "запомни" in commands.try_handle("помощь память", state))
     # Сквозной запуск: статус на экране, а журнал — без цветовых пометок.
-    run = _run_program("статус\nвыход\n")
+    run = run_program("статус\nвыход\n")
     journal_file = Path(paths.journal_path())
     journal_text = journal_file.read_text(encoding="utf-8") if journal_file.exists() else ""
     expect("интерфейс: живой запуск отвечает статусом",
@@ -147,23 +134,67 @@ def check_learning() -> None:
            str(unlearned))
 
 
-def mind_reply(state, phrase: str) -> str:
-    """Ответ мышления на фразу (уроки + рефлексы), минуя реестр команд."""
+def check_synonyms_commands() -> None:
+    """Синонимы (этап 9): создание, список, удаление — через команды."""
+    from agi.console import commands
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    expect("синонимы: изначально пусты",
+           "Синонимов нет" in commands.try_handle("синонимы", state))
+    added = commands.try_handle("синоним столица = главный город", state)
+    expect("синонимы: «синоним» создаёт пару",
+           "Синонимы запомнены" in added and "в обе стороны" in added, str(added))
+    expect("синонимы: «синоним» без «=» подсказывает формат",
+           "Формат" in commands.try_handle("синоним столица", state))
+    expect("синонимы: пустая пара отклоняется",
+           "не должны быть пустыми" in commands.try_handle("синоним = ", state))
+    expect("синонимы: повторная пара не дублируется",
+           commands.try_handle("синоним столица = главный город", state)
+           and state.synonyms.count() == 1)
+    state.memory.set_fact("столица", "главный город")
+    reply = mind_reply(state, "Что такое главный город?")
+    expect("синонимы: вопрос со синонимом находит факт",
+           "столица = главный город" in reply and "синоним" in reply, str(reply))
+    listing = commands.try_handle("синонимы", state)
+    expect("синонимы: «синонимы» показывает пару",
+           "столица = главный город" in listing, str(listing))
+    removed = commands.try_handle("несиноним столица", state)
+    expect("синонимы: «несиноним» удаляет пару",
+           "удалены" in removed and state.synonyms.count() == 0, str(removed))
+    expect("синонимы: без синонима вопрос честно молчит",
+           "помощь" in mind_reply(state, "что такое главный город"))
+
+
+def check_conflicts_commands() -> None:
+    """Конфликты источников (этап 9): выбор объясняется в «почему»."""
     from agi.core import mind
+    from agi.core.state import AppState
 
-    return mind.think(phrase, state)
-
-
-def check_learning_persist_e2e() -> None:
-    """Сквозная проверка: урок переживает перезапуск программы."""
-    first = _run_program("научи эхо = я тебя слышу\nвыход\n")
-    expect("обучение: программа выучила урок",
-           first.returncode == 0 and "Выучил" in first.stdout,
-           first.stderr.strip()[:200])
-    second = _run_program("ЭХО!!!\nвыход\n")
-    expect("обучение: урок пережил перезапуск",
-           "я тебя слышу" in second.stdout,
-           second.stdout[-200:])
+    state = AppState(ram=True)
+    state.lessons.teach("погода", "по-урочному")
+    state.scripts.add("погода", "по-правилу")
+    state.memory.set_fact("погода", "по-факту")
+    reply, reason, _ = mind.think_with_source("погода", state)
+    expect("конфликты: урок побеждает правило и факт",
+           reply == "по-урочному", str(reply))
+    expect("конфликты: «почему» называет проигравших",
+           "правило" in reason and "факт" in reason, str(reason))
+    expect("конфликты: «почему» объясняет, кто главнее",
+           "уроки главнее правил и фактов" in reason, str(reason))
+    # Правило главнее факта, когда урока нет.
+    state.lessons.forget("погода")
+    reply, reason, _ = mind.think_with_source("погода", state)
+    expect("конфликты: без урока побеждает правило",
+           reply == "по-правилу", str(reply))
+    expect("конфликты: факт назван проигравшим",
+           "правила главнее фактов" in reason, str(reason))
+    # Урок перекрывает и рефлекс: «пока» — врождённое прощание.
+    reflex_state = AppState(ram=True)
+    reflex_state.lessons.teach("пока", "по-урочному")
+    reply, reason, _ = mind.think_with_source("пока", reflex_state)
+    expect("конфликты: урок перекрывает рефлекс",
+           reply == "по-урочному" and "рефлекс" in reason, str(reason))
 
 
 def check_journal_commands() -> None:
@@ -185,25 +216,6 @@ def check_journal_commands() -> None:
     status = commands.try_handle("статус", state)
     expect("самонаблюдение: «статус» показывает счётчики",
            bool(status) and "ответов" in status and "фраз" in status, str(status)[:200])
-
-
-def check_journal_e2e() -> None:
-    """Сквозная проверка: журнал пишется на диск и переживает перезапуск."""
-    from agi.system import paths
-
-    first = _run_program("привет\nдневник\nвыход\n")
-    expect("самонаблюдение: «дневник» в живом запуске",
-           first.returncode == 0 and "Дневник сессии" in first.stdout,
-           first.stderr.strip()[:200])
-    journal_file = Path(paths.journal_path())
-    text = journal_file.read_text(encoding="utf-8") if journal_file.exists() else ""
-    expect("самонаблюдение: файл журнала создан",
-           "П: привет" in text and "А:" in text, text[:200])
-    expect("самонаблюдение: строка-разделитель сессии на месте",
-           "=== сессия" in text, text[:100])
-    second = _run_program("дневник\nвыход\n")
-    expect("самонаблюдение: журнал пережил перезапуск",
-           "П: привет" in second.stdout, second.stdout[-200:])
 
 
 def check_goals_commands() -> None:
@@ -235,25 +247,6 @@ def check_goals_commands() -> None:
            "Формат" in commands.try_handle("цель добавь", state))
 
 
-def check_goals_e2e() -> None:
-    """Сквозная проверка: цели переживают перезапуск, напоминание в баннере."""
-    first = _run_program("цель добавь позвонить маме\nвыход\n")
-    expect("цели: программа добавила цель",
-           first.returncode == 0 and "Цель добавлена" in first.stdout,
-           first.stderr.strip()[:200])
-    second = _run_program("цели\nвыход\n")
-    expect("цели: цель пережила перезапуск",
-           "позвонить маме" in second.stdout, second.stdout[-200:])
-    expect("цели: незавершённая цель видна в баннере",
-           "незавершённых целей" in second.stdout.lower(), second.stdout[:200])
-    third = _run_program("цель готово 1\nвыход\n")
-    expect("цели: цель можно отметить во втором запуске",
-           "выполнена" in third.stdout, third.stdout[-200:])
-    fourth = _run_program("выход\n")
-    expect("цели: выполненная цель не напоминает о себе",
-           "незавершённых целей" not in fourth.stdout.lower(), fourth.stdout[:200])
-
-
 def check_scripts_commands() -> None:
     """Правила: создание, срабатывание, список, отмена — через команды."""
     from agi.console import commands
@@ -282,41 +275,6 @@ def check_scripts_commands() -> None:
            mind_reply(state, "какая погода") != "беру зонт")
 
 
-def check_scripts_e2e() -> None:
-    """Сквозная проверка: правило переживает перезапуск программы."""
-    first = _run_program("когда дождь = беру зонт\nвыход\n")
-    expect("правила: программа запомнила правило",
-           first.returncode == 0 and "Правило запомнено" in first.stdout,
-           first.stderr.strip()[:200])
-    second = _run_program("на улице дождь\nвыход\n")
-    expect("правила: правило пережило перезапуск",
-           "беру зонт" in second.stdout, second.stdout[-200:])
-
-
-def check_recall_e2e() -> None:
-    """Сквозная проверка: факт отвечает на вопрос в следующем запуске."""
-    first = _run_program("запомни москва = столица России\nвыход\n")
-    expect("факты: программа сохранила факт",
-           first.returncode == 0 and "Запомнено" in first.stdout,
-           first.stderr.strip()[:200])
-    second = _run_program("что такое москва?\nвыход\n")
-    expect("факты: факт отвечает на вопрос в свободной речи",
-           "столица России" in second.stdout, second.stdout[-200:])
-
-
-def check_why_e2e() -> None:
-    """Сквозная проверка: «почему» объясняет источник последнего ответа."""
-    first = _run_program("привет\nпочему\nвыход\n")
-    expect("почему: объясняет источник ответа",
-           first.returncode == 0 and "рефлекс" in first.stdout,
-           first.stderr.strip()[:200])
-    expect("почему: называет уверенность",
-           "Уверенность" in first.stdout, first.stdout[-200:])
-    second = _run_program("почему\nвыход\n")
-    expect("почему: без ответов — честно говорит",
-           "ещё не было" in second.stdout, second.stdout[-200:])
-
-
 def check_chains_unit() -> None:
     """Цепочки (этап 9): модульная проверка кирпичиков core/chain.py."""
     from agi.core import chain
@@ -343,38 +301,6 @@ def check_chains_unit() -> None:
     reply = mind_reply(state, "что такое москва")
     expect("цепочки: ответ дописывает продолжение",
            "столица россии" in reply and "по цепочке" in reply, str(reply)[:200])
-
-
-def check_chains_e2e() -> None:
-    """Сквозная проверка: цепочка фактов переживает перезапуск и отвечает."""
-    first = _run_program("запомни москва = столица России\n"
-                         "запомни столица = главный город\nвыход\n")
-    expect("цепочки: программа сохранила оба факта",
-           first.returncode == 0 and first.stdout.count("Запомнено") == 2,
-           first.stderr.strip()[:200])
-    second = _run_program("что такое москва\nпочему\nвыход\n")
-    expect("цепочки: ответ идёт по цепочке после перезапуска",
-           "столица России" in second.stdout and "по цепочке" in second.stdout,
-           second.stdout[-300:])
-    expect("цепочки: «почему» объясняет цепочку",
-           "по цепочке" in second.stdout, second.stdout[-300:])
-
-
-def check_composite_e2e() -> None:
-    """Сквозная проверка: составной вопрос из двух частей."""
-    first = _run_program("запомни москва = столица России\n"
-                         "запомни париж = столица Франции\nвыход\n")
-    expect("составные: программа сохранила оба факта",
-           first.returncode == 0 and first.stdout.count("Запомнено") == 2,
-           first.stderr.strip()[:200])
-    second = _run_program("что такое москва и что такое париж\nвыход\n")
-    expect("составные: обе части получают ответ",
-           "столица России" in second.stdout and "столица Франции" in second.stdout,
-           second.stdout[-300:])
-    third = _run_program("что такое москва и что такое абориген\nвыход\n")
-    expect("составные: часть без факта — честное «нечего сказать»",
-           "столица России" in third.stdout and "нечего сказать" in third.stdout,
-           third.stdout[-300:])
 
 
 def check_entry() -> None:
@@ -410,58 +336,10 @@ def check_storage() -> None:
            second.get_fact("приветствие") == "салют")
 
 
-def _run_program(stdin_text: str):
-    """Запускает «python -m agi», подаёт текст на вход, ждёт окончания."""
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    return subprocess.run(
-        [sys.executable, "-m", "agi"],
-        input=stdin_text,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        cwd=str(ROOT),
-        env=env,
-        timeout=30,
-    )
-
-
-def check_e2e() -> None:
-    """Сквозной запуск: программа стартует, отвечает и завершается без ошибок."""
-    first = _run_program("выход\n")
-    expect("сквозной: старт и чистое завершение", first.returncode == 0,
-           first.stderr.strip()[:200])
-    expect("сквозной: печатает прощание", "До встречи" in first.stdout)
-    second = _run_program("привет\nкто\nвыход\n")
-    expect("сквозной: баннер на месте", "Агни" in second.stdout and "универсальный" in second.stdout)
-    expect("сквозной: рассказ о себе", "Что я уже умею" in second.stdout)
-
-
-def check_persist_e2e() -> None:
-    """Сквозная проверка: факт живёт между запусками программы."""
-    first = _run_program("запомни проверка_запуска = ок\nвыход\n")
-    expect("хранение: программа сохранила факт",
-           first.returncode == 0 and "Запомнено" in first.stdout,
-           first.stderr.strip()[:200])
-    second = _run_program("вспомни проверка_запуска\nвыход\n")
-    expect("хранение: факт пережил перезапуск",
-           "проверка_запуска = ок" in second.stdout)
-
-
-def _isolated_data_dir() -> str:
-    """Временная папка данных, чтобы проверка не трогала данные пользователя.
-
-    Переменная AGI_DATA направляет туда и программу, и её проверки
-    (см. agi/system/paths.py).
-    """
-    folder = tempfile.mkdtemp(prefix="agi_selfcheck_")
-    os.environ["AGI_DATA"] = folder
-    return folder
-
-
 def main() -> int:
     """Запускает все группы проверок и печатает итог."""
     print("Проверка репозитория: " + str(ROOT) + "\n")
-    data_folder = _isolated_data_dir()
+    data_folder = isolated_data_dir()
     check_core()
     check_console()
     check_interface()
@@ -469,20 +347,24 @@ def main() -> int:
     check_learning()
     check_storage()
     check_entry()
-    check_e2e()
-    check_persist_e2e()
-    check_learning_persist_e2e()
+    e2e.check_e2e()
+    e2e.check_persist_e2e()
+    e2e.check_learning_persist_e2e()
+    check_synonyms_commands()
+    e2e.check_synonyms_e2e()
+    check_conflicts_commands()
+    e2e.check_conflicts_e2e()
     check_journal_commands()
-    check_journal_e2e()
+    e2e.check_journal_e2e()
     check_goals_commands()
-    check_goals_e2e()
+    e2e.check_goals_e2e()
     check_scripts_commands()
-    check_scripts_e2e()
-    check_recall_e2e()
-    check_why_e2e()
+    e2e.check_scripts_e2e()
+    e2e.check_recall_e2e()
+    e2e.check_why_e2e()
     check_chains_unit()
-    check_chains_e2e()
-    check_composite_e2e()
+    e2e.check_chains_e2e()
+    e2e.check_composite_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

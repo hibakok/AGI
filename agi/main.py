@@ -14,6 +14,7 @@ def run() -> None:
         state.lessons.count(),
         state.goals.open_count(),
         state.scripts.count(),
+        state.synonyms.count(),
     ))
     repl.run(state)
     ui.print_goodbye()
