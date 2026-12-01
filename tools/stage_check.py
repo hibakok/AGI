@@ -1,4 +1,4 @@
-"""Проверки этапов 10–11: подсчёт путей и счётчик «без ответа».
+"""Проверки этапов 10–11: подсчёт путей и слепые зоны самообучения.
 
 Отдельный модуль мастерской (не часть программы): tools/selfcheck.py
 дорос до лимита 500 строк, и новые проверки этапа 10/11 живут здесь.
@@ -77,3 +77,79 @@ def check_noanswer_counter() -> None:
     status = commands.try_handle("статус", state)
     expect("без ответа: «статус» показывает счётчик",
            "без ответа" in status, str(status)[:200])
+
+
+def check_gaps_commands() -> None:
+    """Слепые зоны (этап 11): «чему научиться» и закрытие зон — через команды."""
+    from agi.console import commands, repl
+    from agi.core.state import AppState
+
+    state = AppState(ram=True)
+    expect("зоны: список изначально пуст",
+           "Слепых зон нет" in commands.try_handle("чему научиться", state))
+    # Тот же путь, что в живом цикле диалога: фраза без источника.
+    reply, reason, _ = repl_learn("абракадабра", state)
+    expect("зоны: фраза без ответа честно не отвечает",
+           reason.startswith("ничего не подошло"))
+    expect("зоны: «чему научиться» показывает фразу",
+           "абракадабра" in commands.try_handle("чему научиться", state))
+    listing = commands.try_handle("чему научиться", state)
+    expect("зоны: подсказка «как закрыть» на месте",
+           "научи" in listing and "запомни" in listing)
+    # Повторная фраза считает вопрос, частая зона — первой в списке.
+    repl_learn("абракадабра", state)
+    repl_learn("ыыы", state)
+    top = commands.try_handle("чему научиться", state)
+    expect("зоны: частая зона показывается первой",
+           top.index("абракадабра") < top.index("ыыы"), top[:200])
+    expect("зоны: счётчик вопросов виден",
+           "спрашивали 2 раза" in top, top[:200])
+    # Закрытие зоны уроком: «научи» убирает фразу из списка.
+    commands.try_handle("научи абракадабра = есть ответ", state)
+    after = commands.try_handle("чему научиться", state)
+    expect("зоны: «научи» закрывает зону",
+           "абракадабра" not in after and "ыыы" in after, after[:200])
+    expect("зоны: закрытая фраза теперь отвечает",
+           repl_learn("абракадабра", state)[0] == "есть ответ")
+    # Закрытие зоны прямо из списка: «чему научиться N = ответ».
+    closed = commands.try_handle("чему научиться 1 = звучит эхом", state)
+    expect("зоны: закрытие по номеру работает",
+           "Зона закрыта" in closed and "ыыы" in closed, closed)
+    expect("зоны: список пуст после закрытия",
+           "Слепых зон нет" in commands.try_handle("чему научиться", state))
+    missing = commands.try_handle("чему научиться 5", state)
+    expect("зоны: несуществующий номер честно отклоняется",
+           "нет" in missing, missing)
+    # Авто-подсказка: после HINT_AFTER фраз без ответа появляется предложение.
+    hint_state = AppState(ram=True)
+    for phrase in ("фраза один", "фраза два", "фраза три"):
+        reply, reason, _ = repl_learn(phrase, hint_state)
+    expect("зоны: авто-подсказка после трёх фраз",
+           "научите меня" in reply, reply[:200])
+    expect("зоны: подсказка ссылается на «чему научиться»",
+           "чему научиться" in reply, reply[:200])
+    # «статус» и «дневник» видят зоны.
+    expect("зоны: «статус» показывает зоны",
+           "слепых зон" in commands.try_handle("статус", hint_state))
+    expect("зоны: «дневник» показывает зоны",
+           "слепых зон" in commands.try_handle("дневник", hint_state))
+
+
+def repl_learn(phrase: str, state) -> tuple:
+    """Прогоняет фразу через цикл диалога (как живая реплика) — без консоли.
+
+    Повторяет путь repl.run для фразы без команды: счётчики, мышление,
+    запись зоны, авто-подсказка. Возвращает (ответ, причина, уверенность).
+    """
+    from agi.console import repl
+    from agi.core import mind
+
+    state.counters.bump("фразы")
+    reply, reason, confidence = mind.think_with_source(phrase, state)
+    if reason.startswith("ничего не подошло"):
+        state.counters.bump("без ответа")
+        state.gaps.note(phrase)
+        hint = repl.learn_hint(state)
+        if hint:
+            reply = reply + "\n" + hint
+    return reply, reason, confidence

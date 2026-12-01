@@ -12,6 +12,7 @@ from typing import Callable, List
 
 from . import chain, identity, mind, storage
 from .counters import Counters
+from .gaps import Gaps
 from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
@@ -77,6 +78,40 @@ def check_learning() -> Check:
     ok = used == "тест ответ"
     ok = ok and state.lessons.forget("тест фраза") and mind.think("тест фраза", state) != "тест ответ"
     return Check("обучение", ok, "уроки учатся, применяются и забываются")
+
+
+def check_gaps() -> Check:
+    """Слепые зоны: считаются, сортируются, закрываются (этап 11)."""
+    import tempfile  # ленивый импорт: старт программы не утяжеляется
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "gaps.json"
+        gaps = Gaps(path=path)
+        # Новая фраза — новая зона; знакомая — счётчик растёт.
+        gaps.note("Абракадабра!")  # форма не важна — нормализуем
+        ok = gaps.note("абракадабра") == 2
+        ok = ok and gaps.note("дождь") == 1 and gaps.count() == 2
+        ok = ok and gaps.total() == 3
+        # Самые спрашиваемые — первыми (чему научиться в первую очередь).
+        ok = ok and gaps.top() == [("абракадабра", 2), ("дождь", 1)]
+        # Зона закрывается — фраза теперь отвечает (урок или факт).
+        ok = ok and gaps.resolve("АБРАКАДАБРА!!!") and not gaps.resolve("нет такой")
+        ok = ok and gaps.items() == [("дождь", 1)]
+        # Зоны переживают перезапуск: новая копия читает тот же файл.
+        reread = Gaps(path=path)
+        ok = ok and reread.items() == [("дождь", 1)]
+        # Битый файл — не катастрофа: список пуст, программа работает.
+        path.write_text("{битый json", encoding="utf-8")
+        ok = ok and Gaps(path=path).count() == 0
+        # Потолок: новые зоны вытесняют самые неспрашиваемые.
+        from .gaps import MAX_GAPS
+
+        many = Gaps()
+        many.note("первая")  # счётчик 1 — кандидат на вылет при переполнении
+        for i in range(MAX_GAPS):
+            many.note("фраза {}".format(i))
+        ok = ok and many.count() == MAX_GAPS and "первая" not in dict(many.items())
+    return Check("слепые зоны", ok, "карта пробелов для самообучения")
 
 
 def check_journal() -> Check:
@@ -399,6 +434,7 @@ CHECKS: List[Callable[[], Check]] = [
     check_learning,
     check_journal,
     check_counters,
+    check_gaps,
     check_goals,
     check_scripts,
     check_recall,

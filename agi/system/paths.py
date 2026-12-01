@@ -51,3 +51,8 @@ def goals_path() -> Path:
 def synonyms_path() -> Path:
     """Файл словаря синонимов: data/synonyms.json (см. core/synonyms.py)."""
     return data_dir() / "synonyms.json"
+
+
+def gaps_path() -> Path:
+    """Файл слепых зон: data/gaps.json (см. core/gaps.py, этап 11)."""
+    return data_dir() / "gaps.json"

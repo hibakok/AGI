@@ -1,4 +1,4 @@
-"""Единое состояние приложения: память, уроки, журнал, счётчики.
+"""Единое состояние приложения: память, уроки, журнал, счётчики, слепые зоны.
 
 Все части состояния создаются здесь, в одном месте, — и получают путь
 к своему файлу. Параметр ram=True (или paths=None у отдельной части)
@@ -11,6 +11,7 @@ import time
 
 from ..system import paths
 from .counters import Counters
+from .gaps import Gaps
 from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
@@ -44,6 +45,9 @@ class AppState:
         # Синонимы пользователя: пары «слово = слово» в data/synonyms.json
         # (этап 9 docs/ROADMAP.md — словарь синонимов).
         self.synonyms = Synonyms() if ram else Synonyms(path=paths.synonyms_path())
+        # Слепые зоны: фразы без ответа в data/gaps.json
+        # (этап 11 docs/ROADMAP.md — самообучение, «чему научиться»).
+        self.gaps = Gaps() if ram else Gaps(path=paths.gaps_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

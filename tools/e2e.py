@@ -242,3 +242,48 @@ def check_paths_e2e() -> None:
            second.stdout[-300:])
     expect("пути: «почему» называет число путей",
            "+2 пути по цепочке" in second.stdout, second.stdout[-300:])
+
+
+def check_gaps_e2e() -> None:
+    """Сквозная проверка: слепые зоны переживают перезапуск и закрываются.
+
+    Этап 11 docs/ROADMAP.md. Первый запуск задаёт фразы без ответа
+    (зоны копятся в data/gaps.json), второй — видит их в «чему
+    научиться» и закрывает уроком, третий — отвечает выученным
+    и показывает пустой список зон.
+    """
+    first = run_program("абракадабра\nфотоаппарат как устроен\nвыход\n")
+    expect("зоны: фразы без ответа не роняют программу",
+           first.returncode == 0 and "нечего ответить" in first.stdout,
+           first.stderr.strip()[:200])
+    second = run_program("чему научиться\nвыход\n")
+    expect("зоны: список зон пережил перезапуск",
+           "слепые зоны (2)" in second.stdout
+           and "абракадабра" in second.stdout
+           and "фотоаппарат" in second.stdout,
+           second.stdout[-300:])
+    expect("зоны: подсказка «как закрыть» видна вживую",
+           "научи" in second.stdout and "запомни" in second.stdout,
+           second.stdout[-300:])
+    third = run_program("чему научиться 1 = есть ответ\nвыход\n")
+    expect("зоны: зона закрывается уроком по номеру",
+           "Зона закрыта" in third.stdout, third.stdout[-300:])
+    fourth = run_program("фотоаппарат как устроен\nвыход\n")
+    expect("зоны: закрытая фраза теперь отвечает",
+           "есть ответ" in fourth.stdout, fourth.stdout[-300:])
+    fifth = run_program("чему научиться\nвыход\n")
+    expect("зоны: закрытая зона исчезла из списка",
+           "абракадабра" in fifth.stdout and "фотоаппарат" not in fifth.stdout,
+           fifth.stdout[-300:])
+
+
+def check_hint_e2e() -> None:
+    """Сквозная проверка: авто-подсказка обучения появляется вживую.
+
+    Три фразы без ответа подряд — третья реплика дописывает подсказку
+    «научите меня… «чему научиться»» (HINT_AFTER в agi/console/repl.py).
+    """
+    run = run_program("абракадабра\nфраза два\nфраза три\nвыход\n")
+    expect("зоны: авто-подсказка после трёх фраз без ответа",
+           "научите меня" in run.stdout and "чему научиться" in run.stdout,
+           run.stdout[-400:])

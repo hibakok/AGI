@@ -15,6 +15,7 @@ from ..core import identity
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
+from . import learn
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
@@ -46,6 +47,34 @@ def cmd_whoami(args: str, state: AppState) -> str:
     return identity.about()
 
 
+def cmd_learn_what(args: str, state: AppState) -> str:
+    """чему научиться [N] [= ответ]: показать слепые зоны и как их закрыть.
+
+    Этап 11 docs/ROADMAP.md. Без аргументов — список зон с подсказками
+    («чему научиться»). «чему научиться N» — показать фразу зоны номер N.
+    «чему научиться N = ответ» — закрыть зону N уроком сразу из списка.
+    """
+    rest = args.strip()
+    # Отбрасываем слово «научиться» (приглашение «чему научиться 1 …»).
+    if rest.lower().startswith("научиться"):
+        rest = rest[len("научиться"):].strip()
+    if not rest:
+        return learn.gaps_report(state)
+    # Номер зоны — первое слово, если это число: «1 = ответ», «1».
+    first = rest.split()[0]
+    if not first.isdigit():
+        return learn.gaps_report(state)
+    number = int(first)
+    found, phrase = learn.gap_by_number(state, number)
+    if not found:
+        return "Зоны с номером {} нет (посмотрите «чему научиться»).".format(number)
+    if "=" not in rest:
+        return ("Эта зона — «{}». Закройте её так: чему научиться {} = ваш ответ "
+                "(или «научи {} = ваш ответ»).".format(phrase, number, phrase))
+    _, _, reply = rest.partition("=")
+    return learn.close_gap(state, phrase, reply)
+
+
 def cmd_status(args: str, state: AppState) -> str:
     """статус: самопроверка и состояние программы."""
     checks = run_checks()
@@ -59,6 +88,9 @@ def cmd_status(args: str, state: AppState) -> str:
         "— время работы: " + info.uptime_string(state.born_monotonic),
         "— фактов в памяти: {}".format(state.memory.count()),
         "— выученных уроков: {}".format(state.lessons.count()),
+        "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
+            state.gaps.count(), state.gaps.total()
+        ),
         "— правил пользователя: {}".format(state.scripts.count()),
         "— пар синонимов: {}".format(state.synonyms.count()),
         "— целей в списке: {} (незавершённых: {})".format(
@@ -92,6 +124,9 @@ def cmd_diary(args: str, state: AppState) -> str:
         "— фраз обработано: {} (остались без ответа: {})".format(
             state.counters.value("фразы"),
             state.counters.value("без ответа"),
+        ),
+        "— слепых зон с прошлых встреч: {} (спрашиваний: {})".format(
+            state.gaps.count(), state.gaps.total()
         ),
     ]
     if entries:
@@ -166,6 +201,9 @@ def cmd_teach(args: str, state: AppState) -> str:
     phrase, _, reply = args.partition("=")
     if not state.lessons.teach(phrase, reply):
         return "Фраза и ответ не должны быть пустыми."
+    # Урок закрывает слепую зону, если фраза была в списке без ответа:
+    # теперь на неё есть ответ — зона решена (этап 11).
+    state.gaps.resolve(phrase)
     return "Выучил: «{}» -> «{}».".format(" ".join(phrase.split()), " ".join(reply.split()))
 
 
@@ -318,6 +356,8 @@ COMMANDS: List[Command] = [
     Command(("помощь", "help", "?", "справка"), "список команд (всех или темы)",
             "Программа", cmd_help),
     Command(("кто", "about", "whoami"), "кто я такой", "Диалог", cmd_whoami),
+    Command(("чему", "learnwhat"), "чему научиться: показать слепые зоны",
+            "Обучение", cmd_learn_what),
     Command(("статус", "status"), "самопроверка и состояние",
             "Самонаблюдение", cmd_status),
     Command(("дневник", "diary"), "краткий отчёт о текущей сессии",
