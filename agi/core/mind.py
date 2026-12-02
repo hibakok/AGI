@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import facts, recap, reflexes, text, wordfacts, wordsummary
+from . import facts, recap, reflexes, text, topics, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -50,9 +50,19 @@ def _split_composite(phrase: str) -> List[str]:
     часть. Части чистятся от повторов вопросных оборотов («что такое
     москва и что такое париж» -> части «что такое москва» и «что такое
     париж»). Без «и» — список из самой фразы (один элемент).
+
+    Этап 22: союз «и» внутри фильтра вопроса о темах — не разделитель
+    частей («о чём мы говорили больше всего про кофе и зонт» — фильтр
+    из альтернатив, темы разбирают фразу целиком; см. topics._filter
+    _groups) — такой вопрос не делится вовсе.
     """
     normalized = text.normalize(phrase)
     if " и " not in normalized:
+        return [phrase.strip()] if phrase.strip() else []
+    needle = topics.topics_word(phrase)
+    if needle is not None and " и " in needle:
+        # Вопрос о темах, и «и» сидит в его фильтре: делим не здесь —
+        # фильтр разбирает альтернативы сам (этап 22).
         return [phrase.strip()] if phrase.strip() else []
     head, _, rest = normalized.partition(" и ")
     parts = [head.strip()]
