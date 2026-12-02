@@ -19,6 +19,15 @@
 и хранит. Отдельный модуль, а не learn.py: файл текстов самообучения
 у предела 500 строк, а история встреч — не обучение, а самонаблюдение
 во времени.
+
+Этап 31 (честная поправка на число ответов): сравнение долей честно
+помечает короткие встречи — доля из пары ответов случайность, а не
+характер (reliability.is_stable), и встреча из двух ответов не равна
+встрече из двадцати. Поправку говорят «статус» (status_lines — _caution,
+числа ответов там скрыты, поправка их называет) и итог при завершении
+(finish — _caution_short, числа уже напечатаны рядом). Этап 32 дотянул
+ту же честность до строки роста: край окна из малого числа ответов —
+тренд приблизителен (diary_lines — _trend_caution).
 """
 from __future__ import annotations
 
@@ -64,6 +73,40 @@ def _answers_word(count: int) -> str:
     return "{} ответов".format(count)
 
 
+def _caution(answers_now: int, answers_then: int) -> str:
+    """Честная поправка к сравнению долей: называет короткие стороны.
+
+    Кирпичик этапа 31 (честная поправка на число ответов): доля из
+    малого числа ответов — случайность, а не характер (reliability.
+    is_stable), и сравнение честно об этом говорит — называет короткие
+    стороны с их числом ответов (в «статусе» числа скрыты, поправка
+    возвращает их в текст). Пустая строка — обе доли устойчивы:
+    сравнение можно брать как есть. Пример: «; сейчас только 3 ответа
+    и в прошлой только 2 ответа — сравнение приблизительно».
+    """
+    notes = []
+    if not reliability.is_stable(answers_now):
+        notes.append("сейчас только " + _answers_word(answers_now))
+    if not reliability.is_stable(answers_then):
+        notes.append("в прошлой только " + _answers_word(answers_then))
+    if not notes:
+        return ""
+    return "; {} — сравнение приблизительно".format(" и ".join(notes))
+
+
+def _caution_short(answers_now: int, answers_then: int) -> str:
+    """Короткая поправка итога встречи: числа уже названы рядом (этап 31).
+
+    «Итог встречи» печатает число ответов обеих сторон сам — поправке
+    остаётся сказать только вывод: сравнение приблизительно, ответов
+    мало (правило то же, что у _caution — reliability.is_stable).
+    Пустая строка — обе доли устойчивы.
+    """
+    if reliability.is_stable(answers_now) and reliability.is_stable(answers_then):
+        return ""
+    return "; сравнение приблизительно — ответов мало"
+
+
 def last_line(state: AppState) -> str:
     """Строка баннера о прошлой встрече: её итог (пусто — истории нет).
 
@@ -95,10 +138,14 @@ def status_lines(state: AppState) -> List[str]:
     last = state.meets.last()
     if last is None:
         return []
-    _, _, share_then = last
+    _, answers_then, share_then = last
+    # Этап 31: короткая встреча — не ровня длинной; поправка честно
+    # называет короткие стороны (доля из пары ответов — случайность).
+    caution = _caution(reliability.answers_total(state), answers_then)
     return ["— сравнение с прошлой встречей: сейчас надёжность {}% — {} "
-            "(тогда было {}%)."
-            .format(share_now, _compare_word(share_now, share_then), share_then)]
+            "(тогда было {}%){}."
+            .format(share_now, _compare_word(share_now, share_then),
+                    share_then, caution)]
 
 
 def _trend_word(now: int, then: int) -> str:
@@ -113,6 +160,22 @@ def _trend_word(now: int, then: int) -> str:
     if now < then:
         return "спад"
     return "на месте"
+
+
+def _trend_caution(first: tuple, last: tuple) -> str:
+    """Честная поправка к строке роста: край окна короткий (этап 32).
+
+    Тренд сравнивает доли первой и последней встречи окна — доля из
+    малого числа ответов случайна (reliability.is_stable), и тренд
+    по такому краю честно помечается: рост «50% -> 67%» из пары
+    ответов — ещё не рост. first и last — записи встреч окна
+    (дата, ответов, доля). Пустая строка — оба края устойчивы.
+    """
+    short = (not reliability.is_stable(first[1])
+             or not reliability.is_stable(last[1]))
+    if not short:
+        return ""
+    return "; из малого числа ответов — тренд приблизителен"
 
 
 def diary_lines(state: AppState) -> List[str]:
@@ -131,9 +194,12 @@ def diary_lines(state: AppState) -> List[str]:
     window = items[-TREND_MEETS:]
     first_share = window[0][2]
     last_share = window[-1][2]
-    return ["— рост по встречам (последние {}): надёжность {}% -> {}% — {}."
+    # Этап 32: край окна из малого числа ответов — доля случайна,
+    # и тренд по такому краю честно помечается.
+    caution = _trend_caution(window[0], window[-1])
+    return ["— рост по встречам (последние {}): надёжность {}% -> {}% — {}{}."
             .format(len(window), first_share, last_share,
-                    _trend_word(last_share, first_share))]
+                    _trend_word(last_share, first_share), caution)]
 
 
 def finish(state: AppState) -> None:
@@ -153,8 +219,11 @@ def finish(state: AppState) -> None:
     if last is None:
         return
     _, answers_then, share_then = last
+    # Этап 31: числа ответов уже названы в этой строке — поправке
+    # остаётся вывод: сравнение приблизительно, если встреч короткие.
     ui.print_line("Итог встречи: {} с надёжностью {}% — {} "
-                  "(в прошлую: {}, надёжность {}%)."
+                  "(в прошлую: {}, надёжность {}%{})."
                   .format(_answers_word(answers), share_now,
                           _compare_word(share_now, share_then),
-                          _answers_word(answers_then), share_then))
+                          _answers_word(answers_then), share_then,
+                          _caution_short(answers, answers_then)))

@@ -22,7 +22,10 @@ core/recap.py с core/topics.py, этапы 17–18; идёт сразу пос�
 благодарность, прощание; каждый рефлекс — маленькая функция и одна
 строка в REFLEXES), потом знакомые слова фразы (этап 12, core/
 wordfacts.py: прямой фразы нет, но часть слов знакома — Агни честно
-делится знанием), потом запасной ответ.
+делится знанием), потом вывод по аналогии (этап 33, core/analogy.py:
+незнакомое слово стоит в одном списке с ключами одного признака —
+«возможно, и оно такое?»; гипотеза честно помечена «вывод», не факт),
+потом запасный ответ.
 
 Если к фразе подошло несколько источников сразу, приоритет выбирает
 ответ (как и раньше), а причина дополнительно объясняет выбор: что ещё
@@ -37,7 +40,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import facts, recap, reflexes, text, topics, wordfacts, wordsummary
+from . import analogy, facts, recap, reflexes, text, topics, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -169,11 +172,15 @@ def no_answer(reason: str) -> bool:
 
     Кирпичик этапа 12: ответ по знакомым словам честно делится знанием,
     но фразу целиком не закрывает — она остаётся слепой зоной и растёт
-    в «чему научиться». Запасной ответ не отвечал и раньше. Одно место,
-    где живёт это правило, — цикл диалога (console/repl.py) спрашивает
-    здесь, а не сравнивает строки сам.
+    в «чему научиться». Запасной ответ не отвечал и раньше. Этап 33:
+    вывод по аналогии — тоже «не ответ»: гипотеза зовёт научить факт
+    («запомни берлин = …»), и фраза честно остаётся зоной, пока факта
+    нет. Одно место, где живёт это правило, — цикл диалога
+    (console/repl.py) спрашивает здесь, а не сравнивает строки сам.
     """
-    return is_fallback(reason) or reason.startswith("знакомые слова")
+    return (is_fallback(reason)
+            or reason.startswith("знакомые слова")
+            or reason.startswith("вывод по аналогии"))
 
 
 def is_farewell(reason: str) -> bool:
@@ -350,6 +357,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)
+        # Этап 33 (обобщение знаний, уровень 8): соседям встреченного
+        # списка может быть общий признак — гипотеза дописывается
+        # к ответу, а «почему» честно называет её выводом.
+        reply, reason = analogy.enrich(state.memory, reply, reason, reverse[0])
         return reply, reason, confidence, "факт"
     words = set(text.normalize(phrase).split())
     for reflex in REFLEXES:
@@ -362,6 +373,16 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     word_reply = _word_reply(phrase, state)
     if word_reply is not None:
         return word_reply[0], word_reply[1], word_reply[2], "факт"
+    # Вывод по аналогии (этап 33, уровень 8 «Глобальных планов» —
+    # обобщение знаний): незнакомое слово стоит в одном списке
+    # с ключами одного признака («города = москва париж берлин»
+    # + «москва = столица россии», «париж = столица франции» —
+    # «возможно, и берлин — столица?»). Гипотеза помечена «вывод
+    # по аналогии», уверенность «не уверен», фразу она не закрывает
+    # (no_answer) — вывод зовёт научить факт, а не подменяет его.
+    hypothesis = analogy.phrase_reply(phrase, state.memory)
+    if hypothesis is not None:
+        return hypothesis[0], hypothesis[1], hypothesis[2], "факт"
     return fallback(phrase), "ничего не подошло — запасной ответ", "не уверен", "запасной"
 
 
@@ -381,6 +402,8 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     из памяти (с продолжением вниз по цепочке
     и ссылками вверх, этап 10) -> уроки по опечатке (этап 11) -> факты
     по обратной цепочке -> рефлексы -> знакомые слова фразы (этап 12)
+    -> вывод по аналогии (этап 33: гипотеза по общему признаку соседей
+    незнакомого слова из одного списка, честно помеченная «вывод»)
     -> запасной ответ.
     Составные вопросы («что такое X и что такое Y») делятся
     на части и обрабатываются по очереди.

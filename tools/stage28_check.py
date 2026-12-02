@@ -139,9 +139,13 @@ def check_history_texts() -> None:
     growing.counters.bump("уверен")
     growing.counters.bump("не уверен")
     status = history.status_lines(growing)
+    # Этап 31 (честная поправка на число ответов): growing короткая
+    # с обеих сторон (3 и 2 ответа) — сравнение честно помечено.
     expect("тексты: «статус» видит рост — увереннее",
            status == ["— сравнение с прошлой встречей: сейчас надёжность 67% — "
-                      "увереннее (тогда было 50%)."], str(status))
+                      "увереннее (тогда было 50%); сейчас только 3 ответа "
+                      "и в прошлой только 2 ответа — сравнение приблизительно."],
+           str(status))
     fading = AppState(ram=True)
     fading.meets.record("01.12.2026 12:30", 9, 90)
     fading.counters.bump("не уверен")
@@ -165,7 +169,8 @@ def check_history_texts() -> None:
         history.finish(growing)
     expect("тексты: итог печатает сравнение вслух",
            "Итог встречи: 3 ответа с надёжностью 67% — увереннее "
-           "(в прошлую: 2 ответа, надёжность 50%)." in printed.getvalue(),
+           "(в прошлую: 2 ответа, надёжность 50%; сравнение приблизительно "
+           "— ответов мало)." in printed.getvalue(),
            printed.getvalue())
     expect("тексты: итог записан в историю",
            growing.meets.last() is not None and growing.meets.last()[1] == 3,
