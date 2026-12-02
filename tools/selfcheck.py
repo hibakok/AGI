@@ -27,6 +27,7 @@ import stage20_check
 import stage21_check
 import stage22_check
 import stage23_check
+import stage24_check
 import stage_check
 
 
@@ -463,7 +464,7 @@ def main() -> int:
     e2e.check_filter_e2e()
     stage14_check.check_zone_rule_hint()
     stage14_check.check_zones_progress()
-    # Этапы 15–22: каждый модуль открывает свои проверки одной строкой
+    # Этапы 15–24: каждый модуль открывает свои проверки одной строкой
     # run_all() — selfcheck.py не растёт с числом этапов (лимит 500 строк).
     stage15_check.run_all()
     stage16_check.run_all()
@@ -474,6 +475,7 @@ def main() -> int:
     stage21_check.run_all()
     stage22_check.run_all()
     stage23_check.run_all()
+    stage24_check.run_all()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
