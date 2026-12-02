@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 NAME = "Агни"
-VERSION = "0.48.0"
+VERSION = "0.51.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 

@@ -42,6 +42,16 @@ _single_answer; позже уроков и правил — наученное �
 о слове), косвенное знание (синонимы, правила, упоминания) — «скорее
 уверен», только зоны или ничего — «не уверен».
 
+Формы слов (этап 47, уровень 7 «Глобальных планов»): слово спросили
+в другой форме — «что ты знаешь про столицу» — и точного факта нет,
+раздел фактов честно пробует формы (те же кирпичики и тот же порядок,
+что у мышления: form_lookup — одно слово, этап 36; form_phrase_lookup —
+несколько, этап 42; synonym_form_lookup — словарь синонимов по корню,
+этап 39): прямой корень честнее словарного, два кандидата — честно
+не угадывать. Найденное честно помечается «похоже на форму слова»
+и не поднимает уверенность выше «скорее уверен» (догадка о слове,
+а не точное знание).
+
 Модуль маленький и самостоятельный (прецедент — core/facts.py): знает
 только про состояние (AppState) и текст, ни про консоль, ни про
 хранение. Мышление зовёт его ветвью ответа между правилами и фактами.
@@ -93,6 +103,36 @@ def _fact_lines(word: str, state: AppState) -> List[str]:
     key, value, via = found
     reply, _, _ = facts.fact_reply(key, value, state, via)
     return ["— " + line for line in reply.splitlines()]
+
+
+def _form_fact_lines(word: str, state: AppState) -> List[str]:
+    """Строки фактов по форме слова: «столице» -> факт «столица» (этап 47).
+
+    Слово спросили в другой форме, и точного факта нет — те же кирпичики
+    форм, что у мышления, и в том же порядке: form_lookup (одно слово,
+    этап 36), form_phrase_lookup (несколько, этап 42), synonym_form_
+    lookup (словарь синонимов по корню, этап 39) — прямой корень честнее
+    словарного. Каждый ответ честно помечен «похоже на форму слова»
+    (кирпичики *_reply сами это делают) и не поднимает уверенность
+    выше «скорее уверен». Два кандидата — честно пусто: не угадывать,
+    кто из них «тот самый» (правило кирпичиков форм).
+    """
+    by_form = facts.form_lookup(word, state)
+    if by_form is not None:
+        key, value, form = by_form
+        reply, _, _ = facts.form_reply(key, value, form, state)
+        return ["— " + line for line in reply.splitlines()]
+    by_forms = facts.form_phrase_lookup(word, state)
+    if by_forms is not None:
+        key, value, form, forms = by_forms
+        reply, _, _ = facts.form_phrase_reply(key, value, form, forms, state)
+        return ["— " + line for line in reply.splitlines()]
+    by_synonym = facts.synonym_form_lookup(word, state)
+    if by_synonym is not None:
+        key, value, form, pair = by_synonym
+        reply, _, _ = facts.synonym_form_reply(key, value, form, pair, state)
+        return ["— " + line for line in reply.splitlines()]
+    return []
 
 
 def _synonym_lines(word: str, state: AppState) -> List[str]:
@@ -187,28 +227,37 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
     Иначе — карта знания о слове. Есть знание (факт, синонимы, правила,
     уроки или упоминания) — полный список разделов со слепыми зонами
-    в конце и подсказкой фильтра. Знания нет, но зоны есть — честное
+    в конце и подсказкой фильтра; точного факта нет, но слово — форма
+    словарного (этап 47) — раздел фактов честно помечен «по форме слова».
+    Знания нет, но зоны есть — честное
     «не знаю» со списком зон и обеими подсказками. Нет ничего — честное
     «не знаю» с подсказкой «запомни».
 
     Причина («почему») называет источники карты: «сводка о слове «кофе»
-    (факты + синонимы + правила + уроки + зоны)» — только присутствующие.
-    Уверенность: прямой факт — «уверен», косвенное знание — «скорее
+    (факты + синонимы + правила + уроки + зоны)» — только присутствующие
+    (факт по форме — «факты по форме слова»).
+    Уверенность: прямой факт — «уверен», косвенное знание (включая факт
+    по форме — догадка о слове) — «скорее
     уверен», без знания — «не уверен».
     """
     word = summary_word(phrase)
     if word is None:
         return None
     fact = _fact_lines(word, state)
+    # Формы слов (этап 47): точного факта нет — раздел фактов честно
+    # пробует формы («столице» найдёт факт «столица»); точный факт
+    # главнее — формы спрашиваются только без него.
+    by_form = [] if fact else _form_fact_lines(word, state)
     synonym = _synonym_lines(word, state)
     rule = _rule_lines(word, state)
     lesson = _lesson_lines(word, state)
     # Упоминания дублируют то, что fact_reply уже дописал для прямого
-    # факта («На «X» ссылаются»): раздел нужен только без прямого факта.
-    mention = [] if fact else _mention_lines(word, state)
+    # факта («На «X» ссылаются»): раздел нужен только без факта —
+    # точного или по форме (ответ формы строится на том же fact_reply).
+    mention = [] if (fact or by_form) else _mention_lines(word, state)
     zone = _zone_lines(word, state)
     reason = "сводка о слове «{}»".format(word)
-    if not (fact or synonym or rule or lesson or mention):
+    if not (fact or by_form or synonym or rule or lesson or mention):
         if not zone:
             lines = ["Про «{}» я пока ничего не знаю.".format(word)]
             lines.append(_remember_hint(word))
@@ -219,13 +268,17 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         lines.append(_remember_hint(word))
         return "\n".join(lines), reason + " (зоны)", "не уверен"
     sources = [name for name, lines in (
-        ("факты", fact), ("синонимы", synonym), ("правила", rule),
+        ("факты", fact), ("факты по форме слова", by_form),
+        ("синонимы", synonym), ("правила", rule),
         ("уроки", lesson), ("упоминания", mention),
         ("зоны", zone)) if lines]
     lines = ["Всё, что я знаю про «{}»:".format(word)]
     if fact:
         lines.append("Факты:")
         lines += fact
+    elif by_form:
+        lines.append("Факты (по форме слова):")
+        lines += by_form
     if synonym:
         lines.append("Синонимы:")
         lines += synonym
