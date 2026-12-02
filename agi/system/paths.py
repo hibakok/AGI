@@ -56,3 +56,8 @@ def synonyms_path() -> Path:
 def gaps_path() -> Path:
     """Файл слепых зон: data/gaps.json (см. core/gaps.py, этап 11)."""
     return data_dir() / "gaps.json"
+
+
+def meets_path() -> Path:
+    """Файл истории встреч: data/meets.json (см. core/meets.py, этап 28)."""
+    return data_dir() / "meets.json"

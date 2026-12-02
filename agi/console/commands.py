@@ -11,11 +11,11 @@ from __future__ import annotations
 from collections import namedtuple
 from typing import List, Optional
 
-from ..core import identity
+from ..core import identity, reliability
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
-from . import cmd_memory, learn
+from . import cmd_memory, history, learn
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
@@ -107,6 +107,9 @@ def cmd_status(args: str, state: AppState) -> str:
             state.counters.value("без ответа"),
         ),
         "— качество моих ответов: " + _confidence_line(state),
+        # Этап 28 (динамика во времени): сравнение с прошлой встречей —
+        # самооценка, растянутая во времени (пусто — сравнивать не с чем).
+        *history.status_lines(state),
         "— строк в журнале: {}".format(state.journal.count()),
         "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
     ]
@@ -131,6 +134,9 @@ def cmd_diary(args: str, state: AppState) -> str:
             state.counters.value("без ответа"),
         ),
         "— качество моих ответов: " + _confidence_line(state),
+        # Этап 29 (динамика во времени, шаг 2): рост по истории встреч —
+        # тренд последних встреч, а не только сравнение с прошлой.
+        *history.diary_lines(state),
         "— слепых зон с прошлых встреч: {} (спрашиваний: {})".format(
             state.gaps.count(), state.gaps.total()
         ),
@@ -147,9 +153,11 @@ def cmd_diary(args: str, state: AppState) -> str:
 
 
 # Уровни уверенности ответа — в порядке от твёрдого к шаткому (этап 19,
-# самооценка надёжности). Счётчики с этими именами заполняет цикл диалога
-# (repl.note_answer): имя счётчика — сам уровень уверенности ответа.
-CONFIDENCE_LEVELS = ("уверен", "скорее уверен", "не уверен")
+# самооценка надёжности; этап 28 — единое место порядка в ядре:
+# core/reliability.py — долей пользуются и «статус» с «дневником»,
+# и итог встречи в истории встреч). Счётчики с этими именами заполняет
+# цикл диалога (repl.note_answer): имя счётчика — сам уровень уверенности.
+CONFIDENCE_LEVELS = reliability.CONFIDENCE_LEVELS
 
 
 def _reliability_part(state: AppState) -> str:
@@ -160,13 +168,13 @@ def _reliability_part(state: AppState) -> str:
     их в одну понятную меру — процент уверенных ответов от всех ответов.
     Честность та же: до первого ответа доля не появляется вовсе (не 0%),
     «скорее уверен» и «не уверен» в долю не засчитываются — честнее
-    назвать твёрдым только «уверен».
+    назвать твёрдым только «уверен». Считает доля теперь ядро
+    (core/reliability.py, этап 28): правилом доли пользуются и «статус»
+    с «дневником», и итог встречи в истории встреч.
     """
-    values = [state.counters.value(level) for level in CONFIDENCE_LEVELS]
-    total = sum(values)
-    if total <= 0:
+    share = reliability.share(state)
+    if share is None:
         return ""
-    share = round(100 * values[0] / total)
     return " — надёжность {}%".format(share)
 
 

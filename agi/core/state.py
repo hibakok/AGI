@@ -15,6 +15,7 @@ from .gaps import Gaps
 from .goals import Goals
 from .journal import Journal
 from .lessons import Lessons
+from .meets import Meets
 from .memory import Memory
 from .scripts import Scripts
 from .synonyms import Synonyms
@@ -48,6 +49,10 @@ class AppState:
         # Слепые зоны: фразы без ответа в data/gaps.json
         # (этап 11 docs/ROADMAP.md — самообучение, «чему научиться»).
         self.gaps = Gaps() if ram else Gaps(path=paths.gaps_path())
+        # История встреч: дата, ответов и доля надёжности в data/meets.json
+        # (этап 28 docs/ROADMAP.md — динамика развития во времени:
+        # Агни сравнивает себя с собой между встречами).
+        self.meets = Meets() if ram else Meets(path=paths.meets_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

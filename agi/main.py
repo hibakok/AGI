@@ -1,7 +1,7 @@
 """Сборка приложения: создаёт состояние и запускает диалог."""
 from __future__ import annotations
 
-from .console import learn, repl, ui
+from .console import history, learn, repl, ui
 from .core import identity
 from .core.state import AppState
 
@@ -20,14 +20,21 @@ def run() -> None:
     # спрашивали больше одного раза, — Агни сам поднимает при старте.
     # Сначала гигиена, потом горячая зона: показывается живая зона,
     # а не та, что уже отвечает.
+    # Этап 28 (динамика во времени): рядом — итог прошлой встречи,
+    # чтобы рост был виден до первой реплики.
     ui.print_banner(identity.intro(
-        state.memory.count(),
-        state.lessons.count(),
-        state.goals.open_count(),
-        state.scripts.count(),
-        state.synonyms.count(),
-        closed,
-        learn.hot_zone_line(state),
+        facts=state.memory.count(),
+        lessons=state.lessons.count(),
+        open_goals=state.goals.open_count(),
+        rules=state.scripts.count(),
+        synonyms=state.synonyms.count(),
+        closed_gaps=closed,
+        hot_zone=learn.hot_zone_line(state),
+        last_meet=history.last_line(state),
     ))
     repl.run(state)
+    # Этап 28 (динамика развития во времени): итог встречи — в историю
+    # (data/meets.json), сравнение с прошлой — вслух перед прощанием;
+    # пустая встреча честно не пишется и молчит.
+    history.finish(state)
     ui.print_goodbye()

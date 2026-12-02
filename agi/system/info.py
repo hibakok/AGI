@@ -15,6 +15,15 @@ def now_string() -> str:
     return time.strftime("%d.%m.%Y %H:%M:%S")
 
 
+def meet_stamp() -> str:
+    """Дата и время без секунд, например «01.12.2026 12:30» (встреча).
+
+    Кирпичик этапа 28 docs/ROADMAP.md (динамика развития во времени):
+    отметка встречи в истории (core/meets.py) — секунды там только шумят.
+    """
+    return time.strftime("%d.%m.%Y %H:%M")
+
+
 def clock_string() -> str:
     """Только текущее время, например «12:30:05» (для строк журнала)."""
     return time.strftime("%H:%M:%S")
