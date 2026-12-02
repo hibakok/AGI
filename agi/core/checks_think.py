@@ -142,7 +142,7 @@ def check_known_words() -> Check:
     ok = ok and wordfacts._key_words("Что такое красная планета?!") == ["красная", "планета"]
     ok = ok and wordfacts._key_words("расскажи про уютный дом") == ["уютный"]  # «дом» короткий
     ok = ok and wordfacts.known(state.memory, state.synonyms, "красная планета") \
-        == [("планета", "небесное тело", None)]
+        == [("планета", "небесное тело", None, None)]
     # Незнакомых слов нет вовсе — фраза целиком из стоп-слов и коротышей:
     # lookup говорит «нечего проверять», мышление даёт запасной ответ.
     ok = ok and wordfacts.lookup(state.memory, state.synonyms, "что такое") is None

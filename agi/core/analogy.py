@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Вывод по аналогии: общий признак соседей слова по списку (этап 33).
+"""Вывод по аналогии: общий признак соседей слова по списку (этапы 33–34).
 
 Кирпичик уровня 8 «Глобальных планов» — обобщение знаний: из фактов
 «москва = столица россии» и «париж = столица франции» виден общий
@@ -9,6 +9,19 @@
 такой же. Гипотеза всегда помечена «вывод по аналогии» и никогда
 не выдаёт себя за факт: она зовёт научить («запомни берлин =
 столица …»), а не подменяет знание.
+
+Этап 34 — признак из нескольких слов: признак группы соседей —
+не только первое слово значения («москва = столица россии» ->
+«столица»), а общий префикс их значений по словам (кирпичик
+shared_prefix): «марс = красная планета» и «венера = красная
+планета» дают признак «красная планета» целиком, а не «красная».
+Сгруппировав соседей по первому слову, Агни смотрит, сколько слов
+общих у значений группы — так признак точнее описывает похожесть.
+Этап 35 — признак без висячих служебных слов: хвостовой предлог
+или союз не остаётся признаком («напиток из зёрен» и «напиток
+из листьев» дают признак «напиток», а не «напиток из» — висячий
+хвост не фраза); общее из служебных слов одних — признака нет,
+и гипотеза не строится.
 
 Два момента показа (прецедент — кандидат-правило этапов 25–27):
 
@@ -22,7 +35,8 @@
 Правила честности:
 
 - признак ключа — первое слово значения его факта («москва = столица
-  россии» -> «столица»): так в значениях живёт категория;
+  россии» -> «столица»): так в значениях живёт категория; у группы
+  соседей признак уточняется общим префиксом значений (этап 34);
 - соседи — слова из одного значения факта, где стоит незнакомое слово
   (один список — одно наблюдение; списки не смешиваются);
 - гипотеза требует MIN_PEERS соседей с одним признаком: один сосед —
@@ -38,6 +52,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from . import text
+from .chain import _STOP_WORDS
 from .memory import Memory
 from .wordfacts import _key_words
 
@@ -47,11 +62,11 @@ MIN_PEERS = 2
 
 
 def feature(memory: Memory, key: str) -> Optional[str]:
-    """Признак ключа: первое слово значения его факта / None.
+    """Первое слово признака: начало значения факта ключа / None.
 
     «москва = столица россии» -> «столица», «париж = столица франции»
-    -> «столица»: первый признак, по которому ключи похожи. Нет факта
-    или значение пустое — признака нет (None).
+    -> «столица»: по первому слову соседей проще всего сгруппировать.
+    Нет факта или значение пустое — признака нет (None).
     """
     value = memory.get_fact(text.normalize(key))
     if not value:
@@ -60,15 +75,38 @@ def feature(memory: Memory, key: str) -> Optional[str]:
     return words[0] if words else None
 
 
+def shared_prefix(values: List[str]) -> str:
+    """Общий префикс значений по словам без висячих служебных слов (этапы 34–35).
+
+    «столица россии» + «столица франции» -> «столица» (общее начало),
+    «красная планета» + «красная планета» -> «красная планета» (все
+    слова), «столица россии» + «главный город» -> «» (ничего общего).
+    Хвостовые служебные слова отбрасываются (text.trim_stop_tail):
+    «напиток из зёрен» + «напиток из листьев» -> не «напиток из»
+    (висячий предлог — оборванная фраза), а «напиток». Общее из
+    служебных слов одних — пустая строка: честного признака нет.
+    """
+    if not values:
+        return ""
+    lists = [text.normalize(value).split() for value in values]
+    limit = min(len(words) for words in lists)
+    count = 0
+    while count < limit and all(words[count] == lists[0][count]
+                                for words in lists[1:]):
+        count += 1
+    return text.trim_stop_tail(" ".join(lists[0][:count]), _STOP_WORDS)
+
+
 def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str, str]]:
     """Гипотеза о слове: (признак, соседи, ключ списка, значение) / None.
 
     Слово без собственного факта стоит в списке (значении чужого
-    факта), и у соседей из этого списка один признак (feature) —
-    похоже, что и наше слово с ним. Соседи идут в порядке списка —
-    порядок устойчив от запуска к запуску. None — у слова есть свой
-    факт (оно отвечает само), нет списка с ним, или соседей с общим
-    признаком меньше MIN_PEERS.
+    факта), и у соседей из этого списка один признак — похоже, что
+    и наше слово с ним. Признак группы — общий префикс значений
+    соседей (этап 34: «красная планета» целиком, а не «красная»).
+    Соседи идут в порядке списка — порядок устойчив от запуска
+    к запуску. None — у слова есть свой факт (оно отвечает само),
+    нет списка с ним, или соседей с общим признаком меньше MIN_PEERS.
     """
     key = text.normalize(word)
     if not key or memory.get_fact(key) is not None:
@@ -77,19 +115,32 @@ def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str,
         value_words = text.normalize(list_value).split()
         if key not in value_words:
             continue
-        features: Dict[str, List[str]] = {}  # признак -> соседи с ним
+        groups: Dict[str, List[Tuple[str, str]]] = {}  # признак -> соседи
         seen = set()
         for other in value_words:
             if other == key or other in seen:
                 continue
             seen.add(other)
-            other_feature = feature(memory, other)
-            if other_feature is None:
+            other_value = memory.get_fact(other)
+            if not other_value:
                 continue
-            features.setdefault(other_feature, []).append(other)
-        for other_feature, others in features.items():
-            if len(others) >= MIN_PEERS:
-                return (other_feature, others, list_key, list_value)
+            other_words = text.normalize(other_value).split()
+            if not other_words:
+                continue
+            groups.setdefault(other_words[0], []).append(
+                (other, " ".join(other_words)))
+        for first_word, entries in groups.items():
+            if len(entries) < MIN_PEERS:
+                continue
+            group_feature = shared_prefix(
+                [value for _peer, value in entries])
+            if not group_feature:
+                # Общее у значений — только служебные слова: честного
+                # признака нет, гипотеза не строится.
+                continue
+            return (group_feature,
+                    [peer for peer, _value in entries],
+                    list_key, list_value)
     return None
 
 

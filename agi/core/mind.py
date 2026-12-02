@@ -14,7 +14,11 @@ core/recap.py с core/topics.py, этапы 17–18; идёт сразу пос�
 потом факты из памяти (о них спросили в свободной
 речи; поиск факта, цепочки вниз и вверх и уверенность по длине —
 соседняя ветвь core/facts.py, вынесена из этого файла по лимиту строк;
-пробуем и словарь синонимов, см. core/synonyms.py), потом уроки
+пробуем и словарь синонимов, см. core/synonyms.py), потом факт
+по форме слова (этап 36: прямой ключ не нашёлся, а спрашивали одно
+слово — «что такое столицу» найдёт факт «столица» по общему корню,
+грубая морфология core/morph.py, уверенность не выше «скорее уверен»),
+потом уроки
 по опечатке (лёгкое обобщение, этап 11: фраза с 1–2 правками получает
 ответ похожего урока, но точное знание всегда важнее угаданного,
 поэтому нечёткий урок идёт после точных источников, см. core/fuzzy.py),
@@ -130,10 +134,16 @@ def _word_reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if not facts:
         return None  # ни одного знакомого слова — нечем делиться
     lines = []
-    for key, value, via in facts:
+    for key, value, via, form in facts:
         if via is not None:
             lines.append("Про «{}» я знаю (это синоним «{}»): {} = {}."
                          .format(via, key, key, value))
+        elif form is not None:
+            # Форма слова (этап 38): слово фразы нашло факт по общему
+            # корню — честная пометка, как у факта по форме.
+            lines.append("Про «{}» я знаю (похоже на форму слова «{}»): "
+                         "{} = {}."
+                         .format(form, key, key, value))
         else:
             lines.append("Про «{}» я знаю: {} = {}.".format(key, key, value))
     if unknown:
@@ -142,7 +152,7 @@ def _word_reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     lines.append("Научи меня целиком: «научи {} = ответ».".format(
         text.normalize(phrase)))
     reason = "знакомые слова фразы: {}".format(
-        ", ".join(key for key, _, _ in facts))
+        ", ".join(key for key, _value, _via, _form in facts))
     return "\n".join(lines), reason, "не уверен"
 
 
@@ -311,7 +321,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     -> память разговора (этап 17, «о чём мы говорили» — пересказ журнала
     по вопросам пользователя, включая прошлые встречи; идёт сразу после
     сводки: оба вопроса о самом Агни, а наученное пользователем главнее)
-    -> прямой факт (с цепочками в обе стороны) -> урок с опечаткой
+    -> прямой факт (с цепочками в обе стороны) -> факт по форме слова
+    (этап 36: «что такое столицу» найдёт «столица» по общему корню —
+    до урока с опечаткой: форма — законный язык, опечатка — случайность)
+    -> урок с опечаткой
     (этап 11, расстояние Левенштейна: точное знание всегда важнее
     угаданного) -> факт по обратной цепочке
     -> рефлекс -> знакомые слова фразы (этап 12: слова, о которых есть
@@ -325,8 +338,18 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
         return _lesson_reply(key, learned, 0)
     rule = state.scripts.lookup(phrase)
     if rule is not None:
-        reply, condition = rule
-        return reply, "ваше правило «когда {}»".format(condition), "уверен", "правило"
+        reply, condition, forms = rule
+        reason = "ваше правило «когда {}»".format(condition)
+        confidence = "уверен"
+        if forms:
+            # Формы слов в правиле (этап 37): правило совпало по форме
+            # — это догадка о словах, а не точное совпадение; уверенность
+            # не выше «скорее уверен», причина честно называет формы.
+            reason += " (по форме слова: {})".format(
+                ", ".join("«{}» похожа на «{}»".format(one, word)
+                          for one, word in forms))
+            confidence = "скорее уверен"
+        return reply, reason, confidence, "правило"
     # Сводка о слове (этап 15): «что ты знаешь про …» отвечает картой
     # знания целиком — прямые факты, синонимы, правила и слепые зоны.
     # Идёт раньше факта (карта богаче: прямой факт — лишь её часть),
@@ -350,6 +373,17 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     if fact is not None:
         key, value, via = fact
         reply, reason, confidence = facts.fact_reply(key, value, state, via)
+        return reply, reason, confidence, "факт"
+    # Факт по форме слова (этап 36, морфология — шаг 1): прямой факт
+    # не нашёлся, а спрашивали одно слово — в памяти ищется ключ
+    # с тем же корнем: «что такое столицу» найдёт факт «столица"
+    # с честной пометкой и уверенностью не выше «скорее уверен».
+    # Идёт до урока с опечаткой: форма слова — законный язык,
+    # а опечатка — случайность, и до обратной цепочки — прямой
+    # корень честнее встречаемости в чужих значениях.
+    by_form = facts.form_lookup(phrase, state)
+    if by_form is not None:
+        reply, reason, confidence = facts.form_reply(*by_form, state)
         return reply, reason, confidence, "факт"
     similar = state.lessons.lookup_similar(phrase)
     if similar is not None:

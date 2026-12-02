@@ -1,4 +1,4 @@
-"""Поиск фактов по словам фразы (этап 12: самообучение 2).
+"""Поиск фактов по словам фразы (этап 12: самообучение 2; формы — этап 38).
 
 Кирпичик docs/ROADMAP.md, этап 12. Когда мышление не нашло ни урока,
 ни правила, ни факта на всю фразу, Агни не сдаётся сразу: он делит
@@ -19,6 +19,9 @@
   синонимы в fact_lookup (core/facts.py) и не нашла — слово целиком
   тоже честно пробует словарь синонимов (возможно, у слова есть пара,
   которая приведёт к факту);
+- форма слова (этап 38) — последний канал поиска: единственный ключ
+  с тем же корнем (facts.form_key), честно с пометкой «похоже на форму
+  слова»; два кандидата — не угадывается;
 - цепочки не раскрываются: это не прямой ответ, а оглядка по знакомым
   словам (продолжения умышленно нет — сначала пусть факты будут прямыми).
 
@@ -31,7 +34,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import text
+from . import facts, text
 from .memory import Memory
 from .synonyms import Synonyms
 
@@ -74,33 +77,41 @@ def _key_words(phrase: str) -> List[str]:
     return result
 
 
-def _find_fact(word: str, memory: Memory, synonyms: Synonyms) -> Optional[Tuple[str, str, Optional[str]]]:
-    """Ищет факт по одному слову: (ключ, значение, синоним) или None.
+def _find_fact(word: str, memory: Memory, synonyms: Synonyms) -> Optional[Tuple[str, str, Optional[str], Optional[str]]]:
+    """Ищет факт по одному слову: (ключ, значение, синоним, форма) или None.
 
-    Сначала слово напрямую сравнивается с ключами памяти (как _fact_
-    lookup в core/mind.py, только для одного слова). Прямого факта
-    нет — пробуется словарь синонимов: если у слова есть пара и она
-    приводит к факту, честно возвращается синоним (каким словом
-    нашлось). Синонимы не выдумывают факты: нет факта — нет ответа.
+    Сначала слово напрямую сравнивается с ключами памяти (как
+    fact_lookup в core/facts.py, только для одного слова). Прямого
+    факта нет — пробуется словарь синонимов: если у слова есть пара
+    и она приводит к факту, честно возвращается синоним (каким словом
+    нашлось). Нет и синонима — форма слова (этап 38): единственный
+    ключ с тем же корнем (facts.form_key) — «планеты» найдёт «планета»,
+    честно с пометкой формы; кандидатов два и больше — не угадывается.
+    Синонимы и формы не выдумывают факты: нет — нет ответа по слову.
     """
     for fact_key, fact_value in memory.items():
         if text.normalize(fact_key) == word:
-            return fact_key, fact_value, None
+            return fact_key, fact_value, None, None
     for synonym in synonyms.lookup(word):
         for fact_key, fact_value in memory.items():
             if text.normalize(fact_key) == synonym:
-                return fact_key, fact_value, word
+                return fact_key, fact_value, word, None
+    form_match = facts.form_key(memory, word)
+    if form_match is not None:
+        return form_match, memory.get_fact(form_match), None, word
     return None
 
 
-def known(memory: Memory, synonyms: Synonyms, phrase: str) -> List[Tuple[str, str, Optional[str]]]:
-    """Знакомые слова фразы со своими фактами: [(ключ, значение, синоним)].
+def known(memory: Memory, synonyms: Synonyms, phrase: str) -> List[Tuple[str, str, Optional[str], Optional[str]]]:
+    """Знакомые слова фразы со своими фактами: [(ключ, значение, синоним, форма)].
 
     Список пуст, если ни одно слово фразы не найдено в памяти. Порядок —
     порядок слов во фразе, не больше MAX_WORDS. Синоним — слово фразы,
-    приведшее к факту через словарь (None — факт найден по самому слову).
+    приведшее к факту через словарь (None — факт найден по самому
+    слову); форма — слово фразы, приведшее к факту по общему корню
+    (этап 38, None — не через форму).
     """
-    result: List[Tuple[str, str, Optional[str]]] = []
+    result: List[Tuple[str, str, Optional[str], Optional[str]]] = []
     for word in _key_words(phrase):
         found = _find_fact(word, memory, synonyms)
         if found is not None:
@@ -110,19 +121,20 @@ def known(memory: Memory, synonyms: Synonyms, phrase: str) -> List[Tuple[str, st
     return result
 
 
-def lookup(memory: Memory, synonyms: Synonyms, phrase: str) -> Optional[Tuple[List[Tuple[str, str, Optional[str]]], List[str]]]:
+def lookup(memory: Memory, synonyms: Synonyms, phrase: str) -> Optional[Tuple[List[Tuple[str, str, Optional[str], Optional[str]]], List[str]]]:
     """Всё, что Агни знает о словах фразы: (найденное, незнакомые слова).
 
     Возвращает None, если в фразе вообще нет слов для проверки (одни
     стоп-слова или короткие). Иначе — пару: список найденных фактов
     (как known, порядок по фразе) и список незнакомых слов (порядок
     по фразе, тоже очищен от стоп-слов и коротких). Пустой список
-    найденного — «ни одного знакомого слова» (все слова незнакомы).
+    найденного — «ни одного знакомого слова» (все слова незнакомы;
+    форма слова — тоже канал знакомства, этап 38).
     """
     words = _key_words(phrase)
     if not words:
         return None
-    found: List[Tuple[str, str, Optional[str]]] = []
+    found: List[Tuple[str, str, Optional[str], Optional[str]]] = []
     unknown: List[str] = []
     for word in words:
         fact = _find_fact(word, memory, synonyms)

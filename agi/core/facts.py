@@ -4,7 +4,8 @@
 reflexes.py): мышление собирает ответ из ветвей, каждая ветвь —
 маленький самостоятельный модуль. Здесь живут кирпичики ответа по
 факту из памяти: поиск факта по фразе (с вопросными оборотами
-и синонимами), ответ с продолжением по цепочке вниз (chain.paths)
+и синонимами), поиск по форме слова (этап 36), ответ с продолжением
+по цепочке вниз (chain.paths)
 и ссылками вверх (chain.referenced_by), уверенность по длине цепочки
 и ответ по обратной цепочке — «слова нет среди ключей, но оно
 встречается в чужих значениях».
@@ -16,7 +17,8 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, text
+from . import chain, morph, text
+from .memory import Memory
 from .state import AppState
 
 # Вопросные обороты, которые отбрасываются перед поиском факта:
@@ -203,3 +205,66 @@ def reverse_reply(key: str, found: List[str]) -> Tuple[str, str, str]:
     reason = ("факт по обратной цепочке: слово «{}» встречается в памяти — {}"
               .format(key, found[0]))
     return "\n".join(lines), reason, "скорее уверен"
+
+
+def form_key(memory: Memory, word: str) -> Optional[str]:
+    """Единственный ключ памяти с тем же корнем, что у слова / None (этапы 36+38).
+
+    Слово в форме («столицу») находит ключ («столица»), если он один:
+    два и больше — честно None (не угадать, кто из них «тот самый»).
+    Ключ, равный слову, не считается: точное совпадение — дело
+    точного поиска. Одно место правила для фактов (form_lookup)
+    и знакомых слов (wordfacts._find_fact).
+    """
+    candidates = [fact_key for fact_key, _value in memory.items()
+                  if text.normalize(fact_key) != word
+                  and morph.alike(fact_key, word)]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def form_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
+    """Факт по форме слова: (ключ, значение, форма) / None (этап 36).
+
+    Прямой факт не нашёлся, а спрашивали одно слово — в памяти ищется
+    ключ с тем же корнем (form_key): «что такое столицу» найдёт
+    факт «столица». Кандидатов должен быть ровно один: два и больше —
+    честно не угадать, кто из них «тот самый» (None). Многословная
+    фраза форм не подбирает: её честнее отдать обратной цепочке
+    и знакомым словам.
+    """
+    key = strip_question(text.normalize(phrase))
+    if not key or " " in key:
+        return None
+    fact_key = form_key(state.memory, key)
+    if fact_key is None:
+        return None
+    return fact_key, state.memory.get_fact(fact_key), key
+
+
+def _downgrade(confidence: str) -> str:
+    """Понижает «уверен» до «скорее уверен», ниже не трогает.
+
+    Кирпичик честности (этап 36): факт по форме — догадка о слове,
+    а не точное знание; уверенность не может быть выше «скорее
+    уверен», но «не уверен» понижать незачем. Одно место правила
+    для всех, кто показывает уверенность по форме слова.
+    """
+    return "скорее уверен" if confidence == "уверен" else confidence
+
+
+def form_reply(key: str, value: str, form: str,
+               state: AppState) -> Tuple[str, str, str]:
+    """Ответ по факту, найденному через форму слова: (текст, причина, уверенность).
+
+    Строится на кирпичике fact_reply (цепочки и ссылки работают как
+    у прямого факта) с честной пометкой: ««столицу» — похоже на форму
+    слова «столица», которое я знаю» — сначала оговорка, потом сам
+    факт; уверенность — не выше «скорее уверен» (догадка о слове,
+    а не точное знание: форма могла подойти и случайно).
+    """
+    reply, reason, confidence = fact_reply(key, value, state)
+    reply = ("«{}» — похоже на форму слова «{}», которое я знаю:\n{}"
+             .format(form, key, reply))
+    reason = ("факт из памяти «{}» (по форме слова: «{}» похожа на «{}»)"
+              .format(key, form, key))
+    return reply, reason, _downgrade(confidence)

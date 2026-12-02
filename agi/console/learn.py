@@ -386,10 +386,16 @@ def zone_known_lines(state: AppState, phrase: str) -> List[str]:
     if not facts:
         return []
     lines: List[str] = []
-    for key, value, via in facts:
+    for key, value, via, form in facts:
         if via is not None:
             lines.append("— про «{}» я знаю (это синоним «{}»): {} = {}."
                          .format(via, key, key, value))
+        elif form is not None:
+            # Форма слова (этап 38): слово зоны нашло факт по общему
+            # корню — честная пометка, как у знакомых слов мышления.
+            lines.append("— про «{}» я знаю (похоже на форму слова «{}»): "
+                         "{} = {}."
+                         .format(form, key, key, value))
         else:
             lines.append("— про «{}» я знаю: {} = {}.".format(key, key, value))
     if unknown:
