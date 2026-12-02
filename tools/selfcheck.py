@@ -26,6 +26,7 @@ import stage19_check
 import stage20_check
 import stage21_check
 import stage22_check
+import stage23_check
 import stage_check
 
 
@@ -472,6 +473,7 @@ def main() -> int:
     stage20_check.run_all()
     stage21_check.run_all()
     stage22_check.run_all()
+    stage23_check.run_all()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

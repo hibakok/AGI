@@ -74,7 +74,9 @@ def check_answers_quote() -> None:
 
     Ответы в журнале бывают длинными (карта знания — десятки строк
     одной строкой журнала): пересказ показывает цитату до MAX_QUOTE
-    символов, обрезка помечается многоточием.
+    символов, обрезка помечается многоточием. Этап 23 нумерует строки
+    списка («— №1 …») — поиск строки идёт по «— №», потолок учитывает
+    префикс с номером.
     """
     from agi.core.state import AppState
 
@@ -83,12 +85,14 @@ def check_answers_quote() -> None:
     state.journal.write_agent(long_reply)
     reply = mind_reply(state, "что ты ответил")
     quote_lines = [line for line in reply.splitlines()
-                   if line.startswith("— «")]
+                   if line.startswith("— №")]
     expect("цитата: укорочена с честным «…»",
            len(quote_lines) == 1 and "…»" in quote_lines[0],
            quote_lines[0][-100:] if quote_lines else reply)
     expect("цитата: не длиннее потолка с хвостом",
-           len(quote_lines[0]) <= 80, str(len(quote_lines[0])))
+           len(quote_lines[0]) <= 84, str(len(quote_lines[0])))
+    expect("цитата: укороченную разворачивает номер (этап 23)",
+           "«что ты ответил N» покажет ответ" in reply, reply[-200:])
 
 
 def check_recap_phrases() -> None:
