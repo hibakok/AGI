@@ -8,6 +8,12 @@
 фактов): «синоним столица = главный город» поможет и вопросу
 «что такое столица», и вопросу «что такое главный город».
 
+Этап 39 (морфология — шаг 4): словарь узнаёт и форму своего слова —
+«столицей» найдёт пару со словом «столица» по общему корню
+(кирпичик form_pair, морфология core/morph.py), а дальше работает
+обычный поиск синонимов. Форма — догадка, поэтому честный путь
+с ней всегда с оговоркой (см. facts.synonym_form_reply).
+
 Зачем это памяти: если о «столице» факт есть, а о «главном городе»
 нет — мышление всё равно найдёт факт через словарь синонимов
 (см. core/facts.py, fact_lookup). Синонимы не выдумывают: без факта
@@ -23,7 +29,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import storage, text
+from . import morph, storage, text
 
 
 class Synonyms:
@@ -85,6 +91,29 @@ class Synonyms:
                 result.append(neighbor)
                 frontier.append(neighbor)
         return result
+
+    def form_pair(self, word: str) -> Optional[str]:
+        """Слово словаря с тем же корнем, что у слова / None (этап 39).
+
+        «столицей» найдёт «столица», если та стоит в какой-нибудь паре
+        синонимов: форма слова приводит к словарному слову, а дальше —
+        обычный поиск синонимов (lookup, транзитивность в подарок).
+        Кандидат должен быть ровно один: два и больше словарных слов
+        с тем же корнем — честно None (не угадать, какое из них «то
+        самое», — то же правило, что у фактов по форме, facts.form_key).
+        Ровное совпадение не считается: точное слово — дело точного
+        поиска (lookup), форма — только догадка о нём.
+        """
+        key = text.normalize(word)
+        if not key:
+            return None
+        candidates: List[str] = []
+        for one, two in self._pairs:
+            for pair_word in (one, two):
+                if pair_word != key and morph.alike(pair_word, key) \
+                        and pair_word not in candidates:
+                    candidates.append(pair_word)
+        return candidates[0] if len(candidates) == 1 else None
 
     def _neighbors(self) -> Dict[str, List[str]]:
         """Индекс «слово -> его прямые синонимы» по всем парам (кэш).

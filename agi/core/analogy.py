@@ -32,6 +32,15 @@ shared_prefix): «марс = красная планета» и «венера =
   (многословная фраза без совпадения) — последняя надежда перед
   запасным ответом, после знакомых слов (этап 12).
 
+Этап 41 (рефлексия между встречами, уровень 9 «Глобальных планов»):
+кандидат-факт — Агни сам пересматривает накопленные факты при старте
+(кирпичики candidate и candidate_line): в каком списке слово без
+факта стоит с соседями одного признака — и сам предлагает
+проверить гипотезу в баннере, без вопроса пользователя. Гипотеза
+по-прежнему не знание: она зовёт научить («запомни берлин =
+столица …»), а не подменяет факт; как только факт появляется,
+кандидат исчезает сам (у слова появился факт — гипотеза не нужна).
+
 Правила честности:
 
 - признак ключа — первое слово значения его факта («москва = столица
@@ -97,6 +106,36 @@ def shared_prefix(values: List[str]) -> str:
     return text.trim_stop_tail(" ".join(lists[0][:count]), _STOP_WORDS)
 
 
+def _groups(memory: Memory, words: List[str],
+            skip: str) -> Dict[str, List[Tuple[str, str]]]:
+    """Соседи списка с фактами, сгруппированные по первому слову значения.
+
+    Общий кирпичик этапа 41: группировка соседей жила внутри hypothesis
+    — теперь её используют и вывод по слову (как раньше), и кандидат-
+    факт (candidate — тот же взгляд на списки, но от лица слова без
+    факта). words — слова значения списка; skip — слово, чьих соседей
+    ищем (само оно в соседи не попадает); повторы соседей не считаются.
+    Группа — «первое слово значения факта соседа -> [(сосед, значение)]»
+    (по первому слову проще всего группировать, признак группы потом
+    уточняется общим префиксом — shared_prefix).
+    """
+    groups: Dict[str, List[Tuple[str, str]]] = {}
+    seen = set()
+    for other in words:
+        if other == skip or other in seen:
+            continue
+        seen.add(other)
+        other_value = memory.get_fact(other)
+        if not other_value:
+            continue
+        other_words = text.normalize(other_value).split()
+        if not other_words:
+            continue
+        groups.setdefault(other_words[0], []).append(
+            (other, " ".join(other_words)))
+    return groups
+
+
 def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str, str]]:
     """Гипотеза о слове: (признак, соседи, ключ списка, значение) / None.
 
@@ -107,6 +146,7 @@ def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str,
     Соседи идут в порядке списка — порядок устойчив от запуска
     к запуску. None — у слова есть свой факт (оно отвечает само),
     нет списка с ним, или соседей с общим признаком меньше MIN_PEERS.
+    Группировку соседей делает общий кирпичик _groups (этап 41).
     """
     key = text.normalize(word)
     if not key or memory.get_fact(key) is not None:
@@ -115,21 +155,7 @@ def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str,
         value_words = text.normalize(list_value).split()
         if key not in value_words:
             continue
-        groups: Dict[str, List[Tuple[str, str]]] = {}  # признак -> соседи
-        seen = set()
-        for other in value_words:
-            if other == key or other in seen:
-                continue
-            seen.add(other)
-            other_value = memory.get_fact(other)
-            if not other_value:
-                continue
-            other_words = text.normalize(other_value).split()
-            if not other_words:
-                continue
-            groups.setdefault(other_words[0], []).append(
-                (other, " ".join(other_words)))
-        for first_word, entries in groups.items():
+        for first_word, entries in _groups(memory, value_words, key).items():
             if len(entries) < MIN_PEERS:
                 continue
             group_feature = shared_prefix(
@@ -142,6 +168,63 @@ def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str,
                     [peer for peer, _value in entries],
                     list_key, list_value)
     return None
+
+
+def candidate(memory: Memory) -> Optional[Tuple[str, str, List[str], str, str]]:
+    """Первая закономерность списков: (слово, признак, соседи, ключ, значение) / None.
+
+    Этап 41 — рефлексия между встречами (уровень 9 «Глобальных
+    планов»): Агни сам пересматривает накопленные факты — в каком
+    списке слово без факта стоит с соседями одного признака
+    (та же группировка _groups и тот же порог MIN_PEERS, что у
+    гипотезы по слову; слова — осмысленные, без стоп-слов и коротких,
+    — отбор _key_words, как у фраз). Первый найденный кандидат
+    в устойчивом порядке: факты по алфавиту ключей, слова — в порядке
+    списка — детерминирован от запуска к запуску. None — закономерностей
+    нет: каждое слово списков либо с фактом, либо соседей
+    с общим признаком меньше двух.
+    """
+    for list_key, list_value in memory.items():
+        value_words = text.normalize(list_value).split()
+        for word in _key_words(list_value):
+            if memory.get_fact(word) is not None:
+                continue  # у слова есть факт — оно отвечает само
+            for _first, entries in _groups(memory, value_words, word).items():
+                if len(entries) < MIN_PEERS:
+                    continue
+                feature = shared_prefix(
+                    [value for _peer, value in entries])
+                if not feature:
+                    continue
+                return (word, feature,
+                        [peer for peer, _value in entries],
+                        list_key, list_value)
+    return None
+
+
+def candidate_line(memory: Memory) -> str:
+    """Строка баннера о кандидате-факте: «» — закономерности нет (этап 41).
+
+    Рефлексия между встречами: Агни сам заметил закономерность
+    в накопленных фактах и предлагает её проверить — честно, слово
+    за словом: какие соседи, какой признак, из какого факта список.
+    Гипотеза не выдаёт себя за знание: она зовёт научить
+    («запомни берлин = столица …»). Пустая строка — закономерностей
+    нет: баннер не шумит. Текст живёт здесь, а не в learn.py
+    (файл текстов самообучения у предела 500 строк; тексты гипотез
+    и так живут в этом модуле — reply, addition).
+    """
+    found = candidate(memory)
+    if found is None:
+        return ""
+    word, feature, peers, list_key, list_value = found
+    peers_text = " и ".join("«{}»".format(peer) for peer in peers)
+    return ("Я заметил закономерность: слова {} из вашего факта «{} = {}» "
+            "— с признаком «{}», а «{}» стоит с ними в одном списке. "
+            "Возможно, и оно такое? Если верно — научите: "
+            "«запомни {} = {} …»."
+            .format(peers_text, list_key, list_value, feature, word,
+                    word, feature))
 
 
 def _both_word(count: int) -> str:

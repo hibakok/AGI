@@ -145,3 +145,45 @@ def lookup(memory: Memory, synonyms: Synonyms, phrase: str) -> Optional[Tuple[Li
         elif word not in unknown:
             unknown.append(word)  # сверх потолка — честно в незнакомые
     return found, unknown
+
+
+def word_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
+    """Ответ по знакомым словам фразы: (текст, причина, уверенность) / None.
+
+    Кирпичик этапа 12 docs/ROADMAP.md (самообучение 2), вынесен из
+    core/mind.py по прецеденту facts.py (этап 41 — гигиена лимита
+    строк: поиск и текст ответа живут в одной ветви). Прямой факт
+    не нашёлся, но часть слов фразы Агни знает — он честно говорит,
+    что знает, а чего не знает. «что такое красная планета» с фактом
+    «планета» получит: «Про «планета» я знаю: планета = … А про
+    «красная» — не знаю». None — знакомых слов нет вовсе: тогда честнее
+    прежний запасной ответ (ничего не выдумывать). Уверенность «не
+    уверен»: знание по слову — лишь часть ответа на вопрос целиком.
+    """
+    found = lookup(state.memory, state.synonyms, phrase)
+    if found is None:
+        return None
+    facts, unknown = found
+    if not facts:
+        return None  # ни одного знакомого слова — нечем делиться
+    lines: List[str] = []
+    for key, value, via, form in facts:
+        if via is not None:
+            lines.append("Про «{}» я знаю (это синоним «{}»): {} = {}."
+                         .format(via, key, key, value))
+        elif form is not None:
+            # Форма слова (этап 38): слово фразы нашло факт по общему
+            # корню — честная пометка, как у факта по форме.
+            lines.append("Про «{}» я знаю (похоже на форму слова «{}»): "
+                         "{} = {}."
+                         .format(form, key, key, value))
+        else:
+            lines.append("Про «{}» я знаю: {} = {}.".format(key, key, value))
+    if unknown:
+        lines.append("А про {} — не знаю.".format(
+            ", ".join("«{}»".format(word) for word in unknown)))
+    lines.append("Научи меня целиком: «научи {} = ответ».".format(
+        text.normalize(phrase)))
+    reason = "знакомые слова фразы: {}".format(
+        ", ".join(key for key, _value, _via, _form in facts))
+    return "\n".join(lines), reason, "не уверен"

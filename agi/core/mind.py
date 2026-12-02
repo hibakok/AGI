@@ -18,10 +18,20 @@ core/recap.py с core/topics.py, этапы 17–18; идёт сразу пос�
 по форме слова (этап 36: прямой ключ не нашёлся, а спрашивали одно
 слово — «что такое столицу» найдёт факт «столица» по общему корню,
 грубая морфология core/morph.py, уверенность не выше «скорее уверен»),
-потом уроки
+потом факт по форме слов (этап 42: многословный ключ спросили в других
+формах — «что такое столице франции» найдёт «столица франции»
+пословным сравнением по корню, общий кирпичик morph.match_words),
+потом синоним по форме слова (этап 39: тот же корень ищется в словаре
+синонимов — «что такое столицей» найдёт факт через пару
+«москва = столица» с честной пометкой), потом уроки
 по опечатке (лёгкое обобщение, этап 11: фраза с 1–2 правками получает
 ответ похожего урока, но точное знание всегда важнее угаданного,
-поэтому нечёткий урок идёт после точных источников, см. core/fuzzy.py),
+потому нечёткий урок идёт после точных источников, см. core/fuzzy.py;
+урок по форме слов — этап 40: «покажи интересные истории» получает
+ответ урока «покажи интересную историю» после опечатки — Левенштейн
+строже (1–2 правки), форма глубже (грамматические формы за пределом
+правок, слово за словом по корню); короткие слова формой
+не узнаются (morph.MIN_STEM)),
 потом врождённые рефлексы (core/reflexes.py — приветствие, настроение,
 благодарность, прощание; каждый рефлекс — маленькая функция и одна
 строка в REFLEXES), потом знакомые слова фразы (этап 12, core/
@@ -44,60 +54,14 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, facts, recap, reflexes, text, topics, wordfacts, wordsummary
+from . import analogy, composite, facts, recap, reflexes, text, topics, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
-
-def _split_composite(phrase: str) -> List[str]:
-    """Делит составной вопрос по союзу «и»: «а и б» -> [«а», «б»].
-
-    Кирпичик этапа 9 docs/ROADMAP.md: фразы с несколькими ключами
-    («что такое москва и что такое париж») получают один ответ на каждую
-    часть. Части чистятся от повторов вопросных оборотов («что такое
-    москва и что такое париж» -> части «что такое москва» и «что такое
-    париж»). Без «и» — список из самой фразы (один элемент).
-
-    Этап 22: союз «и» внутри фильтра вопроса о темах — не разделитель
-    частей («о чём мы говорили больше всего про кофе и зонт» — фильтр
-    из альтернатив, темы разбирают фразу целиком; см. topics._filter
-    _groups) — такой вопрос не делится вовсе.
-    """
-    normalized = text.normalize(phrase)
-    if " и " not in normalized:
-        return [phrase.strip()] if phrase.strip() else []
-    needle = topics.topics_word(phrase)
-    if needle is not None and " и " in needle:
-        # Вопрос о темах, и «и» сидит в его фильтре: делим не здесь —
-        # фильтр разбирает альтернативы сам (этап 22).
-        return [phrase.strip()] if phrase.strip() else []
-    head, _, rest = normalized.partition(" и ")
-    parts = [head.strip()]
-    while True:
-        piece, separator, rest = rest.partition(" и ")
-        parts.append(piece.strip())
-        if not separator:
-            break
-    # Части без вопросных оборотов в середине: «москва и что такое париж»
-    # -> обе части получают оборот первой, если он у неё есть.
-    first_prefix = ""
-    for prefix in facts.QUESTION_PREFIXES:
-        if head.startswith(prefix + " "):
-            first_prefix = prefix + " "
-            break
-    cleaned: List[str] = []
-    for part in parts:
-        if not part:
-            continue
-        if first_prefix and not part.startswith(first_prefix):
-            # Переносим оборот первой части на остальные, если у части
-            # нет своего («что такое москва и париж» -> обе с оборотом).
-            own = any(part.startswith(other + " ")
-                     for other in facts.QUESTION_PREFIXES)
-            if not own:
-                part = first_prefix + part
-        cleaned.append(part)
-    return cleaned
+# Переэкспорт этапа 42 (гигиена лимита строк): разбор составных вопросов
+# переехал в core/composite.py, старый код и проверки зовут
+# mind._split_composite — имя продолжает работать.
+_split_composite = composite.split
 
 
 def _answers_for(parts: List[str], state: AppState) -> List[str]:
@@ -114,47 +78,6 @@ def _answers_for(parts: List[str], state: AppState) -> List[str]:
         else:
             replies.append(reply)
     return replies
-
-
-def _word_reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
-    """Ответ по знакомым словам фразы: (текст, причина, уверенность) / None.
-
-    Кирпичик этапа 12 docs/ROADMAP.md (самообучение 2): прямой факт
-    не нашёлся, но часть слов фразы Агни знает — он честно говорит,
-    что знает, а чего не знает. «что такое красная планета» с фактом
-    «планета» получит: «Про «планета» я знаю: планета = … А про
-    «красная» — не знаю». None — знакомых слов нет вовсе: тогда честнее
-    прежний запасной ответ (ничего не выдумывать). Уверенность «не
-    уверен»: знание по слову — лишь часть ответа на вопрос целиком.
-    """
-    found = wordfacts.lookup(state.memory, state.synonyms, phrase)
-    if found is None:
-        return None
-    facts, unknown = found
-    if not facts:
-        return None  # ни одного знакомого слова — нечем делиться
-    lines = []
-    for key, value, via, form in facts:
-        if via is not None:
-            lines.append("Про «{}» я знаю (это синоним «{}»): {} = {}."
-                         .format(via, key, key, value))
-        elif form is not None:
-            # Форма слова (этап 38): слово фразы нашло факт по общему
-            # корню — честная пометка, как у факта по форме.
-            lines.append("Про «{}» я знаю (похоже на форму слова «{}»): "
-                         "{} = {}."
-                         .format(form, key, key, value))
-        else:
-            lines.append("Про «{}» я знаю: {} = {}.".format(key, key, value))
-    if unknown:
-        lines.append("А про {} — не знаю.".format(
-            ", ".join("«{}»".format(word) for word in unknown)))
-    lines.append("Научи меня целиком: «научи {} = ответ».".format(
-        text.normalize(phrase)))
-    reason = "знакомые слова фразы: {}".format(
-        ", ".join(key for key, _value, _via, _form in facts))
-    return "\n".join(lines), reason, "не уверен"
-
 
 
 def fallback(text: str) -> str:
@@ -309,6 +232,27 @@ def _lesson_reply(key: str, reply: str, edits: int) -> Tuple[str, str, str, str]
     )
 
 
+def _form_lesson_reply(key: str, reply: str,
+                       forms: List[Tuple[str, str]]) -> Tuple[str, str, str, str]:
+    """Ответ по уроку, найденному по форме слов: (ответ, причина, уверенность, вид).
+
+    Этап 40 (морфология — шаг 5): каждое слово фразы совпало с уроком
+    точно или корнем — «покажи интересные истории» нашло урок
+    «покажи интересную историю». Ответ урока показывается как есть
+    (прецедент — опечатка этапа 11: пометка честности живёт в причине,
+    а не в выученном ответе), причина честно называет формы («фраза
+    отличается формой слов: «истории» похожа на «историю»»),
+    уверенность — «скорее уверен»: догадка о форме, а не точное знание.
+    """
+    note = ", ".join("«{}» похожа на «{}»".format(one, word)
+                    for one, word in forms)
+    return (
+        reply,
+        "ваш урок «{}» (фраза отличается формой слов: {})".format(key, note),
+        "скорее уверен", "урок",
+    )
+
+
 def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     """Ответ по фиксированному приоритету: (ответ, причина, уверенность, вид).
 
@@ -324,9 +268,21 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     -> прямой факт (с цепочками в обе стороны) -> факт по форме слова
     (этап 36: «что такое столицу» найдёт «столица» по общему корню —
     до урока с опечаткой: форма — законный язык, опечатка — случайность)
+    -> факт по форме слов (этап 42: многословный ключ спросили в других
+    формах — «что такое столице франции» найдёт «столица франции»
+    пословным сравнением, общий кирпичик morph.match_words)
+    -> синоним по форме слова (этап 39: корень слова ищется в словаре
+    синонимов — «что такое столицей» найдёт факт через пару
+    «москва = столица»; после формы ключа: прямой корень честнее
+    словарного)
     -> урок с опечаткой
     (этап 11, расстояние Левенштейна: точное знание всегда важнее
-    угаданного) -> факт по обратной цепочке
+    угаданного; Левенштейн строже — 1–2 правки, поэтому раньше формы)
+    -> урок по форме слов (этап 40: каждое слово фразы совпало
+    с уроком точно или корнем — «покажи интересные истории» получит
+    ответ урока «покажи интересную историю»; ловит грамматические
+    формы за пределом правок, до которых Левенштейну не дотянуться)
+    -> факт по обратной цепочке
     -> рефлекс -> знакомые слова фразы (этап 12: слова, о которых есть
     факты, честно называются со своими фактами, незнакомые — тоже;
     слабее рефлексов, срабатывают только при знакомых словах)
@@ -385,9 +341,45 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     if by_form is not None:
         reply, reason, confidence = facts.form_reply(*by_form, state)
         return reply, reason, confidence, "факт"
+    # Факт по форме слов (этап 42, морфология — шаг 6): многословный
+    # ключ спросили в других формах слов — «что такое столице франции»
+    # найдёт факт «столица франции» пословным сравнением по корню
+    # (общий кирпичик morph.match_words, тот же, что у уроков).
+    # Идёт сразу после формы одного слова: оба — формы ключа,
+    # однословность и многословность не пересекаются.
+    by_forms = facts.form_phrase_lookup(phrase, state)
+    if by_forms is not None:
+        reply, reason, confidence = facts.form_phrase_reply(
+            *by_forms, state)
+        return reply, reason, confidence, "факт"
+    # Синоним по форме слова (этап 39, морфология — шаг 4): слово не
+    # нашлось ни прямо, ни формой среди ключей памяти — оно пробует
+    # по корню словарь синонимов: «что такое столицей» с парой
+    # «москва = столица» и фактом «москва» найдёт факт с честной
+    # пометкой. Идёт после формы ключа (прямой корень честнее
+    # словарного) и до урока с опечаткой (форма — законный язык,
+    # опечатка — случайность).
+    by_synonym_form = facts.synonym_form_lookup(phrase, state)
+    if by_synonym_form is not None:
+        reply, reason, confidence = facts.synonym_form_reply(
+            *by_synonym_form, state)
+        return reply, reason, confidence, "факт"
+    # Урок с опечаткой (этап 11, лёгкое обобщение): фраза с 1–2 правками
+    # получает ответ похожего урока. Идёт раньше формы слов: Левенштейн
+    # строже (близкие правки), форма — глубже (грамматические формы за
+    # пределом правок — «интересные истории» в 3 правках от урока);
+    # сначала срабатывает точный инструмент, потом запасной.
     similar = state.lessons.lookup_similar(phrase)
     if similar is not None:
         return _lesson_reply(*similar)
+    # Урок по форме слов (этап 40, морфология — шаг 5): опечатка не
+    # дотянулась (правок больше двух), а каждое слово фразы совпало
+    # с уроком точно или корнем — «покажи интересные истории» получит
+    # ответ урока «покажи интересную историю». Точный урок и все
+    # точные источники главнее: точное знание всегда важнее угаданного.
+    lesson_form = state.lessons.lookup_form(phrase)
+    if lesson_form is not None:
+        return _form_lesson_reply(*lesson_form)
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)
@@ -404,7 +396,7 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
                     "скорее уверен", "рефлекс")
     # Знакомые слова — слабее рефлексов (этап 12): здравствуйте важнее
     # оглядки по словам; срабатывают только когда есть что сказать.
-    word_reply = _word_reply(phrase, state)
+    word_reply = wordfacts.word_reply(phrase, state)
     if word_reply is not None:
         return word_reply[0], word_reply[1], word_reply[2], "факт"
     # Вывод по аналогии (этап 33, уровень 8 «Глобальных планов» —
@@ -446,7 +438,7 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     источников, ответ выбирает приоритет (как и раньше), а причина
     дополнительно называет остальных и объясняет, кто главнее.
     """
-    parts = _split_composite(phrase)
+    parts = composite.split(phrase)
     if len(parts) > 1:
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"

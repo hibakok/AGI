@@ -9,13 +9,19 @@
 Этап 11 (лёгкое обобщение): урок срабатывает и на фразу с опечаткой —
 «доброе утроо» получает ответ урока «доброе утро» (lookup_similar +
 core/fuzzy.py, расстояние Левенштейна; прямое совпадение важнее).
+Этап 40 (морфология — шаг 5): урок срабатывает и на форму слов —
+«покажи интересные истории» получает ответ урока «покажи интересную
+историю» (lookup_form + core/morph.py, общий корень у каждого слова;
+правки Левенштейна до такой разницы не дотягиваются — 3 правки
+дальше порога 2). Короткие слова формой не узнаются (morph.MIN_STEM:
+«утра» — не «утро»), как и у фактов по форме.
 """
 from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import fuzzy, storage, text
+from . import fuzzy, morph, storage, text
 
 
 class Lessons:
@@ -60,6 +66,42 @@ class Lessons:
         важнее нечёткого.
         """
         return fuzzy.best_match(text.normalize(phrase), self)
+
+    def lookup_form(self, phrase: str) -> Optional[Tuple[str, str, List[Tuple[str, str]]]]:
+        """Урок по форме слов: (фраза урока, ответ, формы) / None (этап 40).
+
+        Морфология — шаг 5: прямой lookup не нашёл — фраза сравнивается
+        с уроками слово за словом по общему корню (morph.alike):
+        «покажи интересные истории» найдёт урок «покажи интересную
+        историю». Совпасть должны все слова (порядок тот же, число слов
+        то же), и хотя бы одно — именно формой, не точно: точное
+        совпадение всех слов — дело прямого lookup. Кандидат должен быть
+        один: два подходящих урока — честно None (правило «один
+        кандидат», как у фактов по форме, facts.form_key). Короткие
+        слова корнем не сравниваются (morph.MIN_STEM: «утра» — не
+        «утро», как и у фактов по форме).
+        """
+        words = text.normalize(phrase).split()
+        if not words:
+            return None
+        found: List[Tuple[str, str, List[Tuple[str, str]]]] = []
+        for key, reply in self._items.items():
+            forms = self._match_form(words, key)
+            if forms is not None:
+                found.append((key, reply, forms))
+        if len(found) != 1:
+            return None
+        return found[0]
+
+    @staticmethod
+    def _match_form(words: List[str], key: str) -> Optional[List[Tuple[str, str]]]:
+        """Слова фразы и урока слово за словом: список форм / None (этап 40).
+
+        Сравнивает общий кирпичик морфологии morph.match_words (этап 42
+        вынес его в одно место — им же пользуется и поиск фактов);
+        здесь остаётся нормализация фразы урока и разбор на слова.
+        """
+        return morph.match_words(words, text.normalize(key).split())
 
     def forget(self, phrase: str) -> bool:
         """Удаляет урок по фразе. True — урок был, False — такого урока нет."""

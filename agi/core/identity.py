@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 NAME = "Агни"
-VERSION = "0.41.0"
+VERSION = "0.45.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 
@@ -252,7 +252,7 @@ def about() -> str:
 
 def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
           synonyms: int = 0, closed_gaps: int = 0, hot_zone: str = "",
-          last_meet: str = "") -> str:
+          last_meet: str = "", insight: str = "") -> str:
     """Приветствие при запуске (текст для баннера).
 
     facts — сколько фактов память принесла из прошлых встреч,
@@ -270,7 +270,12 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
     last_meet — готовая строка об итогах прошлой встречи (этап 28:
     дата, ответов и доля надёжности; собирает history.last_line —
     тексты истории встреч живут там; "" — строка не печатается:
-    первая встреча честно без сравнения).
+    первая встреча честно без сравнения),
+    insight — готовая строка о кандидате-факте (этап 41: Агни сам
+    заметил закономерность в накопленных фактах при старте — слово без
+    факта стоит в списке с соседями одного признака; собирает analogy.
+    candidate_line — тексты гипотез живут в модуле аналогии;
+    "" — строка не печатается: закономерностей нет, баннер не шумит).
     """
     lines = ["{} — {}".format(full_name(), KIND)]
     parts = []
@@ -291,6 +296,8 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
         )
     if hot_zone:
         lines.append(hot_zone)
+    if insight:
+        lines.append(insight)
     if last_meet:
         lines.append(last_meet)
     if open_goals > 0:

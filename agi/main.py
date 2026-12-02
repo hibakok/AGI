@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .console import history, learn, repl, ui
-from .core import identity
+from .core import analogy, identity
 from .core.state import AppState
 
 
@@ -22,6 +22,11 @@ def run() -> None:
     # а не та, что уже отвечает.
     # Этап 28 (динамика во времени): рядом — итог прошлой встречи,
     # чтобы рост был виден до первой реплики.
+    # Этап 41 (рефлексия между встречами): Агни сам пересматривает
+    # накопленные факты — слово без факта в списке с соседями одного
+    # признака становится кандидатом-фактом в баннере, без вопроса
+    # пользователя; закономерностей нет — строка пустая, баннер
+    # не шумит. Идёт после горячей зоны: пробелы важнее гипотез.
     ui.print_banner(identity.intro(
         facts=state.memory.count(),
         lessons=state.lessons.count(),
@@ -31,6 +36,7 @@ def run() -> None:
         closed_gaps=closed,
         hot_zone=learn.hot_zone_line(state),
         last_meet=history.last_line(state),
+        insight=analogy.candidate_line(state.memory),
     ))
     repl.run(state)
     # Этап 28 (динамика развития во времени): итог встречи — в историю
