@@ -59,5 +59,10 @@ def gaps_path() -> Path:
 
 
 def meets_path() -> Path:
-    """Файл истории встреч: data/meets.json (см. core/meets.py, этап 28)."""
+    """Файл истории встреч: data/meets.json (см. agi/core/meets.py, этап 28)."""
     return data_dir() / "meets.json"
+
+
+def insights_path() -> Path:
+    """Файл поднятых кандидатов: data/insights.json (см. agi/core/insights.py, этап 43)."""
+    return data_dir() / "insights.json"

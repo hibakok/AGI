@@ -13,6 +13,7 @@ from ..system import paths
 from .counters import Counters
 from .gaps import Gaps
 from .goals import Goals
+from .insights import Insights
 from .journal import Journal
 from .lessons import Lessons
 from .meets import Meets
@@ -53,6 +54,11 @@ class AppState:
         # (этап 28 docs/ROADMAP.md — динамика развития во времени:
         # Агни сравнивает себя с собой между встречами).
         self.meets = Meets() if ram else Meets(path=paths.meets_path())
+        # Память о поднятых кандидатах-фактах: слова, уже звучавшие
+        # в баннере, в data/insights.json (этап 43 docs/ROADMAP.md —
+        # анти-повтор: баннер не повторяет одну закономерность
+        # от встречи к встрече).
+        self.insights = Insights() if ram else Insights(path=paths.insights_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

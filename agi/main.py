@@ -27,6 +27,13 @@ def run() -> None:
     # признака становится кандидатом-фактом в баннере, без вопроса
     # пользователя; закономерностей нет — строка пустая, баннер
     # не шумит. Идёт после горячей зоны: пробелы важнее гипотез.
+    # Этап 43 (анти-повтор): слова, уже поднятые кандидатом в баннере,
+    # пропускаются (Insights.words) — баннер не повторяет вчерашнюю
+    # новость; показанное слово запоминается сразу (Insights.note),
+    # чтобы и следующая встреча его не повторяла.
+    candidate = analogy.candidate(state.memory, skip=state.insights.words())
+    if candidate is not None:
+        state.insights.note(candidate[0])
     ui.print_banner(identity.intro(
         facts=state.memory.count(),
         lessons=state.lessons.count(),
@@ -36,7 +43,7 @@ def run() -> None:
         closed_gaps=closed,
         hot_zone=learn.hot_zone_line(state),
         last_meet=history.last_line(state),
-        insight=analogy.candidate_line(state.memory),
+        insight=analogy.candidate_text(candidate),
     ))
     repl.run(state)
     # Этап 28 (динамика развития во времени): итог встречи — в историю
