@@ -17,7 +17,11 @@
 Этап 17 (память разговора) сделал журнал настоящей памятью: кирпичик
 find_user ищет в нём вопросы пользователя — «о чём мы говорили»
 (core/recap.py) пересказывает разговор по журналу, включая прошлые
-встречи (они до последнего разделителя сессий).
+встречи (они до последнего разделителя сессий). Этап 18 добавил
+вторую сторону диалога: find_agent ищет ответы программы — «что ты
+ответил» (core/recap.py) пересказывает уже собственные ответы Агни.
+Оба поиска — один общий кирпичик _find (какая сторона — определяет
+метка строки «П: » или «А: »), ни одной строчки логики не дублируется.
 
 В ОЗУ хранится только статистика (сколько вопросов, сколько ответов),
 сами строки пишутся в файл сразу и по одному: память программы от
@@ -123,8 +127,7 @@ class Journal:
         """Сколько всего строк в файле журнала (0 — файла нет)."""
         if self._path is None:
             return 0
-        lines = _tail(self._path, self._max_lines)
-        return len(lines)
+        return len(_tail(self._path, self._max_lines))
 
     def find_user(self, words: Iterable[str] = (), limit: int = 10,
                   exclude: str = "") -> List[Tuple[str, bool]]:
@@ -132,41 +135,34 @@ class Journal:
 
         Кирпичик этапа 17 docs/ROADMAP.md (память разговора): журнал —
         данные самонаблюдения (этап 4), и теперь они читаются обратно —
-        Агни помнит, о чём с ним говорили. Смотрит только реплики
-        пользователя («[время] П: …»), идёт от свежих к старым, не дальше
-        limit фраз. words — слова, которые должны быть во фразе все
-        сразу (пусто — любые фразы; так работает фильтр «о чём мы
-        говорили про кофе»). exclude — нормализованная фраза текущего
-        вопроса: сам вопрос себя не показывает. past=True — фраза
-        старше последнего разделителя сессий (её спрашивали в прошлой
-        встрече). С файлом читается окно последних max_lines строк,
-        без файла — кольцевой буфер ОЗУ: поиск ничего не стоит памяти.
+        Агни помнит, о чём с ним говорили. Поиск — общий кирпичик _find
+        (сторона «П: »); слова, потолок и exclude — как у него.
         """
-        if limit <= 0:
-            return []
+        return _find(self._lines(), _user_phrase, words, limit, exclude)
+
+    def find_agent(self, words: Iterable[str] = (), limit: int = 10
+                   ) -> List[Tuple[str, bool]]:
+        """Ответы программы из журнала: [(текст, из прошлой ли встречи)].
+
+        Кирпичик этапа 18 docs/ROADMAP.md (память разговора 2): та же
+        честная память, что у find_user, только сторона «А: » — так
+        «что ты ответил» (core/recap.py) пересказывает собственные
+        ответы Агни, включая прошлые встречи (они помечены). exclude
+        не нужен: вопрос пользователя никогда не совпадает с ответом
+        программы. Цитаты бывают длинными — укорачивает пересказ
+        (core/recap.py), поиск остаётся общим и честным.
+        """
+        return _find(self._lines(), _agent_phrase, words, limit, "")
+
+    def _lines(self) -> List[str]:
+        """Окно строк журнала: файл (с конца до max_lines) или буфер ОЗУ.
+
+        Один общий кирпичик для поиска (find_user, find_agent) и чтения
+        (count): где именно живут строки — решается в одном месте.
+        """
         if self._path is None:
-            lines = self._recent
-        else:
-            lines = _tail(self._path, self._max_lines)
-        wanted = {word for word in text.normalize(" ".join(words)).split() if word}
-        found: List[Tuple[str, bool]] = []
-        past = False
-        for line in reversed(lines):
-            if _SESSION_MARK in line:
-                past = True
-                continue
-            phrase = _user_phrase(line)
-            if phrase is None:
-                continue
-            key = text.normalize(phrase)
-            if not key or key == exclude:
-                continue
-            if not wanted <= set(key.split()):
-                continue
-            found.append((phrase, past))
-            if len(found) >= limit:
-                break
-        return found
+            return self._recent
+        return _tail(self._path, self._max_lines)
 
     def _append_line(self, line: str) -> bool:
         """Дописывает строку в конец файла. True — удалось, False — нет.
@@ -209,10 +205,65 @@ def _user_phrase(line: str) -> Optional[str]:
     возвращают None: пересказу разговора (этап 17) интересны вопросы
     пользователя, а не собственные ответы программы.
     """
-    mark = "] " + _USER_MARK + ": "
-    if mark not in line:
+    return _side_phrase(line, _USER_MARK)
+
+
+def _agent_phrase(line: str) -> Optional[str]:
+    """Текст ответа программы из строки журнала / None.
+
+    Кирпичик этапа 18 (память разговора 2): строка ответа выглядит
+    «[ЧЧ:ММ:СС] А: текст» — берётся всё после метки «А: ». Реплики
+    пользователя («П: ») и строки-разделители возвращают None.
+    """
+    return _side_phrase(line, _AGENT_MARK)
+
+
+def _side_phrase(line: str, mark: str) -> Optional[str]:
+    """Текст реплики одной стороны диалога из строки журнала / None.
+
+    Общий кирпичик для _user_phrase и _agent_phrase: строка стороны
+    выглядит «[ЧЧ:ММ:СС] <метка>: текст» — берётся всё после метки;
+    чужие стороны и строки-разделители возвращают None.
+    """
+    marker = "] " + mark + ": "
+    if marker not in line:
         return None
-    return line.split(mark, 1)[1]
+    return line.split(marker, 1)[1]
+
+
+def _find(lines: List[str], phrase_of, words: Iterable[str], limit: int,
+          exclude: str) -> List[Tuple[str, bool]]:
+    """Общий поиск реплик в строках журнала (этап 18: одна логика на обе стороны).
+
+    Идёт от свежих строк к старым, не дальше limit фраз. phrase_of —
+    кирпичик стороны (_user_phrase / _agent_phrase): чужие строки
+    пропускаются. words — слова, которые должны быть в реплике все
+    сразу (пусто — любые). exclude — нормализованная фраза текущего
+    вопроса: сам вопрос себя не показывает. past=True — реплика старше
+    последнего разделителя сессий (прошлая встреча). Список строк уже
+    прочитан (Journal._lines): поиск ничего не стоит памяти.
+    """
+    if limit <= 0:
+        return []
+    wanted = {word for word in text.normalize(" ".join(words)).split() if word}
+    found: List[Tuple[str, bool]] = []
+    past = False
+    for line in reversed(lines):
+        if _SESSION_MARK in line:
+            past = True
+            continue
+        phrase = phrase_of(line)
+        if phrase is None:
+            continue
+        key = text.normalize(phrase)
+        if not key or key == exclude:
+            continue
+        if not wanted <= set(key.split()):
+            continue
+        found.append((phrase, past))
+        if len(found) >= limit:
+            break
+    return found
 
 
 def _tail(path: PathLike, limit: int) -> List[str]:

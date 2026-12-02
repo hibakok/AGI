@@ -21,6 +21,7 @@ import stage14_check
 import stage15_check
 import stage16_check
 import stage17_check
+import stage18_check
 import stage_check
 
 
@@ -472,6 +473,16 @@ def main() -> int:
     stage17_check.check_recap_sessions()
     stage17_check.check_recap_priority()
     stage17_check.check_recap_e2e()
+    stage18_check.check_answers_unit()
+    stage18_check.check_answers_sessions()
+    stage18_check.check_answers_quote()
+    stage18_check.check_recap_phrases()
+    stage18_check.check_topics_unit()
+    stage18_check.check_topics_meta()
+    stage18_check.check_topics_window()
+    stage18_check.check_answer_priority()
+    stage18_check.check_answers_e2e()
+    stage18_check.check_topics_e2e()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
