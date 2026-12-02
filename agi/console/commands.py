@@ -101,6 +101,10 @@ def cmd_status(args: str, state: AppState) -> str:
             state.memory.count_kind("вывод"),
             state.counters.value("откаты выводов"),
             state.counterexamples.count()),
+        # Этап 51 (учёба на поправках): остывший признак назван честно —
+        # Агни видит, какой вид выводов ошибался, и что сам он выводов
+        # с ним больше не делает (только показывает кандидата).
+        *cooled_lines(state),
         "— пар синонимов: {}".format(state.synonyms.count()),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
@@ -163,6 +167,48 @@ def cmd_diary(args: str, state: AppState) -> str:
 # и итог встречи в истории встреч). Счётчики с этими именами заполняет
 # цикл диалога (repl.note_answer): имя счётчика — сам уровень уверенности.
 CONFIDENCE_LEVELS = reliability.CONFIDENCE_LEVELS
+
+
+def cooled_lines(state: AppState) -> List[str]:
+    """Строки «статуса» об остывших признаках (этап 51, учёба на поправках).
+
+    Кирпичик честной самооценки: контрпримеры группируются по признаку
+    отвергнутого вывода, и признак с числом отвергнутых >= COOL_AFTER
+    (analogy) честно называется остывшим — «предлагаю, но не делаю
+    выводов сам». Порядок устойчив: по числу отвергнутых (больше —
+    выше), при равенстве — алфавит признаков. Пустой список —
+    остывших признаков нет (статус не шумит).
+    """
+    from ..core import analogy
+
+    counts: dict = {}
+    for _word, feature in state.counterexamples.items():
+        counts[feature] = counts.get(feature, 0) + 1
+    lines = []
+    for feature, count in sorted(counts.items(),
+                                 key=lambda item: (-item[1], item[0])):
+        if count < analogy.COOL_AFTER:
+            continue
+        lines.append(
+            "— признак «{}» ошибался {} — предлагаю, но не делаю выводов сам"
+            .format(feature, _times_word(count)))
+    return lines
+
+
+def _times_word(count: int) -> str:
+    """«раз» в нужной форме: 1 раз, 2 раза, 5 раз (этап 51).
+
+    Кирпичик русской грамматики (как learn._times_word): смотрим
+    остаток всего числа, а не последнюю цифру — «11 раз» и «21 раз»
+    требуют разной логики.
+    """
+    if count % 100 in (11, 12, 13, 14):
+        return "{} раз".format(count)
+    if count % 10 == 1:
+        return "{} раз".format(count)
+    if 2 <= count % 10 <= 4:
+        return "{} раза".format(count)
+    return "{} раз".format(count)
 
 
 def _reliability_part(state: AppState) -> str:

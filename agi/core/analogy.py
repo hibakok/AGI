@@ -94,6 +94,14 @@ MIN_PEERS = 2
 # и уверенностью «не уверен» — вывод честно слабее факта пользователя).
 AUTO_COMMIT_PEERS = 3
 
+# Сколько отвергнутых выводов с одним признаком остужают его (этап 51,
+# ступень R1 — учёба на поправках): признак, чьи выводы отвергали
+# COOL_AFTER раз, больше не порождает вписываний — только показ
+# кандидата. Счёт ведёт core/counterexamples.py (feature_count);
+# модулю аналогии его передают вызывающие с state (reconsider,
+# commit_phrase через mind), чтобы не тянуть зависимость вверх.
+COOL_AFTER = 2
+
 
 def feature(memory: Memory, key: str) -> Optional[str]:
     """Первое слово признака: начало значения факта ключа / None.
@@ -293,7 +301,8 @@ def candidate_line(memory: Memory, skip: Optional[set] = None) -> str:
 
 
 def commit_word(memory: Memory, word: str,
-                exclude: Optional[set] = None) -> Optional[Tuple[str, str, int]]:
+                exclude: Optional[set] = None,
+                rejected=None) -> Optional[Tuple[str, str, int]]:
     """Слово для собственного вывода: (слово, признак, соседей) / None (этап 49).
 
     Кирпичик доказательности: слово без факта стоит в списке с соседями
@@ -307,17 +316,26 @@ def commit_word(memory: Memory, word: str,
     вывод отвергнут — новый вывод не вписывается, вывод не упрямится).
     Число соседей в кортеже — для честного текста («3 соседа»)
     и «почему» («мой вывод по аналогии (3 соседа)»).
+    Этап 51 (учёба на поправках): rejected — функция «признак ->
+    число отвергнутых выводов» (её передают вызывающие с state:
+    core/counterexamples.feature_count). Признак с числом отвергнутых
+    >= COOL_AFTER остыл — своих выводов он больше не порождает
+    (только показ кандидата): так поправки учат осторожности целый
+    вид выводов, а не одно слово.
     """
     found = hypothesis(memory, word, min_peers=AUTO_COMMIT_PEERS,
                        exclude=exclude)
     if found is None:
         return None
     feature_word, peers, _list_key, _list_value = found
+    if rejected is not None and rejected(feature_word) >= COOL_AFTER:
+        return None  # признак остыл: выводов не делаю, кандидат — могу показать
     return text.normalize(word), feature_word, len(peers)
 
 
 def commit(memory: Memory, word: str,
-           exclude: Optional[set] = None) -> Optional[Tuple[str, str, int]]:
+           exclude: Optional[set] = None,
+           rejected=None) -> Optional[Tuple[str, str, int]]:
     """Вписывает собственный вывод в память: (слово, признак, соседей) / None.
 
     Этап 49 (ступень R1 — автономное обучение, шаг 1): до сих пор
@@ -334,8 +352,10 @@ def commit(memory: Memory, word: str,
     в закономерности. Значение вывода — признак соседей, как в тексте
     кандидата: «берлин = столица» из «москва = столица россии»,
     «париж = столица франции», «рига = столица латвии».
+    Этап 51: rejected — как у commit_word (признак с числом отвергнутых
+    >= COOL_AFTER остыл — вывод не вписывается, только кандидат).
     """
-    found = commit_word(memory, word, exclude=exclude)
+    found = commit_word(memory, word, exclude=exclude, rejected=rejected)
     if found is None:
         return None
     word_key, feature_word, peers = found
@@ -386,14 +406,16 @@ def reconsider(state, skip: Optional[set] = None) -> str:
     word = found[0]
     state.insights.note(word)
     committed = commit(state.memory, word,
-                       exclude=state.counterexamples.words())
+                       exclude=state.counterexamples.words(),
+                       rejected=state.counterexamples.feature_count)
     if committed is not None:
         return commit_text(committed)
     return candidate_text(found)
 
 
 def commit_phrase(phrase: str, memory: Memory,
-                  exclude: Optional[set] = None) -> Optional[Tuple[str, str, int]]:
+                  exclude: Optional[set] = None,
+                  rejected=None) -> Optional[Tuple[str, str, int]]:
     """Вписывает вывод по словам фразы: (слово, признак, соседей) / None.
 
     Ступень R1 (этап 49) — автономное обучение в момент вопроса: фраза
@@ -407,11 +429,14 @@ def commit_phrase(phrase: str, memory: Memory,
     отдельной ветки ответа. None — ни у одного слова нет порога:
     мышление идёт дальше по своему порядку (показ кандидата слабее —
     порогом он не стал). Одно слово на фразу — как у гипотезы.
+    Этап 51: rejected — как у commit_word (остывший признак не
+    порождает вписываний); его передаёт mind из state.
     """
     for word in _key_words(phrase):
-        if commit_word(memory, word, exclude=exclude) is None:
+        if commit_word(memory, word, exclude=exclude,
+                       rejected=rejected) is None:
             continue
-        return commit(memory, word, exclude=exclude)
+        return commit(memory, word, exclude=exclude, rejected=rejected)
     return None
 
 

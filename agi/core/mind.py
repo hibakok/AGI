@@ -339,7 +339,8 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # (facts.inference_reply). До вписывания идёт: вписанный вывод
     # не спорит с готовым знанием (уроки, правила, сводка, журнал).
     analogy.commit_phrase(phrase, state.memory,
-                          exclude=state.counterexamples.words())
+                          exclude=state.counterexamples.words(),
+                          rejected=state.counterexamples.feature_count)
     fact = facts.fact_lookup(phrase, state)
     if fact is not None:
         key, value, via = fact
