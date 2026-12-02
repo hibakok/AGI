@@ -6,7 +6,11 @@
 (core/gaps.py, этап 11): Агни учится на том, чего не знает, и после
 HINT_AFTER фраз сам предлагает «чему научиться»; фразу, которую
 спрашивают повторно, Агни называет прямо в ответе и просит научить
-именно её (этап 16, learn.repeated_hint — обучение в момент диалога).
+именно её (этап 16, learn.repeated_hint — обучение в момент диалога),
+а с этапа 25 — если слово фразы объединяет группу похожих зон,
+сам предлагает и готовое правило «когда слово = ответ» (кандидат-
+правило из собственного опыта: самоулучшение изнутри, уровень 9
+«Глобальных планов»).
 Каждый ответ считается по уровню уверенности (этап 19,
 note_answer — самооценка надёжности): «статус» и «дневник» показывают,
 насколько Агни уверен в ответах этой встречи.
@@ -55,7 +59,7 @@ def note_gap(text: str, reply: str, reason: str, state: AppState) -> str:
     state.counters.bump("без ответа")
     asked = state.gaps.note(text)
     hint = learn_hint(state)
-    repeated = learn.repeated_hint(text, asked)
+    repeated = learn.repeated_hint(state, text, asked)
     if repeated and mind.is_fallback(reason):
         hint = repeated
     if hint:

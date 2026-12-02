@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import importlib
 import shutil
 import sys
 from pathlib import Path
@@ -18,17 +19,25 @@ from pathlib import Path
 from checklib import FAIL, PASS, ROOT, expect, isolated_data_dir, mind_reply, run_program
 import e2e
 import stage14_check
-import stage15_check
-import stage16_check
-import stage17_check
-import stage18_check
-import stage19_check
-import stage20_check
-import stage21_check
-import stage22_check
-import stage23_check
-import stage24_check
 import stage_check
+
+# Модули проверок этапов 15+ (tools/stage<N>_check.py) — каждый открывает
+# свои проверки одной функцией run_all(). Новый этап добавляется одной
+# строкой в этот список — и всё: импортов и вызовов по одному на этап
+# больше нет (прецедент — реестр команд в console/commands.py), поэтому
+# selfcheck.py не растёт с числом этапов (лимит 500 строк).
+STAGE_MODULES = (
+    "stage15_check", "stage16_check", "stage17_check",
+    "stage18_check", "stage19_check", "stage20_check",
+    "stage21_check", "stage22_check", "stage23_check",
+    "stage24_check", "stage25_check",
+)
+
+
+def run_stage_checks() -> None:
+    """Запускает проверки всех модулей этапов из STAGE_MODULES."""
+    for name in STAGE_MODULES:
+        importlib.import_module(name).run_all()
 
 
 def check_core() -> None:
@@ -464,18 +473,9 @@ def main() -> int:
     e2e.check_filter_e2e()
     stage14_check.check_zone_rule_hint()
     stage14_check.check_zones_progress()
-    # Этапы 15–24: каждый модуль открывает свои проверки одной строкой
-    # run_all() — selfcheck.py не растёт с числом этапов (лимит 500 строк).
-    stage15_check.run_all()
-    stage16_check.run_all()
-    stage17_check.run_all()
-    stage18_check.run_all()
-    stage19_check.run_all()
-    stage20_check.run_all()
-    stage21_check.run_all()
-    stage22_check.run_all()
-    stage23_check.run_all()
-    stage24_check.run_all()
+    # Этапы 15+ — модули из списка STAGE_MODULES: каждый открывается
+    # своей run_all() (гигиена этапа 25 — эскиз ROADMAP исполнен).
+    run_stage_checks()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
