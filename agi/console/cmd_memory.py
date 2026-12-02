@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from ..core import factkind, text
 from ..core.state import AppState
 from . import learn
 
@@ -20,13 +21,28 @@ def cmd_remember(args: str, state: AppState) -> str:
     key, value = key.strip(), value.strip()
     if not key or not value:
         return "Ключ и значение не должны быть пустыми."
+    # Этап 50 (ступень R1 — откат при опровержении): «запомни» поверх
+    # моего вывода — это опровержение: вывод откатывается (память
+    # перезапишется фактом), слово становится контрпримером (тот же
+    # признак больше не кандидат), счётчик откатов растёт. Научили
+    # тому же значению, что вывод, — подтверждение: контрпримера нет,
+    # знание становится фактом пользователя.
+    was_inference = (state.memory.kind(text.normalize(key)) == factkind.INFERENCE)
+    old_value = state.memory.get_fact(text.normalize(key))
     state.memory.set_fact(key, value)
+    state.counters.bump("факты пользователя")
+    if was_inference and old_value is not None and old_value != value:
+        state.counterexamples.note(text.normalize(key), old_value)
+        state.counters.bump("откаты выводов")
     # Факт закрывает слепые зоны, которые теперь отвечаются им (этап 13):
     # подсказка «чему научиться» советует закрывать зоны фактами — теперь
     # они правда закрываются. Факт по одному слову зону не закрывает:
     # фраза целиком всё ещё без ответа (правило — mind.answered).
     closed = learn.close_answered(state)
     answer = "Запомнено: {} = {}.".format(key, value)
+    if was_inference and old_value is not None and old_value != value:
+        answer += (" Мой вывод «{} = {}» откатан — теперь это ваш факт."
+                   .format(key, old_value))
     if closed:
         answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
     return answer

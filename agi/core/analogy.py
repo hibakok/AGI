@@ -49,6 +49,16 @@ shared_prefix): «марс = красная планета» и «венера =
 только баннера: гипотеза по слову при вопросе пользователя
 (hypothesis) работает как раньше.
 
+Этап 49 (ступень R1 — автономное обучение, шаг 1): кандидат
+с достаточной доказательностью вписывается в память САМ — порог
+AUTO_COMMIT_PEERS = 3 соседа (строже порога показа MIN_PEERS = 2),
+кирпичики commit_word / commit / commit_text. Вывод честно помечен
+видом знания «вывод» (core/factkind.py, отдельно от фактов
+пользователя в data/memory.json) и уверенностью «не уверен»; ответ
+и «почему» называют источник «мой вывод по аналогии»
+(facts.inference_reply). Гипотеза по-прежнему зовёт научить —
+вывод не отменяет диалог, а начинает его.
+
 Правила честности:
 
 - признак ключа — первое слово значения его факта («москва = столица
@@ -68,7 +78,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
-from . import text
+from . import factkind, text
 from .chain import _STOP_WORDS
 from .memory import Memory
 from .wordfacts import _key_words
@@ -76,6 +86,13 @@ from .wordfacts import _key_words
 # Сколько соседей с общим признаком достаточно для гипотезы:
 # один сосед — совпадение, два — закономерность.
 MIN_PEERS = 2
+
+# Сколько соседей достаточно, чтобы Агни вписал вывод САМ (этап 49,
+# ступень R1 — автономное обучение): строже порога показа MIN_PEERS —
+# один-два соседа только показываются кандидатом, три — закономерность,
+# достаточная для осторожного собственного вывода (с пометкой «вывод»
+# и уверенностью «не уверен» — вывод честно слабее факта пользователя).
+AUTO_COMMIT_PEERS = 3
 
 
 def feature(memory: Memory, key: str) -> Optional[str]:
@@ -144,7 +161,10 @@ def _groups(memory: Memory, words: List[str],
     return groups
 
 
-def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str, str]]:
+def hypothesis(memory: Memory, word: str,
+               min_peers: int = MIN_PEERS,
+               exclude: Optional[set] = None
+               ) -> Optional[Tuple[str, List[str], str, str]]:
     """Гипотеза о слове: (признак, соседи, ключ списка, значение) / None.
 
     Слово без собственного факта стоит в списке (значении чужого
@@ -152,19 +172,26 @@ def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str,
     и наше слово с ним. Признак группы — общий префикс значений
     соседей (этап 34: «красная планета» целиком, а не «красная»).
     Соседи идут в порядке списка — порядок устойчив от запуска
-    к запуску. None — у слова есть свой факт (оно отвечает само),
-    нет списка с ним, или соседей с общим признаком меньше MIN_PEERS.
-    Группировку соседей делает общий кирпичик _groups (этап 41).
+    к запуску. min_peers — порог соседей (этап 49: параметром
+    пользуется commit_word со строгим порогом AUTO_COMMIT_PEERS;
+    по умолчанию прежний MIN_PEERS). exclude — слова-контрпримеры
+    (этап 50: вывод отвергнут — слово не кандидат и не вывод, вывод
+    не упрямится). None — у слова есть свой факт (оно отвечает само),
+    нет списка с ним, соседей меньше порога, слово — контрпример,
+    или у группы нет честного признака. Группировку соседей делает
+    общий кирпичик _groups (этап 41).
     """
     key = text.normalize(word)
     if not key or memory.get_fact(key) is not None:
+        return None
+    if exclude is not None and key in exclude:
         return None
     for list_key, list_value in memory.items():
         value_words = text.normalize(list_value).split()
         if key not in value_words:
             continue
         for first_word, entries in _groups(memory, value_words, key).items():
-            if len(entries) < MIN_PEERS:
+            if len(entries) < min_peers:
                 continue
             group_feature = shared_prefix(
                 [value for _peer, value in entries])
@@ -178,8 +205,9 @@ def hypothesis(memory: Memory, word: str) -> Optional[Tuple[str, List[str], str,
     return None
 
 
-def candidate(memory: Memory,
-              skip: Optional[set] = None) -> Optional[Tuple[str, str, List[str], str, str]]:
+def candidate(memory: Memory, skip: Optional[set] = None,
+              exclude: Optional[set] = None
+              ) -> Optional[Tuple[str, str, List[str], str, str]]:
     """Первая закономерность списков, кроме уже поднятых: (слово, признак, соседи, ключ, значение) / None.
 
     Этап 41 — рефлексия между встречами (уровень 9 «Глобальных
@@ -201,12 +229,16 @@ def candidate(memory: Memory,
     """
     if skip is None:
         skip = set()
+    if exclude is None:
+        exclude = set()
     for list_key, list_value in memory.items():
         value_words = text.normalize(list_value).split()
         for word in _key_words(list_value):
             if word in skip:
                 # Уже звучало в баннере — повтор не новость (этап 43).
                 continue
+            if word in exclude:
+                continue  # контрпример: вывод отвергнут — не поднимается (этап 50)
             if memory.get_fact(word) is not None:
                 continue  # у слова есть факт — оно отвечает само
             for _first, entries in _groups(memory, value_words, word).items():
@@ -258,6 +290,129 @@ def candidate_line(memory: Memory, skip: Optional[set] = None) -> str:
     и так живут в этом модуле — reply, addition).
     """
     return candidate_text(candidate(memory, skip))
+
+
+def commit_word(memory: Memory, word: str,
+                exclude: Optional[set] = None) -> Optional[Tuple[str, str, int]]:
+    """Слово для собственного вывода: (слово, признак, соседей) / None (этап 49).
+
+    Кирпичик доказательности: слово без факта стоит в списке с соседями
+    одного признака, и соседей уже AUTO_COMMIT_PEERS (3) — закономерность
+    достаточна, чтобы Агни вписал вывод сам (порог строже показа:
+    MIN_PEERS = 2 только показывает кандидата, три соседа — осторожный
+    вывод). Тот же поиск hypothesis с параметром строгого порога —
+    группировка и признак без дублирования. None — у слова есть факт,
+    нет списка, соседей меньше трёх или у группы нет честного признака
+    (общее из служебных слов). exclude — слова-контрпримеры (этап 50:
+    вывод отвергнут — новый вывод не вписывается, вывод не упрямится).
+    Число соседей в кортеже — для честного текста («3 соседа»)
+    и «почему» («мой вывод по аналогии (3 соседа)»).
+    """
+    found = hypothesis(memory, word, min_peers=AUTO_COMMIT_PEERS,
+                       exclude=exclude)
+    if found is None:
+        return None
+    feature_word, peers, _list_key, _list_value = found
+    return text.normalize(word), feature_word, len(peers)
+
+
+def commit(memory: Memory, word: str,
+           exclude: Optional[set] = None) -> Optional[Tuple[str, str, int]]:
+    """Вписывает собственный вывод в память: (слово, признак, соседей) / None.
+
+    Этап 49 (ступень R1 — автономное обучение, шаг 1): до сих пор
+    знание вписывал только пользователь, кандидаты лишь показывались.
+    Теперь Агни сам замыкает петлю: слово без факта с тремя соседями
+    одного признака (commit_word — порог доказательности) вписывается
+    в память как вывод — Memory.set_fact(слово, признак, «вывод»),
+    отдельно от фактов пользователя (вид знания, factkind). Вывод
+    честно слабее факта: «что такое берлин» отвечает с пометкой
+    «мой вывод» и уверенностью «не уверен» (facts.inference_reply),
+    «почему» называет источник «мой вывод по аналогии (3 соседа)».
+    Слово с фактом (своим или пользователя) не вписывается — вывод
+    не спорит со знанием. None — порог не достигнут или слова нет
+    в закономерности. Значение вывода — признак соседей, как в тексте
+    кандидата: «берлин = столица» из «москва = столица россии»,
+    «париж = столица франции», «рига = столица латвии».
+    """
+    found = commit_word(memory, word, exclude=exclude)
+    if found is None:
+        return None
+    word_key, feature_word, peers = found
+    memory.set_fact(word_key, feature_word, factkind.INFERENCE)
+    return word_key, feature_word, peers
+
+
+def commit_text(found: Optional[Tuple[str, str, int]]) -> str:
+    """Строка о собственном выводе: «» — вывода нет (этап 49).
+
+    Кирпичик разбора (как candidate_text): commit вписывает вывод,
+    commit_text собирает строку о нём — вызывающий одним взглядом
+    и пишет, и говорит, не вычисляя вывод дважды. Честность: Агни
+    сам говорит, что вписал и почему («вывел сам: соседи …»), пометка
+    «вывод, не факт» и приглашение поправить («неправда» откатит,
+    этап 50; научите другому — тоже откат).
+    """
+    if found is None:
+        return ""
+    word, feature_word, peers = found
+    return ("Я сделал собственный вывод: «{} = {}» — {} сосед{} по списку "
+            "с этим признаком (это вывод, не факт). Если я неправ — "
+            "скажите «неправда» или научите меня верному."
+            .format(word, feature_word, peers,
+                    "" if peers == 1 else "а"))
+
+
+def reconsider(state, skip: Optional[set] = None) -> str:
+    """Пересмотр фактов: собственный вывод или кандидат — строкой (этап 49).
+
+    Единый кирпичик всех мест показа (баннер, карта «чему научиться»,
+    тихий пересмотр): сначала пробует порог доказательности — слово
+    с тремя соседями одного признака вписывается выводом и звучит
+    строкой commit_text (ступень R1: знание вписывает сам Агни);
+    порог не достигнут — работает показ кандидата, как раньше
+    (candidate_text). state — AppState (мышлению нужны память
+    и анти-повтор Insights; единая точка вместо пары аргументов —
+    прецедент learn.insight_line). skip — слова, уже поднятые
+    (Insights.words): показанное слово запоминается здесь же
+    (Insights.note), вписанный вывод — тем более (у слова появился
+    факт — кандидат больше не ищется). Пустая строка — закономерностей
+    нет: пересмотр честно молчит.
+    """
+    found = candidate(state.memory, skip=skip,
+                      exclude=state.counterexamples.words())
+    if found is None:
+        return ""
+    word = found[0]
+    state.insights.note(word)
+    committed = commit(state.memory, word,
+                       exclude=state.counterexamples.words())
+    if committed is not None:
+        return commit_text(committed)
+    return candidate_text(found)
+
+
+def commit_phrase(phrase: str, memory: Memory,
+                  exclude: Optional[set] = None) -> Optional[Tuple[str, str, int]]:
+    """Вписывает вывод по словам фразы: (слово, признак, соседей) / None.
+
+    Ступень R1 (этап 49) — автономное обучение в момент вопроса: фраза
+    делится на осмысленные слова (тот же отбор, что у phrase_reply),
+    и первое слово с порогом доказательности (commit_word — три соседа
+    одного признака) вписывается выводом прямо сейчас (commit).
+    Мышление зовёт этот кирпичик ДО поиска факта: вписанный вывод
+    находится обычным путём (fact_lookup) и отвечает единым ответом
+    вывода (facts.inference_reply) — «что такое латвия» после трёх
+    соседей получает «Я вывел это сам (не факт): латвия = …» без
+    отдельной ветки ответа. None — ни у одного слова нет порога:
+    мышление идёт дальше по своему порядку (показ кандидата слабее —
+    порогом он не стал). Одно слово на фразу — как у гипотезы.
+    """
+    for word in _key_words(phrase):
+        if commit_word(memory, word, exclude=exclude) is None:
+            continue
+        return commit(memory, word, exclude=exclude)
+    return None
 
 
 def _both_word(count: int) -> str:
@@ -359,17 +514,23 @@ def reply(memory: Memory, word: str) -> Optional[Tuple[str, str, str]]:
     return text_reply, reason, "не уверен"
 
 
-def phrase_reply(phrase: str, memory: Memory) -> Optional[Tuple[str, str, str]]:
+def phrase_reply(phrase: str, memory: Memory,
+                 exclude: Optional[set] = None
+                 ) -> Optional[Tuple[str, str, str]]:
     """Гипотеза по словам фразы: первое подходящее слово / None.
 
     Кирпичик для мышления (core/mind.py): делит фразу на осмысленные
     слова (тот же отбор, что у знакомых слов — wordfacts._key_words:
     стоп-слова и короткие не проверяются) и пробует гипотезу по
     каждому в порядке фразы. Первая найденная — ответ (дальше
-    перебирать незачем: одна гипотеза на фразу). None — гипотезы
+    перебирать незачем: одна гипотеза на фразу). exclude — слова-
+    контрпримеры (этап 50: вывод отвергнут — и показ кандидата молчит,
+    повторный вопрос получает честное «не знаю»). None — гипотезы
     ни по одному слову нет.
     """
     for word in _key_words(phrase):
+        if exclude is not None and word in exclude:
+            continue
         found = reply(memory, word)
         if found is not None:
             return found

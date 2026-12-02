@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, composite, facts, recap, reflexes, text, topics, wordfacts, wordsummary
+from . import analogy, composite, facts, factkind, recap, reflexes, text, topics, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -108,12 +108,17 @@ def no_answer(reason: str) -> bool:
     в «чему научиться». Запасной ответ не отвечал и раньше. Этап 33:
     вывод по аналогии — тоже «не ответ»: гипотеза зовёт научить факт
     («запомни берлин = …»), и фраза честно остаётся зоной, пока факта
-    нет. Одно место, где живёт это правило, — цикл диалога
-    (console/repl.py) спрашивает здесь, а не сравнивает строки сам.
+    нет. Этап 49 (ступень R1): собственный вписанный вывод — тоже:
+    он отвечает, но осторожно («не уверен») и зовёт поправить
+    («неправда» откатит) — до подтверждения фраза остаётся зоной,
+    ведь знание ещё не факт. Одно место, где живёт это правило, —
+    цикл диалога (console/repl.py) спрашивает здесь, а не сравнивает
+    строки сам.
     """
     return (is_fallback(reason)
             or reason.startswith("знакомые слова")
-            or reason.startswith("вывод по аналогии"))
+            or reason.startswith("вывод по аналогии")
+            or reason.startswith("мой вывод по аналогии"))
 
 
 def is_farewell(reason: str) -> bool:
@@ -325,9 +330,27 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     if talk_memory is not None:
         reply, reason, confidence = talk_memory
         return reply, reason, confidence, "журнал"
+    # Собственный вывод (этап 49, ступень R1 — автономное обучение):
+    # до поиска факта мышление пробует порог доказательности — слово
+    # фразы с тремя соседями одного признака вписывается выводом САМ
+    # (analogy.commit_phrase) и дальше отвечает единым путём: fact_lookup
+    # найдёт его как факт, а вид знания «вывод» даст честный ответ
+    # «Я вывел это сам (не факт)» с уверенностью «не уверен»
+    # (facts.inference_reply). До вписывания идёт: вписанный вывод
+    # не спорит с готовым знанием (уроки, правила, сводка, журнал).
+    analogy.commit_phrase(phrase, state.memory,
+                          exclude=state.counterexamples.words())
     fact = facts.fact_lookup(phrase, state)
     if fact is not None:
         key, value, via = fact
+        # Этап 49: слово, вписанное самим Агни (вид знания «вывод»),
+        # отвечает фактом с честной пометкой и уверенностью «не уверен»
+        # — вывод честно слабее факта пользователя, «почему» называет
+        # источник «мой вывод по аналогии». Факт пользователя — как
+        # раньше (fact_reply).
+        if via is None and state.memory.kind(key) == factkind.INFERENCE:
+            reply, reason, confidence = facts.inference_reply(key, value, state)
+            return reply, reason, confidence, "факт"
         reply, reason, confidence = facts.fact_reply(key, value, state, via)
         return reply, reason, confidence, "факт"
     # Факт по форме слова (этап 36, морфология — шаг 1): прямой факт
@@ -406,7 +429,8 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # «возможно, и берлин — столица?»). Гипотеза помечена «вывод
     # по аналогии», уверенность «не уверен», фразу она не закрывает
     # (no_answer) — вывод зовёт научить факт, а не подменяет его.
-    hypothesis = analogy.phrase_reply(phrase, state.memory)
+    hypothesis = analogy.phrase_reply(phrase, state.memory,
+                                      exclude=state.counterexamples.words())
     if hypothesis is not None:
         return hypothesis[0], hypothesis[1], hypothesis[2], "факт"
     return fallback(phrase), "ничего не подошло — запасной ответ", "не уверен", "запасной"

@@ -11,6 +11,7 @@ import time
 
 from ..system import paths
 from .counters import Counters
+from .counterexamples import Counterexamples
 from .gaps import Gaps
 from .goals import Goals
 from .insights import Insights
@@ -59,6 +60,11 @@ class AppState:
         # анти-повтор: баннер не повторяет одну закономерность
         # от встречи к встрече).
         self.insights = Insights() if ram else Insights(path=paths.insights_path())
+        # Контрпримеры: слова, чьи выводы отвергнуты, в data/counterexamples.json
+        # (этап 50 docs/ROADMAP.md — откат при опровержении: вывод не
+        # упрямится, отвергнутое не поднимается снова).
+        self.counterexamples = (Counterexamples() if ram
+                                else Counterexamples(path=paths.counterexamples_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

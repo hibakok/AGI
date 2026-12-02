@@ -7,45 +7,95 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 from ..system import files
 from ..system.files import PathLike
+from . import factkind
 
 
 def load_facts(path: PathLike) -> Dict[str, str]:
     """Читает факты из JSON-файла.
 
-    Возвращает словарь «ключ = значение». Пустой словарь — если файла
+    Возвращает словарь «ключ = значение» (виды знания отбрасываются —
+    уроках и правилах их нет, а памяти достаточно значений; полный
+    формат с видами — load_facts_kinds). Пустой словарь — если файла
     нет, читать нельзя, содержимое — не JSON или не словарь строк.
     Никогда не бросает исключений.
     """
-    text = files.read_text(path)
-    if text is None:
+    facts: Dict[str, str] = {}
+    for key, (value, _kind) in load_facts_kinds(path).items():
+        facts[key] = value
+    return facts
+
+
+def save_facts(path: PathLike, facts: Dict[str, str]) -> bool:
+    """Сохраняет факты в JSON-файл (без видов знания).
+
+    Совместимость: старый формат «ключ = значение» (все факты —
+    факты пользователя). Пишет этап 49 только для мест, где выводов
+    нет (например, правила); память фактов пишет save_facts_kinds.
+    Ключи сортируются по алфавиту, кириллица пишется как есть (файл
+    можно читать человеку). True — удалось, False — нет.
+    """
+    text = json.dumps(facts, ensure_ascii=False, sort_keys=True, indent=2)
+    return files.write_text(path, text)
+
+
+def load_facts_kinds(path: PathLike) -> Dict[str, Tuple[str, str]]:
+    """Читает факты с видами знания: «ключ -> (значение, вид)» (этап 49).
+
+    Вид знания — «факт» (пользователь) или «вывод» (сам Агни, ступень
+    R1): в данных вывод помечен и честно отличается от факта. Формат
+    файла — словарь «ключ -> значение» (старый, весь — факты) или
+    «ключ -> {"значение": …, "вид": …}» (новый; вид пишется только
+    у выводов, факты остаются строками — файлы пользователя не
+    меняются без нужды). Чужой вид читается как «факт» (factkind.
+    normalize): битая или чужая строка не превращает память
+    пользователя в вывод. Пустой словарь — файла нет / читать нельзя /
+    не JSON / не словарь. Никогда не бросает исключений.
+    """
+    raw = files.read_text(path)
+    if raw is None:
         return {}
     try:
-        data = json.loads(text)
+        data = json.loads(raw)
     except ValueError:  # битый JSON
         return {}
     if not isinstance(data, dict):
         return {}
-    # В дело идут только пары «строка = строка»; остальное (числа,
-    # вложенные словари и списки) молча отбрасывается.
-    return {
-        key: value
-        for key, value in data.items()
-        if isinstance(key, str) and isinstance(value, str)
-    }
+    facts: Dict[str, Tuple[str, str]] = {}
+    for key, entry in data.items():
+        if not isinstance(key, str):
+            continue
+        if isinstance(entry, str):
+            # Старый формат: строка — факт пользователя.
+            facts[key] = (entry, factkind.FACT)
+            continue
+        if (isinstance(entry, dict) and isinstance(entry.get("значение"), str)
+                and isinstance(entry.get("вид"), str)):
+            # Новый формат: словарь со значением и видом знания.
+            facts[key] = (entry["значение"], factkind.normalize(entry["вид"]))
+    return facts
 
 
-def save_facts(path: PathLike, facts: Dict[str, str]) -> bool:
-    """Сохраняет факты в JSON-файл.
+def save_facts_kinds(path: PathLike,
+                     facts: Dict[str, Tuple[str, str]]) -> bool:
+    """Сохраняет факты с видами знания (этап 49): вывод помечен, факт — строка.
 
-    Ключи сортируются по алфавиту, кириллица пишется как есть (файл
-    можно читать человеку). True — удалось, False — нет (например,
-    нет прав на запись).
+    Зеркало load_facts_kinds: факт пользователя пишется строкой (как
+    раньше — старая версия программы прочитает его как факт), вывод
+    Агни — словарем «{"значение": …, "вид": "вывод"}». Ключи
+    сортируются по алфавиту, кириллица пишется как есть. True —
+    удалось, False — нет (нет прав на запись).
     """
-    text = json.dumps(facts, ensure_ascii=False, sort_keys=True, indent=2)
+    data = {}
+    for key, (value, kind) in facts.items():
+        if factkind.is_inference(kind):
+            data[key] = {"значение": value, "вид": factkind.INFERENCE}
+        else:
+            data[key] = value
+    text = json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2)
     return files.write_text(path, text)
 
 

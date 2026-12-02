@@ -90,12 +90,17 @@ def cmd_status(args: str, state: AppState) -> str:
         "Состояние:",
         mark + "самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
-        "— фактов в памяти: {}".format(state.memory.count()),
+        "— фактов в памяти: {} (моих выводов: {})".format(
+            state.memory.count(), state.memory.count_kind("вывод")),
         "— выученных уроков: {}".format(state.lessons.count()),
         "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
             state.gaps.count(), state.gaps.total()
         ),
         "— правил пользователя: {}".format(state.scripts.count()),
+        "— своих выводов: {} (откаты: {}, контрпримеры: {})".format(
+            state.memory.count_kind("вывод"),
+            state.counters.value("откаты выводов"),
+            state.counterexamples.count()),
         "— пар синонимов: {}".format(state.synonyms.count()),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
@@ -382,6 +387,31 @@ def cmd_goal(args: str, state: AppState) -> str:
     return handler(rest, state)
 
 
+def cmd_notruth(args: str, state: AppState) -> str:
+    """неправда: откатить последний вывод Агни (этап 50, ступень R1).
+
+    Вывод обязан уметь быть отвергнутым: пользователь говорит
+    «неправда» — последний факт-вывод удаляется из памяти, слово
+    запоминается как контрпример (тот же признак больше не кандидат
+    для этого слова — вывод не упрямится), счётчик «откаты выводов»
+    растёт. Не вывод — честное «это не мой вывод» (факт пользователя
+    не трогаем: он главный).
+    """
+    if not (state.last_reason or "").startswith("мой вывод по аналогии"):
+        return ("Это не мой вывод — откатывать нечего. Так я отвечаю только "
+                "тем, что вывел сам; ваши факты и уроки я не трогаю.")
+    # Слово вывода — из причины «мой вывод по аналогии: берлин = столица».
+    tail = state.last_reason.split(":", 1)[1].strip()
+    word = tail.split("=", 1)[0].strip()
+    feature = state.memory.get_fact(word)
+    state.memory.forget(word)
+    state.counterexamples.note(word, feature or "")
+    state.counters.bump("откаты выводов")
+    return ("Вы правы, откатываю: «{} = {}» был моим выводом, а не фактом. "
+            "Я запомнил контрпример и больше не сделаю этот вывод. "
+            "Научите меня верному: «запомни {} = …».".format(word, feature, word))
+
+
 def cmd_exit(args: str, state: AppState) -> str:
     """выход: завершить программу."""
     return EXIT_REPLY
@@ -424,6 +454,8 @@ COMMANDS: List[Command] = [
     Command(("цель", "goal"), "цель: добавь текст / готово N (см. «цели»)",
             "Цели", cmd_goal),
     Command(("цели", "goals"), "список ваших целей", "Цели", cmd_goals_list),
+    Command(("неправда", "notruth"), "откатить мой последний вывод",
+            "Обучение", cmd_notruth),
     Command(("выход", "exit", "quit", "q"), "завершить программу",
             "Программа", cmd_exit),
 ]

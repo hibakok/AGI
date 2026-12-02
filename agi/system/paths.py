@@ -66,3 +66,8 @@ def meets_path() -> Path:
 def insights_path() -> Path:
     """Файл поднятых кандидатов: data/insights.json (см. agi/core/insights.py, этап 43)."""
     return data_dir() / "insights.json"
+
+
+def counterexamples_path() -> Path:
+    """Файл контрпримеров: data/counterexamples.json (см. agi/core/counterexamples.py, этап 50)."""
+    return data_dir() / "counterexamples.json"

@@ -31,9 +31,12 @@ def run() -> None:
     # пропускаются (Insights.words) — баннер не повторяет вчерашнюю
     # новость; показанное слово запоминается сразу (Insights.note),
     # чтобы и следующая встреча его не повторяла.
-    candidate = analogy.candidate(state.memory, skip=state.insights.words())
-    if candidate is not None:
-        state.insights.note(candidate[0])
+    # Этап 49 (ступень R1 — автономное обучение): порог доказательности
+    # достигнут (три соседа одного признака) — Агни вписывает вывод
+    # САМ прямо при старте (analogy.reconsider: единая логика всех
+    # мест показа; вид знания «вывод», честная пометка «вывод, не
+    # факт»), порог не достигнут — показ кандидата, как раньше.
+    insight = analogy.reconsider(state, skip=state.insights.words())
     ui.print_banner(identity.intro(
         facts=state.memory.count(),
         lessons=state.lessons.count(),
@@ -43,7 +46,7 @@ def run() -> None:
         closed_gaps=closed,
         hot_zone=learn.hot_zone_line(state),
         last_meet=history.last_line(state),
-        insight=analogy.candidate_text(candidate),
+        insight=insight,
     ))
     repl.run(state)
     # Этап 28 (динамика развития во времени): итог встречи — в историю
