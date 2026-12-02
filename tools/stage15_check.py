@@ -190,3 +190,18 @@ def check_summary_e2e() -> None:
            "Про «фотон» я пока ничего не знаю." in run.stdout, run.stdout[:300])
     expect("сквозная сводка: «почему» объясняет сводку",
            "сводка о слове «фотон»" in run.stdout, run.stdout[:300])
+
+
+def run_all() -> None:
+    """Все проверки этапа 15 — одной строкой для tools/selfcheck.py.
+
+    Кирпичик против роста selfcheck.py (лимит 500 строк): новый модуль
+    этапа открывает свои проверки одной функцией run_all(), и в main()
+    добавляются только две строки — импорт и вызов.
+    """
+    check_summary_word_unit()
+    check_summary_map()
+    check_summary_indirect()
+    check_summary_empty()
+    check_summary_lifecycle()
+    check_summary_e2e()

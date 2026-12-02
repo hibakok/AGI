@@ -22,6 +22,8 @@ import stage15_check
 import stage16_check
 import stage17_check
 import stage18_check
+import stage19_check
+import stage20_check
 import stage_check
 
 
@@ -458,31 +460,14 @@ def main() -> int:
     e2e.check_filter_e2e()
     stage14_check.check_zone_rule_hint()
     stage14_check.check_zones_progress()
-    stage15_check.check_summary_word_unit()
-    stage15_check.check_summary_map()
-    stage15_check.check_summary_indirect()
-    stage15_check.check_summary_empty()
-    stage15_check.check_summary_lifecycle()
-    stage15_check.check_summary_e2e()
-    stage16_check.check_repeated_hint()
-    stage16_check.check_repeated_known_words()
-    stage16_check.check_repeated_priority()
-    stage16_check.check_hot_zone_e2e()
-    stage17_check.check_recap_unit()
-    stage17_check.check_recap_filter()
-    stage17_check.check_recap_sessions()
-    stage17_check.check_recap_priority()
-    stage17_check.check_recap_e2e()
-    stage18_check.check_answers_unit()
-    stage18_check.check_answers_sessions()
-    stage18_check.check_answers_quote()
-    stage18_check.check_recap_phrases()
-    stage18_check.check_topics_unit()
-    stage18_check.check_topics_meta()
-    stage18_check.check_topics_window()
-    stage18_check.check_answer_priority()
-    stage18_check.check_answers_e2e()
-    stage18_check.check_topics_e2e()
+    # Этапы 15–20: каждый модуль открывает свои проверки одной строкой
+    # run_all() — selfcheck.py не растёт с числом этапов (лимит 500 строк).
+    stage15_check.run_all()
+    stage16_check.run_all()
+    stage17_check.run_all()
+    stage18_check.run_all()
+    stage19_check.run_all()
+    stage20_check.run_all()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))

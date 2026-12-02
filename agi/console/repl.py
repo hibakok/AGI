@@ -7,6 +7,9 @@
 HINT_AFTER фраз сам предлагает «чему научиться»; фразу, которую
 спрашивают повторно, Агни называет прямо в ответе и просит научить
 именно её (этап 16, learn.repeated_hint — обучение в момент диалога).
+Каждый ответ считается по уровню уверенности (этап 19,
+note_answer — самооценка надёжности): «статус» и «дневник» показывают,
+насколько Агни уверен в ответах этой встречи.
 """
 from __future__ import annotations
 
@@ -60,6 +63,23 @@ def note_gap(text: str, reply: str, reason: str, state: AppState) -> str:
     return reply
 
 
+def note_answer(reason: str, confidence: str, state: AppState) -> None:
+    """Помнит последний ответ и считает его качество (этап 19).
+
+    Одно место цикла диалога для «почему» и самооценки надёжности:
+    причина и уверенность последнего ответа (их показывает команда
+    «почему») плюс счётчик — каждый ответ считается по своему уровню
+    уверенности («уверен» / «скорее уверен» / «не уверен»): имя
+    счётчика — сам уровень. «Статус» и «дневник» собирают из этих
+    счётчиков строку качества ответов встречи. Этим же кирпичиком
+    пользуется мастерская (tools/checklib.py, repl_learn) — путь живой
+    реплики один на всех (прецедент — note_gap).
+    """
+    state.last_reason = reason
+    state.last_confidence = confidence
+    state.counters.bump(confidence)
+
+
 def run(state: AppState) -> None:
     """Крутит диалог до команды «выход» или конца ввода (Ctrl+D)."""
     reader.enable_history()  # стрелки вверх/вниз повторяют прежние реплики
@@ -90,9 +110,10 @@ def run(state: AppState) -> None:
             state.counters.bump("команды")
             reason = "команда «{}»".format(text.split()[0].lower())
             confidence = "уверен"
-        # Запоминаем, откуда последний ответ: это покажет «почему».
-        state.last_reason = reason
-        state.last_confidence = confidence
+        # Помним, откуда последний ответ и насколько он уверен: это
+        # покажет «почему», а счётчик качества — «статус» и «дневник»
+        # (этап 19, самооценка надёжности).
+        note_answer(reason, confidence, state)
         # Журнал — данные, а не оформление: пометки статуса не пишем.
         state.journal.write_agent(ui.plain(reply))
         ui.print_reply(reply)

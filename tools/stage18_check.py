@@ -270,3 +270,22 @@ def check_topics_e2e() -> None:
         else:
             os.environ["AGI_DATA"] = saved
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def run_all() -> None:
+    """Все проверки этапа 18 — одной строкой для tools/selfcheck.py.
+
+    Кирпичик против роста selfcheck.py (лимит 500 строк): новый модуль
+    этапа открывает свои проверки одной функцией run_all(), и в main()
+    добавляются только две строки — импорт и вызов.
+    """
+    check_answers_unit()
+    check_answers_sessions()
+    check_answers_quote()
+    check_recap_phrases()
+    check_topics_unit()
+    check_topics_meta()
+    check_topics_window()
+    check_answer_priority()
+    check_answers_e2e()
+    check_topics_e2e()

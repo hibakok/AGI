@@ -106,6 +106,7 @@ def cmd_status(args: str, state: AppState) -> str:
             state.counters.value("фразы"),
             state.counters.value("без ответа"),
         ),
+        "— качество моих ответов: " + _confidence_line(state),
         "— строк в журнале: {}".format(state.journal.count()),
         "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
     ]
@@ -129,6 +130,7 @@ def cmd_diary(args: str, state: AppState) -> str:
             state.counters.value("фразы"),
             state.counters.value("без ответа"),
         ),
+        "— качество моих ответов: " + _confidence_line(state),
         "— слепых зон с прошлых встреч: {} (спрашиваний: {})".format(
             state.gaps.count(), state.gaps.total()
         ),
@@ -142,6 +144,24 @@ def cmd_diary(args: str, state: AppState) -> str:
     else:
         lines.append("— пока ни одной реплики.")
     return "\n".join(lines)
+
+
+# Уровни уверенности ответа — в порядке от твёрдого к шаткому (этап 19,
+# самооценка надёжности). Счётчики с этими именами заполняет цикл диалога
+# (repl.note_answer): имя счётчика — сам уровень уверенности ответа.
+CONFIDENCE_LEVELS = ("уверен", "скорее уверен", "не уверен")
+
+
+def _confidence_line(state: AppState) -> str:
+    """Строка качества ответов встречи: «уверен N, скорее уверен M, не уверен K».
+
+    Кирпичик этапа 19 (самооценка надёжности): собирает счётчики
+    уверенности в одну строку для «статуса» и «дневника» — Агни видит
+    качество своих ответов этой встречи. Уровни — в порядке от твёрдого
+    к шаткому, а не по алфавиту: строка читается как шкала.
+    """
+    return ", ".join("{} {}".format(level, state.counters.value(level))
+                     for level in CONFIDENCE_LEVELS)
 
 
 def cmd_why(args: str, state: AppState) -> str:

@@ -63,9 +63,10 @@ def repl_learn(phrase: str, state) -> tuple:
 
     Общий кирпичик проверок этапов (tools/stage_check.py, tools/
     stage14_check.py, tools/stage16_check.py): счётчики, мышление,
-    запись зоны и подсказки самообучения — всё через кирпичик цикла
-    диалога repl.note_gap, чтобы путь живой реплики был один на всех.
-    Возвращает (ответ, причина, уверенность).
+    запись зоны и подсказки самообучения — всё через кирпичики цикла
+    диалога repl.note_gap и repl.note_answer (этап 19: причина,
+    уверенность и счётчик качества ответа), чтобы путь живой реплики
+    был один на всех. Возвращает (ответ, причина, уверенность).
     """
     from agi.console import repl
     from agi.core import mind
@@ -74,6 +75,7 @@ def repl_learn(phrase: str, state) -> tuple:
     reply, reason, confidence = mind.think_with_source(phrase, state)
     if mind.no_answer(reason):
         reply = repl.note_gap(phrase, reply, reason, state)
+    repl.note_answer(reason, confidence, state)
     return reply, reason, confidence
 
 
