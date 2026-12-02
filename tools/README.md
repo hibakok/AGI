@@ -5,7 +5,7 @@
 
 ## selfcheck.py
 
-Быстрая проверка всего репозитория (~1 секунда). Запуск из корня:
+Быстрая проверка всего репозитория (~5 секунд). Запуск из корня:
 
 ```
 python tools/selfcheck.py
@@ -48,14 +48,15 @@ python tools/selfcheck.py
   прошлую встречу, «статус» сравнивает, итог пишется при завершении
   (этап 28) и строку роста по всей истории встреч в «дневнике» —
   «рост по встречам (последние 5): надёжность 50% -> 67% — рост»
-  (этап 29).
+  (этап 29), кандидат-факт в карте «чему научиться» и сброс
+  анти-повтора при научении (этап 45).
 - Все проверки идут во временной папке данных (переменная `AGI_DATA`),
   поэтому ваши собственные `data/memory.json` и `data/lessons.json`
   не затрагиваются.
 - Эту же проверку запускает CI на GitHub (`.github/workflows/ci.yml`)
   на Python 3.10 и 3.13.
 
-## checklib.py, e2e.py, stage_check.py, stage14_check.py, stage15_check.py, stage16_check.py, stage17_check.py, stage18_check.py, stage19_check.py, stage20_check.py, stage21_check.py, stage22_check.py, stage23_check.py, stage24_check.py, stage25_check.py, stage26_check.py, stage27_check.py, stage28_check.py, stage29_check.py, stage30_check.py — stage44_check.py
+## checklib.py, e2e.py, stage_check.py, stage14_check.py, stage15_check.py, stage16_check.py, stage17_check.py, stage18_check.py, stage19_check.py, stage20_check.py, stage21_check.py, stage22_check.py, stage23_check.py, stage24_check.py, stage25_check.py, stage26_check.py, stage27_check.py, stage28_check.py, stage29_check.py, stage30_check.py — stage45_check.py
 
 selfcheck.py подрос и разделён на файлы (лимит 500 строк на файл);
 сквозная проверка этапа 15 тоже живёт в его модуле stage15_check.py —
@@ -200,6 +201,13 @@ selfcheck.py подрос и разделён на файлы (лимит 500 с
   пересмотр, пробел раньше гипотезы, второе «пока» чистое; сквозная —
   две живые встречи: первая с закономерностью из диалога, вторая
   без новых фактов молчит; run_all()).
+- `stage45_check.py` — проверки этапа 45 (кандидат-факт в карте «чему
+  научиться»: кирпичик insight_line — молчание без закономерностей,
+  строка с текстом баннера, слово запомнено, повтор молчит; карта —
+  кандидат над списком, правило раньше факта, без зон закономерности
+  нет; кирпичики Insights.erase/erase_unknown — наученное слово
+  честно забывается; путь «запомни» сбрасывает анти-повтор; сквозная —
+  живой диалог с картой и научением; run_all()).
 - `selfcheck.py` — модульные и командные проверки + точка входа `main()`
   (вызывает и свои проверки, и все из e2e.py, stage_check.py,
   stage14_check.py, а этапы 15+ — списком STAGE_MODULES).
