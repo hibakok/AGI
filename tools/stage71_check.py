@@ -364,7 +364,8 @@ def check_status_and_unknown() -> None:
         report = filefeed.read_new(state)
         expect("незнакомое: чужой формат честно назван",
                "фото.jpg" in report
-               and "читаю тексты .txt и таблицы .csv/.tsv" in report,
+               and "читаю тексты .txt, таблицы .csv/.tsv "
+               "и структуры .json" in report,
                report[:250])
     finally:
         shutil.rmtree(root, ignore_errors=True)

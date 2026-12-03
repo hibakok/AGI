@@ -1,20 +1,22 @@
 # -*- coding: utf-8 -*-
-"""Папка опыта: файлы как опыт — ступень R6 (этапы 70+71).
+"""Папка опыта: файлы как опыт — ступень R6 (этапы 70+71+72).
 
 Ступень R6 «Любые файлы как опыт» (docs/Лестница AGI.md, этаж 2 «Единое
 восприятие»): файл, положенный в папку опыта (data/опыт) БЕЗ всякой
 команды, сам становится опытом. Требование цели 4 («любые данные —
 опыт»): текст, файлы, фото, видео — всё источник знания. Шаг 1 (этап 70)
 — текстовые файлы (.txt): при старте папка опрашивается, новые
-и изменённые файлы читаются, определения извлекаются тем же разбором,
+и измененные файлы читаются, определения извлекаются тем же разбором,
 что и у вставленного абзаца (единый путь извлечения — passage.absorb:
 один разбор на речь, текст и файлы), знания пишутся видом «из файла
 «имя»» (factkind.FILE). Шаг 2 (этап 71) — табличные файлы (.csv/.tsv):
 структура (заголовок + строки) сама становится источником определений
 (разбор — ветвь tabfeed, вызывается отсюда; единый порядок вписывания
-passage._absorb — тот же). Вопрос по содержимому отвечается источником
-«из файла «города.csv»» — мышление не знает, откуда пришло знание,
-но честно называет источник (требование цели 5).
+passage._absorb — тот же). Шаг 2а (этап 72) — структурные файлы (.json):
+вложенность «имя — значение» даёт определения (разбор — ветвь jsonfeed,
+вызывается отсюда; порядок вписывания — тот же). Вопрос по содержимому
+отвечается источником «из файла «города.csv»» — мышление не знает, откуда
+пришло знание, но честно называет источник (требование цели 5).
 
 Честность ветви (порядок тот же, что у вставленного текста, этап 67):
 
@@ -37,21 +39,25 @@ passage._absorb — тот же). Вопрос по содержимому от�
 Шаг 2 (этап 71): табличные файлы (.csv/.tsv) читаются ветвью tabfeed —
 заголовок и строки дают определения структурой (словарный и
 атрибутивный стили), порядок честности тот же, список прочитанных —
-тот же (feed.note внутри tabfeed.read_table).
+тот же (feed.note внутри tabfeed.read_table). Шаг 2а (этап 72):
+структурные файлы (.json) читаются ветвью jsonfeed — вложенность
+«имя — значение» даёт определения, порядок честности и список
+прочитанных — те же (feed.note внутри jsonfeed.read_json).
 
 Модуль — ветвь мышления (как passage.py): знает files, paths, factkind,
-passage, tabfeed и AppState; ни про консоль (строка для баннера собирается
+passage, tabfeed, jsonfeed и AppState; ни про консоль (строка для баннера собирается
 в main.run), ни про хранение памяти. Вызывается из main.run при старте:
 папка опыта — первый источник знания, который не проходит через диалог
 вообще (фоновость этажа: старт — не диалог, диалог не тормозит).
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 from ..system import files, paths
-from . import factkind, passage, tabfeed
+from . import factkind, jsonfeed, passage, tabfeed
 from .state import AppState
 
 # Какой файл шаг 1 понимает: текстовый (.txt, любой регистр). Формат
@@ -164,6 +170,7 @@ def read_new(state: AppState) -> str:
         return ""
     texts: List[Tuple[Path, Tuple[int, float]]] = []
     tables: List[Tuple[Path, Tuple[int, float], str]] = []
+    structures: List[Tuple[Path, Tuple[int, float]]] = []
     unknown: List[Tuple[str, str]] = []
     for entry in entries:
         stamp = _stamp(entry)
@@ -178,12 +185,16 @@ def read_new(state: AppState) -> str:
             if state.feed.is_new(entry.name, stamp[0], stamp[1]):
                 tables.append((entry, stamp,
                                tabfeed.TABLE_SUFFIXES[entry.suffix.lower()]))
+        elif entry.suffix.lower() == jsonfeed.JSON_SUFFIX:
+            if state.feed.is_new(entry.name, stamp[0], stamp[1]):
+                structures.append((entry, stamp))
         else:
             unknown.append((entry.name,
-                            "пока не понимаю формат — читаю тексты {} "
-                            "и таблицы {}".format(
+                            "пока не понимаю формат — читаю тексты {}, "
+                            "таблицы {} и структуры {}".format(
                                 TEXT_SUFFIX,
-                                "/".join(sorted(tabfeed.TABLE_SUFFIXES)))))
+                                "/".join(sorted(tabfeed.TABLE_SUFFIXES)),
+                                jsonfeed.JSON_SUFFIX)))
     lines: List[str] = []
     disputes: List[str] = []
     for path, stamp in texts[:MAX_FILES]:
@@ -196,6 +207,12 @@ def read_new(state: AppState) -> str:
         line, file_disputes = tabfeed.read_table(path, stamp, sep, state)
         lines.append(line)
         disputes += file_disputes
+    # Структурные файлы (этап 72, R6 — шаг 2а): JSON — тот же общий
+    # потолок, вложенность «имя — значение» даёт определения.
+    for path, stamp in structures[:MAX_FILES]:
+        line, file_disputes = jsonfeed.read_json(path, stamp, state)
+        lines.append(line)
+        disputes += file_disputes
     if not lines and not unknown:
         return ""  # новостей нет — тишина
     lines = ["Папка опыта ({}):".format(paths.experience_place())] + lines
@@ -205,6 +222,10 @@ def read_new(state: AppState) -> str:
             rest, passage.plural(rest, "файл", "файла", "файлов")))
     if len(tables) > MAX_FILES:
         rest = len(tables) - MAX_FILES
+        lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
+            rest, passage.plural(rest, "файл", "файла", "файлов")))
+    if len(structures) > MAX_FILES:
+        rest = len(structures) - MAX_FILES
         lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
             rest, passage.plural(rest, "файл", "файла", "файлов")))
     if unknown:
@@ -225,6 +246,20 @@ def read_new(state: AppState) -> str:
     return "\n".join(lines)
 
 
+# Как часто опрашивать папку опыта во время диалога (шаг 3, этап 73:
+# фоновость) — в репликах. Слишком частый опрос шумит статистикой
+# диска, слишком редкий — файл лежит мёртвым грузом; раз в несколько
+# реплик — честный баланс для живого диалога.
+POLL_EVERY = 5
+
+# Сколько секунд тратить на фоновый опрос за один раз (потолок этажа:
+# реплика не ждёт опыта). Опрос читает только имена и метки (стат)
+# — это мгновенно; потолок страховает от больного диска (сетевой
+# диск, антивирус): дольше — честное молчание, следующий опрос
+# дочитает (список прочитанных feed помнит, что уже опыт).
+POLL_SECONDS = 0.05
+
+
 def count(memory) -> int:
     """Сколько знаний «из файлов» в памяти (для «статуса», этап 70).
 
@@ -233,3 +268,47 @@ def count(memory) -> int:
     """
     return sum(1 for key, _value in memory.items()
                if factkind.is_file(memory.kind(key)))
+
+
+def _poll_entries() -> Optional[List[Tuple[str, int, float]]]:
+    """Метки всех файлов папки опыта (без чтения содержимого) / None.
+
+    Кирпичик фонового опроса (этап 73): только имена и метки — stat
+    на каждый файл, содержимое не трогается. Файлы, чьи метки менялись
+    (is_new), читаются обычным путём (read_new) — тем же разбором
+    и порядком честности, что и при старте: фоновость не отдельный
+    механизм, а тот же опрос в другой момент. Папки нет — None
+    (нечего опрашивать); потолок времени не вышел — список готов
+    (больной диск честно молчит, следующий опрос дочитает).
+    """
+    folder = paths.experience_dir()
+    try:
+        entries = sorted(folder.iterdir(), key=lambda one: one.name)
+    except OSError:
+        return None
+    stamps: List[Tuple[str, int, float]] = []
+    started = time.monotonic()
+    for entry in entries:
+        if time.monotonic() - started > POLL_SECONDS:
+            return None  # больной диск — честное молчание
+        stamp = _stamp(entry)
+        if stamp is None or entry.is_dir():
+            continue  # нечитаемое и папки — дело полного опроса (read_new)
+        stamps.append((entry.name, stamp[0], stamp[1]))
+    return stamps
+
+
+def poll(state: AppState) -> bool:
+    """Есть ли в папке опыта новые файлы (фоновый опрос, этап 73)?
+
+    Дёшев: только имена и метки (stat), содержимое не читается.
+    True — есть новые или изменившиеся файлы (вызывающий зовёт
+    read_new — обычный путь чтения с тем же порядком честности);
+    False — новостей нет. Порогу POLL_EVERY реплик отвечает вызывающий
+    (repl.run): опрос — кирпичик, ритм — момент цикла диалога.
+    """
+    stamps = _poll_entries()
+    if stamps is None:
+        return False
+    return any(state.feed.is_new(name, size, mtime)
+               for name, size, mtime in stamps)

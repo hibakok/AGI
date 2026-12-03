@@ -43,7 +43,7 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import mind, review
+from ..core import filefeed, mind, review
 from ..core.state import AppState
 from . import commands, learn, reader, ui
 
@@ -275,6 +275,33 @@ def parting_hint(reply: str, reason: str, state: AppState) -> str:
     return reply + "\n" + "\n".join(lines)
 
 
+def background_feed(state: AppState) -> str:
+    """Фоновый опрос папки опыта во время диалога (этап 73, R6 — шаг 3).
+
+    Каждый POLL_EVERY-й момент цикл диалога спрашивает filefeed.poll
+    (дёшев: только имена и метки — содержимое не читается), и если
+    в папке опыта появился новый или изменившийся файл — он читается
+    обычным путём (filefeed.read_new: тот же разбор, тот же порядок
+    честности, тот же список прочитанных), а блок отчёта дописывается
+    к ответу реплики: пользователь узнаёт о новом опыте сразу, не
+    дожидаясь перезапуска. Новостей нет — пустая строка (тишина):
+    фоновость не шумит. Файловое знание закрывает слепые зоны тем же
+    кирпичиком learn.close_answered, что и при старте (одно правило
+    закрытия на все источники).
+    """
+    if not filefeed.poll(state):
+        return ""
+    report = filefeed.read_new(state)
+    closed = learn.close_answered(state)
+    if closed:
+        report = ("{}\nНовое знание закрыло {}."
+                  .format(report, learn.closed_zones(closed))
+                  if report else
+                  "Новое знание закрыло {}."
+                  .format(learn.closed_zones(closed)))
+    return report
+
+
 def run(state: AppState) -> None:
     """Крутит диалог до команды «выход» или конца ввода (Ctrl+D)."""
     reader.enable_history()  # стрелки вверх/вниз повторяют прежние реплики
@@ -316,6 +343,17 @@ def run(state: AppState) -> None:
             # этап 46 (шаг 7) рядом поднимает и тихий пересмотр фактов
             # (новая закономерность — candidate-факт, анти-повтор).
             reply = midmeeting_hint(reply, reason, state)
+            # Этап 73 (ступень R6 — шаг 3: фоновость): файл, положенный
+            # в папку опыта во время диалога, подхватывается сам — без
+            # перезапуска; отчёт дописывается к ответу, зоны закрываются
+            # тем же кирпичиком. Порог POLL_EVERY реплик — честный ритм
+            # (кратно N, прецедент — learn_hint); новостей нет — тишина.
+            phrases = state.counters.value("фразы")
+            if (phrases >= filefeed.POLL_EVERY
+                    and phrases % filefeed.POLL_EVERY == 0):
+                fed = background_feed(state)
+                if fed:
+                    reply = reply + "\n" + fed
         else:
             state.counters.bump("команды")
             reason = "команда «{}»".format(text.split()[0].lower())
