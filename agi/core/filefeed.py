@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Папка опыта: файлы как опыт — ступень R6, шаг 1 (этап 70).
+"""Папка опыта: файлы как опыт — ступень R6 (этапы 70+71).
 
 Ступень R6 «Любые файлы как опыт» (docs/Лестница AGI.md, этаж 2 «Единое
 восприятие»): файл, положенный в папку опыта (data/опыт) БЕЗ всякой
 команды, сам становится опытом. Требование цели 4 («любые данные —
-опыт»): текст, файлы, фото, видео — всё источник знания. Шаг 1 —
-текстовые файлы (.txt): при старте папка опрашивается, новые
+опыт»): текст, файлы, фото, видео — всё источник знания. Шаг 1 (этап 70)
+— текстовые файлы (.txt): при старте папка опрашивается, новые
 и изменённые файлы читаются, определения извлекаются тем же разбором,
 что и у вставленного абзаца (единый путь извлечения — passage.absorb:
 один разбор на речь, текст и файлы), знания пишутся видом «из файла
-«имя»» (factkind.FILE). Вопрос по содержимому отвечается источником
-«из файла «города.txt»» — мышление не знает, откуда пришло знание,
+«имя»» (factkind.FILE). Шаг 2 (этап 71) — табличные файлы (.csv/.tsv):
+структура (заголовок + строки) сама становится источником определений
+(разбор — ветвь tabfeed, вызывается отсюда; единый порядок вписывания
+passage._absorb — тот же). Вопрос по содержимому отвечается источником
+«из файла «города.csv»» — мышление не знает, откуда пришло знание,
 но честно называет источник (требование цели 5).
 
 Честность ветви (порядок тот же, что у вставленного текста, этап 67):
@@ -31,8 +34,13 @@
 - потолок назван числом: MAX_FILES файлов за встречу (средний ПК не
   ждёт старта), остальные честно обещаны «в следующие встречи».
 
+Шаг 2 (этап 71): табличные файлы (.csv/.tsv) читаются ветвью tabfeed —
+заголовок и строки дают определения структурой (словарный и
+атрибутивный стили), порядок честности тот же, список прочитанных —
+тот же (feed.note внутри tabfeed.read_table).
+
 Модуль — ветвь мышления (как passage.py): знает files, paths, factkind,
-passage и AppState; ни про консоль (строка для баннера собирается
+passage, tabfeed и AppState; ни про консоль (строка для баннера собирается
 в main.run), ни про хранение памяти. Вызывается из main.run при старте:
 папка опыта — первый источник знания, который не проходит через диалог
 вообще (фоновость этажа: старт — не диалог, диалог не тормозит).
@@ -43,12 +51,13 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from ..system import files, paths
-from . import factkind, passage
+from . import factkind, passage, tabfeed
 from .state import AppState
 
 # Какой файл шаг 1 понимает: текстовый (.txt, любой регистр). Формат
 # узнаётся по имени без чтения содержимого — мгновенно и честно;
-# следующие шаги этажа научат таблицы (CSV/JSON) и медиа (фото).
+# таблицы (шаг 2, этап 71) узнаёт tabfeed (.csv/.tsv), медиа —
+# следующие шаги этажа (фото, R7).
 TEXT_SUFFIX = ".txt"
 
 # Сколько новых файлов читать за одну встречу (потолок этажа: средний
@@ -137,11 +146,13 @@ def read_new(state: AppState) -> str:
 
     Главный кирпичик этапа 70: папка опыта (paths.experience_dir)
     опрашивается при старте — файлы, положенные без всякой команды,
-    становятся знанием. Читаются новые и изменившиеся текстовые файлы
-    (список прочитанных — state.feed): определения извлекаются (passage.
-    absorb) видом «из файла «имя»». Возвращает блок строк для баннера:
-    заголовок, прочитанные файлы, непонятое, спор. Пустая строка —
-    честная тишина: папки нет, пуста или всё уже прочитано — баннер
+    становятся знанием. Читаются новые и изменившиеся файлы (список
+    прочитанных — state.feed): тексты (.txt — definitions извлекаются
+    passage.absorb) и таблицы (.csv/.tsv — этап 71, R6 — шаг 2:
+    заголовок и строки дают определения структурой, tabfeed.read_table;
+    разбор описан там). Возвращает блок строк для баннера: заголовок,
+    прочитанные файлы, непонятое, спор. Пустая строка — честная
+    тишина: папки нет, пуста или всё уже прочитано — баннер
     не шумит.
     """
     folder = paths.experience_dir()
@@ -152,6 +163,7 @@ def read_new(state: AppState) -> str:
     except OSError:
         return ""
     texts: List[Tuple[Path, Tuple[int, float]]] = []
+    tables: List[Tuple[Path, Tuple[int, float], str]] = []
     unknown: List[Tuple[str, str]] = []
     for entry in entries:
         stamp = _stamp(entry)
@@ -159,16 +171,29 @@ def read_new(state: AppState) -> str:
             unknown.append((entry.name, "не смог прочитать"))
         elif entry.is_dir():
             unknown.append((entry.name, "это папка, а не файл"))
-        elif entry.suffix.lower() != TEXT_SUFFIX:
+        elif entry.suffix.lower() == TEXT_SUFFIX:
+            if state.feed.is_new(entry.name, stamp[0], stamp[1]):
+                texts.append((entry, stamp))
+        elif entry.suffix.lower() in tabfeed.TABLE_SUFFIXES:
+            if state.feed.is_new(entry.name, stamp[0], stamp[1]):
+                tables.append((entry, stamp,
+                               tabfeed.TABLE_SUFFIXES[entry.suffix.lower()]))
+        else:
             unknown.append((entry.name,
-                            "пока не понимаю формат — шаг 1 читает "
-                            "текстовые файлы {}".format(TEXT_SUFFIX)))
-        elif state.feed.is_new(entry.name, stamp[0], stamp[1]):
-            texts.append((entry, stamp))
+                            "пока не понимаю формат — читаю тексты {} "
+                            "и таблицы {}".format(
+                                TEXT_SUFFIX,
+                                "/".join(sorted(tabfeed.TABLE_SUFFIXES)))))
     lines: List[str] = []
     disputes: List[str] = []
     for path, stamp in texts[:MAX_FILES]:
         line, file_disputes = _read_one(path, stamp, state)
+        lines.append(line)
+        disputes += file_disputes
+    # Таблицы (этап 71): общий потолок файлов с текстами — встреча
+    # не тяжелеет от одного вида опыта.
+    for path, stamp, sep in tables[:MAX_FILES]:
+        line, file_disputes = tabfeed.read_table(path, stamp, sep, state)
         lines.append(line)
         disputes += file_disputes
     if not lines and not unknown:
@@ -176,6 +201,10 @@ def read_new(state: AppState) -> str:
     lines = ["Папка опыта ({}):".format(paths.experience_place())] + lines
     if len(texts) > MAX_FILES:
         rest = len(texts) - MAX_FILES
+        lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
+            rest, passage.plural(rest, "файл", "файла", "файлов")))
+    if len(tables) > MAX_FILES:
+        rest = len(tables) - MAX_FILES
         lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
             rest, passage.plural(rest, "файл", "файла", "файлов")))
     if unknown:
