@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .console import history, learn, repl, ui
-from .core import analogy, identity
+from .core import identity, review
 from .core.state import AppState
 
 
@@ -33,10 +33,10 @@ def run() -> None:
     # чтобы и следующая встреча его не повторяла.
     # Этап 49 (ступень R1 — автономное обучение): порог доказательности
     # достигнут (три соседа одного признака) — Агни вписывает вывод
-    # САМ прямо при старте (analogy.reconsider: единая логика всех
+    # САМ прямо при старте (review.reconsider: единая логика всех
     # мест показа; вид знания «вывод», честная пометка «вывод, не
     # факт»), порог не достигнут — показ кандидата, как раньше.
-    insight = analogy.reconsider(state, skip=state.insights.words())
+    insight = review.reconsider(state, skip=state.insights.words())
     ui.print_banner(identity.intro(
         facts=state.memory.count(),
         lessons=state.lessons.count(),

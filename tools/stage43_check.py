@@ -142,27 +142,27 @@ def check_line_skip() -> None:
     candidate_line — тонкая обёртка (текст прежний, этап 41), skip
     даёт строку следующего кандидата; без кандидата — пустая строка.
     """
-    from agi.core import analogy
+    from agi.core import analogy, review
 
     state = _cities_state()
-    line = analogy.candidate_line(state.memory)
+    line = review.candidate_line(state.memory)
     expect("строка: текст этапа 41 прежний",
            "«москва» и «париж»" in line
            and "«города = москва париж берлин»" in line
            and "запомни берлин = столица …" in line, line)
     expect("строка: skip поднятого — пустая (баннер молчит)",
-           analogy.candidate_line(state.memory, skip={"берлин"}) == "", "")
+           review.candidate_line(state.memory, skip={"берлин"}) == "", "")
 
     two = _two_candidates_state()
-    second = analogy.candidate_line(two.memory, skip={"берлин"})
+    second = review.candidate_line(two.memory, skip={"берлин"})
     expect("строка: skip поднимает текст второго кандидата",
            "«юпитер»" in second
            and "«планеты = марс венера юпитер»" in second, second)
     expect("строка: candidate_text(None) — пустая",
-           analogy.candidate_text(None) == "", "")
+           review.candidate_text(None) == "", "")
     expect("строка: candidate_text повторяет candidate_line",
-           analogy.candidate_text(analogy.candidate(two.memory))
-           == analogy.candidate_line(two.memory), "")
+           review.candidate_text(analogy.candidate(two.memory))
+           == review.candidate_line(two.memory), "")
 
 
 def check_hypothesis_untouched() -> None:

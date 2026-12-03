@@ -101,10 +101,10 @@ def check_candidate_line() -> None:
     Соседи, признак и источник названы; гипотеза зовёт научить;
     закономерностей нет — пустая строка (баннер не шумит).
     """
-    from agi.core import analogy
+    from agi.core import review
     from agi.core.memory import Memory
 
-    line = analogy.candidate_line(_cities_state().memory)
+    line = review.candidate_line(_cities_state().memory)
     expect("строка: соседи и признак названы",
            "«москва» и «париж»" in line and "признаком «столица»" in line,
            line)
@@ -113,7 +113,7 @@ def check_candidate_line() -> None:
     expect("строка: гипотеза зовёт научить",
            "запомни берлин = столица …" in line, line)
     expect("строка: без закономерностей — пустая",
-           analogy.candidate_line(Memory()) == "", "")
+           review.candidate_line(Memory()) == "", "")
 
 
 def check_hypothesis_unchanged() -> None:

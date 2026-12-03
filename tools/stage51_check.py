@@ -58,7 +58,7 @@ def check_cooling_brick() -> None:
 
 def check_reconsider_coolead() -> None:
     """Пересмотр уважает остывание: кандидат показан, вывод не вписан."""
-    from agi.core import analogy
+    from agi.core import review
     from agi.core.state import AppState
 
     state = _peers_state()
@@ -67,7 +67,7 @@ def check_reconsider_coolead() -> None:
     # Убираем слова-контрпримеры из списка, чтобы кандидат искался
     # по свежим словам (прага уже контрпример — исключается exclude).
     state.memory.set_fact("города", "москва париж рим вена")
-    line = analogy.reconsider(state, skip=set())
+    line = review.reconsider(state, skip=set())
     expect("пересмотр: остывший признак не вписан",
            state.memory.count_kind("вывод") == 0, str(line))
     expect("пересмотр: кандидат показан (или честно пуст)",

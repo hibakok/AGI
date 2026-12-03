@@ -43,7 +43,7 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import analogy, mind
+from ..core import mind, review
 from ..core.state import AppState
 from . import commands, learn, reader, ui
 
@@ -164,7 +164,7 @@ def quiet_insight(state: AppState) -> str:
     Агни сам пересматривает накопленные факты — слово без факта
     в списке с соседями одного признака. Этап 49 (ступень R1 —
     автономное обучение): порог доказательности достигнут — слово
-    вписывается выводом САМ (analogy.reconsider: единая логика всех
+    вписывается выводом САМ (review.reconsider: единая логика всех
     мест показа; вид знания «вывод», честная пометка «вывод, не факт»),
     порог не достигнут — работает показ кандидата, как раньше
     (этапы 41–46). Анти-повтор один на оба случая: показанное
@@ -174,7 +174,7 @@ def quiet_insight(state: AppState) -> str:
     пересмотр на прощании (parting_insight), этап 46 — в середине
     встречи (midmeeting_hint): одна логика, один текст.
     """
-    return analogy.reconsider(state, skip=state.insights.words())
+    return review.reconsider(state, skip=state.insights.words())
 
 
 def parting_insight(state: AppState) -> str:

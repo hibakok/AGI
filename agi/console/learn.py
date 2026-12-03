@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from ..core import analogy, gapgroups, mind, text, wordfacts
+from ..core import gapgroups, mind, review, text, wordfacts
 from ..core.state import AppState
 
 # Сколько зон показывать в «чему научиться»: длинные списки утомляют.
@@ -379,13 +379,14 @@ def insight_line(state: AppState) -> str:
     в карте пробелов — над списком зон, рядом с кандидатом-правилом:
     карта сама ведёт к следующему шагу развития. Этап 49 (ступень
     R1 — автономное обучение): порог доказательности достигнут —
-    слово вписывается выводом САМ (analogy.reconsider — единая
+    слово вписывается выводом САМ (review.reconsider — единая
     логика всех мест показа: баннер, карта, тихий пересмотр), порог
     не достигнут — показ кандидата, как раньше. Текст — общий
-    кирпичик (commit_text / candidate_text). Пустая строка —
+    кирпичик (review.commit_text / review.candidate_text).
+    Пустая строка —
     закономерностей нет: карта честно не шумит.
     """
-    return analogy.reconsider(state, skip=state.insights.words())
+    return review.reconsider(state, skip=state.insights.words())
 
 
 def zone_known_lines(state: AppState, phrase: str) -> List[str]:
