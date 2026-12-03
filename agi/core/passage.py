@@ -85,8 +85,8 @@ def sentences(raw: str) -> List[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
-def _statements(raw: str) -> List[Tuple[str, str, str]]:
-    """Предложения текста -> разобранные определения: (X, Y, предложение).
+def statements(raw: str) -> List[Tuple[str, str, str]]:
+    """Сырой текст -> разобранные определения (публичный с этапа 70: им пользуется и папка опыта — filefeed): (X, Y, предложение).
 
     Кирпичик разбора: каждому предложению — своя попытка определения
     (stated.statement, разбор этапа 57: «X это Y», обе стороны непустые,
@@ -127,23 +127,27 @@ def is_material(phrase: str) -> bool:
     sents = sentences(phrase)
     if len(sents) < MIN_SENTENCES:
         return False
-    return len(_statements(phrase)) >= MIN_STATEMENTS
+    return len(statements(phrase)) >= MIN_STATEMENTS
 
 
 def _absorb(memory: Memory,
-            statements: List[Tuple[str, str, str]]
+            statements: List[Tuple[str, str, str]],
+            kind: str = factkind.TEXT
             ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]],
                        List[Tuple[str, str]]]:
     """Вписывает определения текста в память: (новые, подтверждённые, известные).
 
-    Порядок честности — тот же, что у выслушивания этапа 57 (одно
-    правило на оба источника потока):
+    kind — вид знания для новых троек: «из текста» у вставленного абзаца
+    (этап 67), «из файла «имя»» у файла из папки опыта (этап 70 — единый
+    путь извлечения для всего скармливаемого, разбор один, источник
+    разный). Порядок честности — тот же, что у выслушивания этапа 57
+    (одно правило на все источники потока):
 
-    - тройки нет в памяти -> пишется видом «из текста» (новое);
-    - тройка известна выводом -> текст подтверждает его: знание
+    - тройки нет в памяти -> пишется видом kind (новое);
+    - тройка известна выводом -> материал подтверждает его: знание
       становится фактом (материал от человека — доказательство);
-    - тройка известна фактом/разговором/текстом -> не перезаписывается
-      (прямой источник главнее извлечённого).
+    - тройка известна фактом/разговором/текстом/файлом -> не
+      перезаписывается (прямой источник главнее извлечённого).
     """
     learned: List[Tuple[str, str]] = []
     confirmed: List[Tuple[str, str]] = []
@@ -151,7 +155,7 @@ def _absorb(memory: Memory,
     for x, y, _sentence in statements:
         key = triples.triple_key(x, y)
         if memory.get_fact(key) is None:
-            triples.set_triple(memory, x, y, factkind.TEXT)
+            triples.set_triple(memory, x, y, kind)
             learned.append((x, y))
         elif memory.kind(key) == factkind.INFERENCE:
             memory.set_fact(key, y, factkind.FACT)
@@ -161,11 +165,49 @@ def _absorb(memory: Memory,
     return learned, confirmed, known
 
 
-def _plural(count: int, one: str, few: str, many: str) -> str:
+def absorb(raw: str, memory: Memory,
+           kind: str = factkind.TEXT
+           ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]],
+                      List[Tuple[str, str]], List[str]]:
+    """Извлекает знания из сырого текста: (новые, подтверждённые, известные, непонятые).
+
+    Публичный кирпичик этапа 70 (ступень R6 — шаг 1): единый путь
+    извлечения для всего скармливаемого материала — вставленный абзац
+    (passage.reply) и файл из папки опыта (filefeed.read_new) разбираются
+    одними кирпичиками, разница только в виде знания kind («из текста» /
+    «из файла «имя»»). Никаких проверок «материал ли это»: у файлов
+    материал — сама природа (файл положили в папку опыта), решение
+    принимает вызывающий. Непонятые предложения — без определений,
+    для честного отчёта.
+    """
+    found = statements(raw)
+    learned, confirmed, known = _absorb(memory, found, kind)
+    return learned, confirmed, known, _unclear(raw)
+
+
+def dispute_lines(memory: Memory,
+                   statements: List[Tuple[str, str, str]]) -> List[str]:
+    """Строки спора для определений материала: по одной на субъект.
+
+    Один текст на все места показа (этап 70: вынесен из reply —
+    файлы опыта зовут тот же кирпичик): каждое определение проверяется
+    на спор с готовым знанием о субъекте (включая спор внутри самого
+    материала); повторы одного спора не повторяются (словарь по субъекту).
+    """
+    noted: dict = {}
+    for x, _y, _sentence in statements:
+        note = triples.dispute_note(memory, x)
+        if note:
+            noted.setdefault(x, note)
+    return list(noted.values())
+
+
+def plural(count: int, one: str, few: str, many: str) -> str:
     """Форма русского слова по числу: 1 предложение, 2 предложения, 5 предложений.
 
     Маленький кирпичик честной речи (прецедент — facts.paths_word
-    для «путь/пути/путей»): отчёт не ломает грамматику числом.
+    для «путь/пути/путей»): отчёт не ломает грамматику числом. Публичный
+    с этапа 70 — им пользуется и отчёт папки опыта (filefeed).
     """
     if count % 10 == 1 and count % 100 != 11:
         return one
@@ -197,22 +239,22 @@ def _header(total: int, learned: int, confirmed: int, known: int,
     """Первая строка отчёта: что текст был, и что из него вышло.
 
     Ненулевые части честно названы числом с правильной формой слова
-    (_plural); нулевые не упоминаются — отчёт не шумит пустяками.
+    (plural); нулевые не упоминаются — отчёт не шумит пустяками.
     """
     parts = ["выучил {} {}".format(
-        learned, _plural(learned, "новое знание", "новых знания",
+        learned, plural(learned, "новое знание", "новых знания",
                          "новых знаний"))]
     if confirmed:
         parts.append("подтвердил {} {}".format(
-            confirmed, _plural(confirmed, "вывод", "вывода", "выводов")))
+            confirmed, plural(confirmed, "вывод", "вывода", "выводов")))
     if known:
         parts.append("уже знал {}".format(known))
     if unclear:
         parts.append("не понял {} {}".format(
-            unclear, _plural(unclear, "предложение", "предложения",
+            unclear, plural(unclear, "предложение", "предложения",
                              "предложений")))
     return ("Прочитал ваш текст как опыт: {} {} — {}."
-            .format(total, _plural(total, "предложение", "предложения",
+            .format(total, plural(total, "предложение", "предложения",
                                    "предложений"), ", ".join(parts)))
 
 
@@ -262,24 +304,21 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """
     if not is_material(phrase):
         return None
-    statements = _statements(phrase)
-    learned, confirmed, known = _absorb(state.memory, statements)
+    found = statements(phrase)
+    learned, confirmed, known = _absorb(state.memory, found)
     unclear = _unclear(phrase)
     # Спор не молчит: каждое определение текста проверяется на спор
     # с готовым знанием о субъекте (включая спор внутри самого текста);
-    # повторы одного спора не повторяются (словарь по субъекту).
-    noted: dict = {}
-    for x, y, _sentence in statements:
-        note = triples.dispute_note(state.memory, x)
-        if note:
-            noted.setdefault(x, note)
-    report = _report(len(statements) + len(unclear), learned, confirmed,
-                     known, unclear, list(noted.values()))
+    # повторы одного спора не повторяются (словарь по субъекту). Этап 70:
+    # тот же кирпичик собирает споры и файлов опыта (dispute_lines).
+    report = _report(len(found) + len(unclear), learned, confirmed,
+                     known, unclear,
+                     dispute_lines(state.memory, found))
     reason = ("из вашего текста: {} {}, {} {}"
-              .format(len(statements) + len(unclear),
-                      _plural(len(statements) + len(unclear),
+              .format(len(found) + len(unclear),
+                      plural(len(found) + len(unclear),
                               "предложение", "предложения", "предложений"),
                       len(learned),
-                      _plural(len(learned), "новое знание", "новых знания",
+                      plural(len(learned), "новое знание", "новых знания",
                               "новых знаний")))
     return report, reason, "скорее уверен"

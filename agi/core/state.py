@@ -12,6 +12,7 @@ import time
 from ..system import paths
 from .counters import Counters
 from .counterexamples import Counterexamples
+from .feed import Feed
 from .gaps import Gaps
 from .goals import Goals
 from .insights import Insights
@@ -72,6 +73,12 @@ class AppState:
         # без правки кода; ступень R4 — последний шаг).
         self.markers = (Markers() if ram
                         else Markers(path=paths.markers_path()))
+        # Список прочитанных файлов опыта: «имя -> размер, время правки»
+        # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
+        # файл, положенный в папку опыта data/опыт без команды, сам
+        # становится опытом; прочитанный файл не перечитывается,
+        # менялся — читается снова).
+        self.feed = Feed() if ram else Feed(path=paths.feed_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

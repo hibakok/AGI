@@ -13,6 +13,20 @@ from typing import Optional, Union
 PathLike = Union[str, os.PathLike]
 
 
+def ensure_dir(path: PathLike) -> bool:
+    """Создаёт папку, если её нет (этап 70: папка опыта data/опыт).
+
+    Уже существует — True. Создать нельзя (нет прав) — False; программа
+    не падает: папка опыта без записи просто молчит, пока не появится.
+    Родительские папки создаются при необходимости (как у write_text).
+    """
+    try:
+        Path(path).mkdir(parents=True, exist_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def read_text(path: PathLike) -> Optional[str]:
     """Читает текстовый файл (UTF-8).
 

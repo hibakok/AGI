@@ -151,13 +151,26 @@ def from_pair(key: str, value: str) -> Tuple[str, str, str]:
 def line(key: str, value: str, kind: str) -> str:
     """Строка тройки для списков: «столица — это — город».
 
-    Кирпичик отображения (один текст на все места показа): вид знания
-    помечается скобкой, когда знание — вывод Агни (наследие этапа 49:
-    честность вида работает и для троек).
+    Кирпичик отображения (один текст на все места показа: список
+    «тройки», спор, путь вывода из 2 фактов). Источник знания помечен
+    скобкой, когда знание — не факт команды (наследие этапа 49:
+    честность вида работает и для троек; этап 70 — источник назван
+    во ВСЕХ местах показа, как в ответе и «почему»): «(мой вывод)»,
+    «(из разговора)», «(из текста)», «(из файла «имя»)». Факт
+    команды пометки не несёт — он норма.
     """
     x, _link, y = from_pair(key, value)
-    mark = "" if factkind.normalize(kind) != factkind.INFERENCE \
-        else " (мой вывод)"
+    normalized = factkind.normalize(kind)
+    if normalized == factkind.INFERENCE:
+        mark = " (мой вывод)"
+    elif normalized == factkind.TALK:
+        mark = " (из разговора)"
+    elif normalized == factkind.TEXT:
+        mark = " (из текста)"
+    elif factkind.is_file(normalized):
+        mark = " (из файла «{}»)".format(factkind.file_name(normalized))
+    else:
+        mark = ""
     return "«{}» — {} — «{}»{}".format(x, LINK, y, mark)
 
 

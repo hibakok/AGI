@@ -144,6 +144,8 @@ def fact_reply(key: str, value: str, state: AppState,
     Этап 67 (R5 — шаг 2): знание «из текста» (factkind.TEXT) отвечает
     «Из вашего текста», причина — «из вашего текста» (тот же уровень
     честности, что у разговора: материал дал человек, но не командой).
+    Этап 70 (R6 — шаг 1): знание «из файла «имя»» отвечает «Из файла
+    «имя»» с тем же уровнем честности (файл опыта, factkind.is_file).
     """
     # Спор раньше всего: спорящее знание не отвечает за себя — сначала
     # спор, потом (если спора нет) обычный путь факта с цепочками.
@@ -157,9 +159,10 @@ def fact_reply(key: str, value: str, state: AppState,
     if triples.parse(key, value) is not None:
         # Тройка (этап 53): структура знания видна в ответе.
         x, _link, y = triples.from_pair(key, value)
-        # Источник назван честно (этапы 57+67, ступень R5): услышанное
-        # в разговоре и извлечённое из текста говорят, откуда знание;
-        # остальной ответ (цепочки, ссылки) работает как у любого факта.
+        # Источник назван честно (этапы 57+67+70, ступени R5–R6):
+        # услышанное в разговоре, извлечённое из текста и принесённое
+        # файлом опыта говорят, откуда знание; остальной ответ (цепочки,
+        # ссылки) работает как у любого факта.
         kind = state.memory.kind(key)
         if kind == factkind.TALK:
             lines.append("Вы сказали в разговоре: «{}» — {} — «{}»."
@@ -167,6 +170,9 @@ def fact_reply(key: str, value: str, state: AppState,
         elif kind == factkind.TEXT:
             lines.append("Из вашего текста: «{}» — {} — «{}»."
                          .format(x, triples.LINK, y))
+        elif factkind.is_file(kind):
+            lines.append("Из файла «{}»: «{}» — {} — «{}»."
+                         .format(factkind.file_name(kind), x, triples.LINK, y))
         else:
             lines.append("Я это помню: «{}» — {} — «{}»."
                          .format(x, triples.LINK, y))
@@ -194,6 +200,10 @@ def fact_reply(key: str, value: str, state: AppState,
         # извлечено из скармливаемого материала (тот же уровень честности,
         # что у разговора: материал дал человек, но не командой).
         reason = "из вашего текста «{}»".format(key)
+    elif factkind.is_file(kind):
+        # Знание «из файла» (этап 70, R6): «почему» называет источник
+        # точно — из какого файла пришло знание.
+        reason = "из файла «{}» «{}»".format(factkind.file_name(kind), key)
     if via is not None:
         reason += " (через синоним «{}»)".format(via)
     if all_paths:
@@ -207,11 +217,11 @@ def fact_reply(key: str, value: str, state: AppState,
         reason += " (на «{}» ссылаются ещё {})".format(key, len(upward))
     shortest = min(len(path) for path in all_paths) if all_paths else 0
     confidence = chain_confidence(shortest)
-    if state.memory.kind(key) in (factkind.TALK, factkind.TEXT):
-        # Услышанное в разговоре (этап 57) и извлеченное из текста
-        # (этап 67): уверенность не выше «скорее уверен» — данное
-        # человеком, но не командой (каждый вид знания честно слабее
-        # предыдущего).
+    if kind in (factkind.TALK, factkind.TEXT) or factkind.is_file(kind):
+        # Услышанное в разговоре (этап 57), извлеченное из текста
+        # (этап 67) и принесённое файлом опыта (этап 70): уверенность
+        # не выше «скорее уверен» — данное человеком, но не командой
+        # (каждый вид знания честно слабее предыдущего).
         confidence = downgrade(confidence)
     return "\n".join(lines), reason, confidence
 

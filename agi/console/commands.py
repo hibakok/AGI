@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import namedtuple
 from typing import List, Optional
 
-from ..core import identity, reliability, triples
+from ..core import filefeed, identity, reliability, triples
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
@@ -78,10 +78,11 @@ def cmd_status(args: str, state: AppState) -> str:
         "Состояние:",
         mark + "самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
-        "— фактов в памяти: {} (моих выводов: {}; из разговора: {}; из текста: {}; троек: {})".format(
+        "— фактов в памяти: {} (моих выводов: {}; из разговора: {}; из текста: {}; из файлов: {}; троек: {})".format(
             state.memory.count(), state.memory.count_kind("вывод"),
             state.memory.count_kind("из разговора"),
             state.memory.count_kind("из текста"),
+            filefeed.count(state.memory),
             triples.count(state.memory)),
         "— выученных уроков: {}".format(state.lessons.count()),
         "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
