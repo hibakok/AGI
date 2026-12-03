@@ -11,8 +11,7 @@ wordsummary.py, этап 15; идёт раньше факта, потому чт
 мы говорили больше всего» — темы по частотам вопросов; соседняя ветвь
 core/recap.py с core/topics.py, этапы 17–18; идёт сразу после сводки —
 все эти вопросы о самом Агни, а наученное пользователем главнее),
-потом факты из памяти (о них спросили в свободной
-речи; поиск факта, цепочки вниз и вверх и уверенность по длине —
+потом факты из памяти (поиск факта, цепочки вниз и вверх —
 соседняя ветвь core/facts.py, вынесена из этого файла по лимиту строк;
 пробуем и словарь синонимов, см. core/synonyms.py), потом факт
 по форме слова (этап 36: прямой ключ не нашёлся, а спрашивали одно
@@ -54,7 +53,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, composite, facts, factkind, recap, reflexes, text, topics, wordfacts, wordsummary
+from . import analogy, composite, facts, factkind, recap, reflexes, text, topics, triples, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -118,7 +117,8 @@ def no_answer(reason: str) -> bool:
     return (is_fallback(reason)
             or reason.startswith("знакомые слова")
             or reason.startswith("вывод по аналогии")
-            or reason.startswith("мой вывод по аналогии"))
+            or reason.startswith("мой вывод по аналогии")
+            or reason.startswith("наследование по структуре"))
 
 
 def is_farewell(reason: str) -> bool:
@@ -404,6 +404,20 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     lesson_form = state.lessons.lookup_form(phrase)
     if lesson_form is not None:
         return _form_lesson_reply(*lesson_form)
+    # Наследование по структуре (этап 54, ступень R2 — шаг 2): слово
+    # без факта стоит в списке, и у соседей списка есть тройки
+    # «сосед это Y» с одним Y — признак наследуется («города = москва
+    # париж берлин» + «москва это город», «париж это город» →
+    # «берлин — это город — по наследованию»). Первый вывод по самой
+    # связи «это» (структура), а не по первым словам значений (как у
+    # аналогии). Идёт до обратной цепочки: наследование ОТВЕЧАЕТ
+    # на вопрос, оглядка «слово встречается» — не ответ. Помечено
+    # «вывод, не факт», уверенность «не уверен», фразу не закрывает
+    # (no_answer) — как у аналогии.
+    inheritance = triples.inherit_reply(
+        state.memory, facts.strip_question(text.normalize(phrase)))
+    if inheritance is not None:
+        return inheritance[0], inheritance[1], inheritance[2], "факт"
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)

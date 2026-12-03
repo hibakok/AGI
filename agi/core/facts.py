@@ -4,11 +4,12 @@
 reflexes.py): мышление собирает ответ из ветвей, каждая ветвь —
 маленький самостоятельный модуль. Здесь живут кирпичики ответа по
 факту из памяти: поиск факта по фразе (с вопросными оборотами
-и синонимами), поиск по форме слова (этап 36), ответ с продолжением
-по цепочке вниз (chain.paths)
-и ссылками вверх (chain.referenced_by), уверенность по длине цепочки
-и ответ по обратной цепочке — «слова нет среди ключей, но оно
-встречается в чужих значениях».
+и синонимами), поиск по форме слова (этап 36), поиск тройки
+по субъекту (этап 53, ступень R2 — «что такое столица» находит
+тройку «столица это город»), ответ с продолжением по цепочке вниз
+(chain.paths) и ссылками вверх (chain.referenced_by), уверенность
+по длине цепочки и ответ по обратной цепочке — «слова нет среди
+ключей, но оно встречается в чужих значениях».
 
 Модуль ничего не знает про уроки, правила и рефлексы — приоритет
 источников выбирает мышление (core/mind.py).
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, morph, text
+from . import chain, morph, text, triples
 from .memory import Memory
 from .state import AppState
 
@@ -55,12 +56,22 @@ def fact_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, Option
     «что такое главный город» с парой «столица = главный город» найдёт
     факт «столица». Прямое совпадение всегда важнее синонима; синонимы
     не выдумывают факты — нет факта, нет ответа.
+
+    Этап 53 (ступень R2): до словаря синонимов факт ищется и субъектом
+    тройки — «что такое столица» находит тройку «столица это главный
+    город» (ключ памяти), и ответ идёт обычным путём fact_reply: цепочки,
+    ссылки вверх и уверенность работают как у любой пары. Тройка не
+    суррогат: это тот же факт памяти, записанный структурным ключом.
     """
     key = strip_question(text.normalize(phrase))
     if not key:
         return None
     for fact_key, fact_value in state.memory.items():
         if text.normalize(fact_key) == key:
+            return fact_key, fact_value, None
+    for fact_key, fact_value in state.memory.items():
+        sides = triples.parse(fact_key, fact_value)
+        if sides is not None and sides[0] == key:
             return fact_key, fact_value, None
     for synonym in state.synonyms.lookup(key):
         for fact_key, fact_value in state.memory.items():
@@ -138,13 +149,22 @@ def fact_reply(key: str, value: str, state: AppState,
     («+2 пути по цепочке»). Уверенность — по кратчайшему пути: чем
     длиннее самый короткий путь, тем осторожнее ответ.
 
+    Этап 53 (ступень R2): тройка отвечает своей строкой — «столица —
+    это — главный город» (связь названа, структура видна), продолжение
+    цепочек работает как у пар.
+
     via — слово, приведшее к факту через словарь синонимов (None —
     ключ спросили напрямую): ответ и причина честно говорят об этом.
     """
     lines: List[str] = []
     if via is not None:
         lines.append("«{}» — синоним «{}» по вашему словарю.".format(via, key))
-    lines.append("Я это помню: {} = {}.".format(key, value))
+    if triples.parse(key, value) is not None:
+        # Тройка (этап 53): структура знания видна в ответе.
+        x, _link, y = triples.from_pair(key, value)
+        lines.append("Я это помню: «{}» — {} — «{}».".format(x, triples.LINK, y))
+    else:
+        lines.append("Я это помню: {} = {}.".format(key, value))
     normalized = text.normalize(key)
     all_paths = chain.paths(state.memory, normalized)
     truncated = bool(all_paths) and chain.paths_truncated(state.memory, normalized)
@@ -407,7 +427,12 @@ def inference_reply(key: str, value: str,
     # остальное (цепочки, ссылки) остаётся как есть.
     lines = reply.splitlines()
     if lines and lines[0].startswith("Я это помню: "):
-        lines[0] = "Я вывел это сам (не факт): {} = {}.".format(key, value)
+        if triples.parse(key, value) is not None:
+            x, _link, y = triples.from_pair(key, value)
+            lines[0] = "Я вывел это сам (не факт): «{}» — {} — «{}».".format(
+                x, triples.LINK, y)
+        else:
+            lines[0] = "Я вывел это сам (не факт): {} = {}.".format(key, value)
         reply = "\n".join(lines)
     reason = "мой вывод по аналогии: {} = {}".format(key, value)
     return reply, reason, "не уверен"

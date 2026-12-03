@@ -1,22 +1,55 @@
-"""Команды памяти (группа «Память»): запомни / вспомни / забудь / память.
+"""Команды памяти (группа «Память»): запомни / вспомни / забудь / память / тройки.
 
 Вынесены из console/commands.py по прецеденту core/reflexes.py (файл
 упёрся в лимит 500 строк, этап 14 docs/ROADMAP.md): реестр COMMANDS
 остался тонким — он лишь импортирует готовые обработчики отсюда.
 Функции и поведение те же, что были в commands.py; новое место —
 чтобы реестр продолжал расти, не упираясь в потолок.
+
+Этап 53 (ступень R2 — шаг 1): «запомни X это Y» пишет тройку — знание
+обретает связь (см. core/triples.py); «тройки» показывает структурный
+взгляд памяти с видом знания (факт / вывод).
 """
 from __future__ import annotations
 
-from ..core import factkind, text
+from ..core import factkind, text, triples
 from ..core.state import AppState
 from . import learn
 
 
+def _triple_reply(key: str, value: str) -> str:
+    """Строка подтверждения для тройки: «столица — это — главный город».
+
+    Этап 53: подтверждение тройки честно показывает её структуру
+    (связь названа), а не маскирует её под пару.
+    """
+    x, _link, y = triples.from_pair(key, value)
+    return "«{}» — {} — «{}»".format(x, triples.LINK, y)
+
+
 def cmd_remember(args: str, state: AppState) -> str:
-    """запомни ключ = значение: сохранить факт в память."""
+    """запомни ключ = значение (или «X это Y»): сохранить факт/тройку."""
+    # Этап 53 (ступень R2): «запомни столица это город» — утверждение
+    # тройки: связь «это» в ключе меняет смысл записи — знание обретает
+    # структуру. Проверка до «=»: «запомни столица это город = столица»
+    # записывает тройку со значением Y (лишняя часть после «=» — то же,
+    # что писал бы пользователь парой).
+    sides = triples.parse(text.normalize(args), None)
+    if sides is not None and "=" in args:
+        left, _, _right = args.partition("=")
+        sides = triples.parse(text.normalize(left), None)
+    if sides is not None:
+        x, y = sides
+        state.memory.set_fact(triples.triple_key(x, y), y)
+        state.counters.bump("факты пользователя")
+        closed = learn.close_answered(state)
+        answer = "Запомнено (тройка): {}.".format(
+            _triple_reply(triples.triple_key(x, y), y))
+        if closed:
+            answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
+        return answer
     if "=" not in args:
-        return "Формат: запомни ключ = значение"
+        return "Формат: запомни ключ = значение (или запомни X это Y)"
     key, _, value = args.partition("=")
     key, value = key.strip(), value.strip()
     if not key or not value:
@@ -75,4 +108,23 @@ def cmd_memory(args: str, state: AppState) -> str:
         return "Память пуста."
     lines = ["Факты в памяти ({}):".format(state.memory.count())]
     lines += ["— {} = {}".format(key, value) for key, value in state.memory.items()]
+    return "\n".join(lines)
+
+
+def cmd_triples(args: str, state: AppState) -> str:
+    """тройки: список троек «X — это — Y» с видом знания (этап 53).
+
+    Структурный взгляд памяти (ступень R2): показывает только тройки —
+    знание со связью. Вид знания помечается (наследие этапа 49):
+    тройка-вывод честно помечена «(мой вывод)».
+    """
+    found = triples.items(state.memory)
+    if not found:
+        return ("Троек пока нет: «запомни X это Y» запишет первую "
+                "(например, «запомни столица это город»).")
+    lines = ["Тройки в памяти ({}):".format(len(found))]
+    lines += ["— " + triples.line(triples.triple_key(x, y), y, kind)
+              for x, y, _value, kind in found]
+    lines.append("Старые пары «ключ = значение» — те же тройки со связью "
+                 "«это»; «память» показывает их как раньше.")
     return "\n".join(lines)

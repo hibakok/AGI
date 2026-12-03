@@ -21,7 +21,11 @@ def check_e2e() -> None:
     second = run_program("привет\nкто\nвыход\n")
     expect("сквозной: баннер на месте",
            "Агни" in second.stdout and "универсальный" in second.stdout)
-    expect("сквозной: рассказ о себе", "Что я уже умею" in second.stdout)
+    # Этап 52 (короткое «кто ты»): ответ стал коротким абзацем
+    # с подсказкой полного списка — прежняя стена текста исчезла.
+    expect("сквозной: рассказ о себе короткий",
+           "ранней стадии развития" in second.stdout
+           and "что ты умеешь" in second.stdout)
 
 
 def check_persist_e2e() -> None:
