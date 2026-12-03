@@ -29,6 +29,12 @@ class Memory:
         self._path = path  # путь к файлу или None
         # dict[str, (str, str)]: ключ -> (значение, вид знания)
         self._items = {}
+        # Растёт при каждом изменении фактов (set_fact / forget). Индексы
+        # и кэши над памятью (например, субъекты троек — triples.
+        # _subject_index, этап 62) сравнивают версию и перечитываются,
+        # только когда память менялась: сотни фактов — мгновенно,
+        # без просмотра всех фактов на каждое слово.
+        self.version = 0
         if self._path is not None:
             self._items = storage.load_facts_kinds(self._path)
 
@@ -42,6 +48,7 @@ class Memory:
         делает знание фактом — последнее слово за человеком.
         """
         self._items[key] = (value, factkind.normalize(kind))
+        self.version += 1
         self._save()
 
     def get_fact(self, key: str) -> Optional[str]:
@@ -63,6 +70,7 @@ class Memory:
         if key not in self._items:
             return False
         del self._items[key]
+        self.version += 1
         self._save()
         return True
 

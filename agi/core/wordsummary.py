@@ -95,13 +95,17 @@ def _fact_lines(word: str, state: AppState) -> List[str]:
     facts.fact_reply): прямой факт с продолжением по цепочке вниз,
     ссылками вверх и честной пометкой, если слово привело к факту через
     словарь синонимов («„чай“ — синоним „напиток“ по вашему словарю»).
-    Пусто — факта о слове нет (ни прямо, ни через синонимы).
+    Этап 61: сводка спрашивает о самом слове — спорные факты (несколько
+    разных ответов о слове) честно показываются спором, а не молчаливым
+    первым по алфавиту (subject_question=True). Пусто — факта о слове
+    нет (ни прямо, ни через синонимы).
     """
     found = facts.fact_lookup(word, state)
     if found is None:
         return []
     key, value, via = found
-    reply, _, _ = facts.fact_reply(key, value, state, via)
+    reply, _, _ = facts.fact_reply(key, value, state, via,
+                                   subject_question=True)
     return ["— " + line for line in reply.splitlines()]
 
 

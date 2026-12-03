@@ -134,8 +134,23 @@ def paths_lines(all_paths: List[List[str]], truncated: bool) -> List[str]:
 REVERSE_SHOWN = 5
 
 
+def subject_asked(phrase: str, key: str, value: str) -> bool:
+    """Спрашивали ли о самом субъекте факта: «что такое кит» / «кит это животное» (этап 61).
+
+    True — спрашивали голое слово («что такое кит» -> «кит» = субъекту
+    факта): у вопроса «что такое X» может быть несколько разных ответов
+    в памяти — спор фактов называется спором. False — спрашивали
+    конкретное утверждение («кит это животное»): ответ на него — сам
+    факт, а не спор о субъекте.
+    """
+    asked = strip_question(text.normalize(phrase))
+    x, _link, _y = triples.from_pair(key, value)
+    return asked == x
+
+
 def fact_reply(key: str, value: str, state: AppState,
-               via: Optional[str] = None) -> Tuple[str, str, str]:
+               via: Optional[str] = None,
+               subject_question: bool = False) -> Tuple[str, str, str]:
     """Ответ по факту со всеми путями цепочки: (текст, причина, уверенность).
 
     Кирпичик этапа 9 docs/ROADMAP.md: если слова значения сами являются
@@ -155,7 +170,20 @@ def fact_reply(key: str, value: str, state: AppState,
 
     via — слово, приведшее к факту через словарь синонимов (None —
     ключ спросили напрямую): ответ и причина честно говорят об этом.
+
+    Этап 61 (ступень R3 — шаг 3): спорные факты. subject_question=True —
+    спрашивали о самом субъекте («что такое кит»), а ответов у памяти
+    несколько («кит это рыба» и «кит это млекопитающее»): молчаливо
+    выбрать первый по алфавиту — нечестно, спор называется спором — все
+    стороны построчно. Вопрос-утверждение («кит это животное») спором
+    не отвечает: он о конкретном факте, и отвечает факт.
     """
+    # Спор раньше всего: спорящее знание не отвечает за себя — сначала
+    # спор, потом (если спора нет) обычный путь факта с цепочками.
+    if subject_question:
+        conflicting = triples.dispute_reply(state.memory, key, value)
+        if conflicting is not None:
+            return conflicting
     lines: List[str] = []
     if via is not None:
         lines.append("«{}» — синоним «{}» по вашему словарю.".format(via, key))
@@ -408,7 +436,8 @@ def form_reply(key: str, value: str, form: str,
 
 
 def inference_reply(key: str, value: str,
-                    state: AppState) -> Tuple[str, str, str]:
+                    state: AppState,
+                    subject_question: bool = False) -> Tuple[str, str, str]:
     """Ответ по собственному выводу Агни: (текст, причина, уверенность) (этап 49).
 
     Кирпичик ступени R1 (автономное обучение): слово, вписанное самим
@@ -420,7 +449,18 @@ def inference_reply(key: str, value: str,
     «не уверен»: вывод честно слабее факта, каким бы очевидным он ни
     казался. Причина называет источник «мой вывод по аналогии» —
     «почему» честно объясняет, откуда знание.
+
+    Этап 61 (ступень R3 — шаг 3): спор касается и выводов — спорит
+    любая запись о субъекте, чей ответ у памяти не один; спор честнее
+    пометки вывода, поэтому проверяется раньше (subject_question —
+    как у fact_reply: спор отвечает на вопрос о субъекте).
     """
+    # Спор раньше пометки вывода: «кит это рыба» (вывод) против «кит
+    # это млекопитающее» (факт) — это спор, а не вывод.
+    if subject_question:
+        conflicting = triples.dispute_reply(state.memory, key, value)
+        if conflicting is not None:
+            return conflicting
     reply, reason, _confidence = fact_reply(key, value, state)
     # Первая строка fact_reply («Я это помню: …») не подходит выводу —
     # вывод не «помнят», его сделали; заменяем на честную строку вывода,

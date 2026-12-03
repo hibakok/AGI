@@ -47,6 +47,14 @@ def cmd_remember(args: str, state: AppState) -> str:
             _triple_reply(triples.triple_key(x, y), y))
         if closed:
             answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
+        # Этап 61 (ступень R3 — шаг 3): новая тройка может спорить со
+        # старой («кит это рыба» после «кит это млекопитающее» — разные
+        # ключи памяти) — спор честно называется уже в подтверждении,
+        # а не молчит до вопроса. Один кирпичик предупреждения на обе
+        # ветки записи (ниже — пара).
+        note = triples.dispute_note(state.memory, x)
+        if note:
+            answer += " " + note
         return answer
     if "=" not in args:
         return "Формат: запомни ключ = значение (или запомни X это Y)"
@@ -78,6 +86,12 @@ def cmd_remember(args: str, state: AppState) -> str:
                    .format(key, old_value))
     if closed:
         answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
+    # Этап 61: и пара может спорить — с тройкой о том же субъекте
+    # («запомни кит = рыба» при «кит это млекопитающее»); тот же
+    # кирпичик предупреждения, что у тройки.
+    note = triples.dispute_note(state.memory, text.normalize(key))
+    if note:
+        answer += " " + note
     return answer
 
 

@@ -285,15 +285,22 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     fact = facts.fact_lookup(phrase, state)
     if fact is not None:
         key, value, via = fact
+        # Этап 61 (ступень R3 — шаг 3): спрашивали ли о самом субъекте
+        # («что такое кит»), а не о конкретном утверждении («кит это
+        # животное»)? Спорным фактом отвечает спор (facts.fact_reply /
+        # inference_reply с subject_question), утверждению — сам факт.
+        about_subject = facts.subject_asked(phrase, key, value)
         # Этап 49: слово, вписанное самим Агни (вид знания «вывод»),
         # отвечает фактом с честной пометкой и уверенностью «не уверен»
         # — вывод честно слабее факта пользователя, «почему» называет
         # источник «мой вывод по аналогии». Факт пользователя — как
         # раньше (fact_reply).
         if via is None and state.memory.kind(key) == factkind.INFERENCE:
-            reply, reason, confidence = facts.inference_reply(key, value, state)
+            reply, reason, confidence = facts.inference_reply(
+                key, value, state, subject_question=about_subject)
             return reply, reason, confidence, "факт"
-        reply, reason, confidence = facts.fact_reply(key, value, state, via)
+        reply, reason, confidence = facts.fact_reply(
+            key, value, state, via, subject_question=about_subject)
         return reply, reason, confidence, "факт"
     # Простые количества (этап 56, ступень R3 — шаг 2): «сколько будет
     # 2+2» — вычислить, а не выдумать (источник «вычислено», уверенность

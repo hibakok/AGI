@@ -56,7 +56,7 @@ python tools/selfcheck.py
 - Эту же проверку запускает CI на GitHub (`.github/workflows/ci.yml`)
   на Python 3.10 и 3.13.
 
-## checklib.py, e2e.py, stage_check.py, stage14_check.py, stage15_check.py, stage16_check.py, stage17_check.py, stage18_check.py, stage19_check.py, stage20_check.py, stage21_check.py, stage22_check.py, stage23_check.py, stage24_check.py, stage25_check.py, stage26_check.py, stage27_check.py, stage28_check.py, stage29_check.py, stage30_check.py — stage54_check.py
+## checklib.py, e2e.py, stage_check.py, stage14_check.py, stage15_check.py, stage16_check.py, stage17_check.py, stage18_check.py, stage19_check.py, stage20_check.py, stage21_check.py, stage22_check.py, stage23_check.py, stage24_check.py, stage25_check.py, stage26_check.py, stage27_check.py, stage28_check.py, stage29_check.py, stage30_check.py — stage62_check.py
 
 selfcheck.py подрос и разделён на файлы (лимит 500 строк на файл);
 сквозная проверка этапа 15 тоже живёт в его модуле stage15_check.py —
@@ -245,6 +245,26 @@ selfcheck.py подрос и разделён на файлы (лимит 500 с
   с пометкой «по наследованию», мышление — научение перекрывает,
   no_answer, приоритет перед обратной цепочкой, сквозная с «почему»
   и научением; run_all()).
+- `stage55_check.py` — проверки этапа 55 (вывод из 2 фактов: кирпичики
+  about и derive — старая пара тоже сторона, многословная середина;
+  ответ с честным путём, мышление — no_answer и научение перекрывает,
+  приоритет перед обратной цепочкой, сквозная с «почему» и научением;
+  run_all()).
+- `stage56_check.py` — проверки этапа 56 (простые количества: разбор
+  вопроса-вычисления со всеми честными границами, вычисление, ответ,
+  мышление — урок главнее вычисления, мусор не вычисляется, сквозная;
+  run_all()).
+- `stage61_check.py` — проверки этапа 61 (спорные факты и числа
+  словами — ступень R3 взята: разбор «дважды» и чисел-слов, умножение,
+  кирпичики спора — disputes / dispute_reply / dispute_note, команды —
+  предупреждение в подтверждении, мышление — спор отвечает о субъекте,
+  утверждение — фактом, «забудь» снимает, сценарий R3 целиком,
+  сквозная; run_all()).
+- `stage62_check.py` — проверки этапа 62 (единый взгляд на факты:
+  word_fact — тройка тот же факт, пара главнее; аналогия видит
+  тройки — гипотеза, кандидат, commit (находка сессии 0.56.0 закрыта),
+  сценарий R1 на тройках целиком — вывод, «почему», откат «неправдой»;
+  скорость с индексом субъектов; сквозная; run_all()).
 - `selfcheck.py` — модульные и командные проверки + точка входа `main()`
   (вызывает и свои проверки, и все из e2e.py, stage_check.py,
   stage14_check.py, а этапы 15+ — списком STAGE_MODULES).

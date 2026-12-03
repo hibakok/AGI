@@ -39,6 +39,14 @@
 по транзитивности связи «это»; цепочки длиннее двух — следующие
 шаги ступени.
 
+Этап 61 (ступень R3 — шаг 3): спорные факты — обнаружение
+противоречий. Память может знать о субъекте разные ответы («кит
+это рыба» и «кит это млекопитающее» — разные ключи), и до сих пор
+молчаливый приоритет выбирал первый по алфавиту. Ступень запрещает
+молчать: спор называется спором — и в момент записи (dispute_note),
+и в ответ на вопрос (dispute_reply), все стороны построчно с видами
+знания, а разрешается спор командой «забудь» с неверной стороной.
+
 Правила честности:
 
 - утверждение тройки не молчит: «Запомнено (тройка): …» — связь
@@ -54,7 +62,8 @@
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+import weakref
+from typing import Dict, List, Optional, Tuple
 
 from . import factkind, text
 from .memory import Memory
@@ -192,22 +201,75 @@ def count(memory: Memory) -> int:
     return len(items(memory))
 
 
+# Кэш индекса субъектов троек (гигиена скорости этапа 62): память ->
+# (версия, индекс). Версия памяти растёт при каждом изменении (Memory.
+# version) — индекс перечитывается, только когда память менялась;
+# слабая ссылка не держит чужую память после конца встречи. Без
+# индекса единый взгляд (word_fact) просматривал бы все факты на
+# каждое слово — 300 фактов × 300 слов уже не мгновенно (проверка
+# скорости stage41_check).
+_SUBJECTS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def _subject_index(memory: Memory) -> Dict[str, Tuple[str, str, str]]:
+    """Индекс субъектов троек: слово -> первая тройка (X, Y, вид).
+
+    Первая — по алфавиту ключей (как у lookup, порядок memory.items):
+    спорящие субъекты не различаются — спор показывает dispute_reply.
+    Кэш живёт, пока память не менялась (сравнение версий); построение —
+    один проход по фактам.
+    """
+    cached = _SUBJECTS.get(memory)
+    if cached is not None and cached[0] == memory.version:
+        return cached[1]
+    index: Dict[str, Tuple[str, str, str]] = {}
+    for key, value in memory.items():
+        sides = parse(key, value)
+        if sides is None:
+            continue
+        index.setdefault(sides[0],
+                         (sides[0], sides[1],
+                          memory.kind(key) or factkind.FACT))
+    _SUBJECTS[memory] = (memory.version, index)
+    return index
+
+
 def lookup(memory: Memory, x: str) -> Optional[Tuple[str, str, str]]:
     """Тройка о слове: (X, Y, вид знания) / None (этап 53).
 
     Ищет тройку, чей субъект — слово: «что такое столица» найдёт
     тройку «столица это город». Слово нормализуется; кандидат один —
-    тройка на слово и пишется одна (ключ памяти один).
+    тройка на слово и пишется одна (ключ памяти один). Гигиена скорости
+    этапа 62: поиск идёт по индексу субъектов (кэш по версии памяти),
+    а не просмотром всех фактов — единый взгляд (word_fact) зовёт его
+    на каждое слово аналогии, и наследование (inherit) — на каждого
+    соседа.
     """
     word = text.normalize(x)
     if not word:
         return None
-    for key, value in memory.items():
-        sides = parse(key, value)
-        if sides is None:
-            continue
-        if sides[0] == word:
-            return sides[0], sides[1], memory.kind(key) or factkind.FACT
+    return _subject_index(memory).get(word)
+
+
+def word_fact(memory: Memory, word: str) -> Optional[str]:
+    """Значение факта о слове — единый взгляд: пара или тройка / None (этап 62).
+
+    Пара «москва = столица россии» и тройка «москва это столица россии»
+    — один и тот же факт о слове «москва» (один взгляд для всех записей,
+    прецедент — from_pair и about). Прямая пара главнее: точное
+    совпадение ключа — прямой факт, тройка — структурная запись того
+    же знания. None — факта о слове нет ни в одной форме. Единый взгляд
+    для всей аналогии (feature / _groups / hypothesis / candidate):
+    вывод по аналогии и кандидаты ступени R1 видят факты-тройки,
+    а не только плоские пары — сценарий R1 проходит на любой форме
+    знания.
+    """
+    value = memory.get_fact(text.normalize(word))
+    if value is not None:
+        return value
+    found = lookup(memory, word)
+    if found is not None:
+        return found[1]
     return None
 
 
@@ -355,3 +417,72 @@ def derive_reply(memory: Memory,
              .format(x, LINK, y, step1, step2, x, y))
     reason = "вывод из 2 фактов: {} + {}".format(step1, step2)
     return reply, reason, "не уверен"
+
+
+def disputes(memory: Memory, subject: str) -> List[Tuple[str, str, str]]:
+    """Спорные факты о субъекте: (ключ, значение, вид) для каждого / пустой (этап 61).
+
+    Ступень R3 — шаг 3: факты спорят, когда память знает о субъекте
+    разные объекты — «кит это рыба» и «кит это млекопитающее» (обе
+    записи — разные ключи памяти; молчаливый приоритет выбирал бы
+    первого по алфавиту — ступень это запрещает). Возвращаются все
+    факты субъекта (взгляд один для всех записей — from_pair: старая
+    пара «кит = рыба» спорит с тройкой так же, как тройка с тройкой),
+    порядок устойчив — алфавит ключей, как у about. Один объект даже
+    в двух записях (повтор) — не спор: пустой список. Нет субъекта —
+    пустой список.
+    """
+    word = text.normalize(subject)
+    if not word:
+        return []
+    objects = set()
+    found: List[Tuple[str, str, str]] = []
+    for key, value, obj in about(memory, word):
+        objects.add(text.normalize(obj))
+        found.append((key, value, memory.kind(key) or factkind.FACT))
+    return found if len(objects) > 1 else []
+
+
+def dispute_reply(memory: Memory, key: str,
+                  value: str) -> Optional[Tuple[str, str, str]]:
+    """Ответ о споре фактов: (текст, причина, уверенность) / None (этап 61).
+
+    Честная альтернатива молчаливому приоритету: вопрос о субъекте,
+    чьи факты спорят, получает ответ-спор — все стороны построчно
+    (line, с видами знания) и вопрос «какой из них верен?» с честным
+    путём разрешения (неверную сторону убирает «забудь»). Уверенность
+    «не уверен»: спорящее знание не отвечает за себя. key и value —
+    найденный факт (его субъект даёт спор; сам он — одна из сторон).
+    None — факт ни с кем не спорит (disputes пуст).
+    """
+    x, _link, _y = from_pair(key, value)
+    found = disputes(memory, x)
+    if not found:
+        return None
+    objects = sorted({text.normalize(one_value)
+                      for _one_key, one_value, _kind in found})
+    lines = ["Мои факты спорят:"]
+    lines += ["— " + line(one_key, one_value, kind)
+              for one_key, one_value, kind in found]
+    lines.append("Какой из них верен? Неверную сторону можно убрать "
+                 "командой «забудь».")
+    reason = ("спорные факты: о «{}» — {}"
+              .format(x, " / ".join("«{}»".format(one) for one in objects)))
+    return "\n".join(lines), reason, "не уверен"
+
+
+def dispute_note(memory: Memory, subject: str) -> str:
+    """Строка спора для подтверждения обучения: «Мои факты спорят: …» / «» (этап 61).
+
+    Один текст на все места показа (прецедент group_line): подтверждение
+    «запомни» честно предупреждает, что новое знание спорит со старым,
+    — спор не молчит до вопроса, а называется в момент записи.
+    Пустая строка — спора нет.
+    """
+    found = disputes(memory, subject)
+    if not found:
+        return ""
+    sides = [line(one_key, one_value, kind)
+             for one_key, one_value, kind in found]
+    return ("Мои факты спорят: {} — какой из них верен?"
+            .format(" и ".join(sides)))

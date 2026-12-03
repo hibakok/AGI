@@ -61,6 +61,15 @@ AUTO_COMMIT_PEERS = 3 соседа (строже порога показа MIN_P
 (facts.inference_reply). Гипотеза по-прежнему зовёт научить —
 вывод не отменяет диалог, а начинает его.
 
+Этап 62 (единый взгляд на факты, уровень 8 «Глобальных планов»):
+факт о слове виден в любой форме — и плоской парой («москва = столица
+россии»), и тройкой («москва это столица россии», этап 53) — единый
+кирпичик triples.word_fact для feature, _groups, hypothesis
+и candidate. До этого вывод по аналогии видел только пары: сценарий
+R1 («что такое берлин» после трёх соседей — свой вывод) проходил
+на парах, но молчал на тройках. Теперь любая форма знания — один
+опыт аналогии.
+
 Правила честности:
 
 - признак ключа — первое слово значения его факта («москва = столица
@@ -80,7 +89,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
-from . import factkind, text
+from . import factkind, text, triples
 from .chain import _STOP_WORDS
 from .memory import Memory
 from .wordfacts import _key_words
@@ -111,9 +120,12 @@ def feature(memory: Memory, key: str) -> Optional[str]:
 
     «москва = столица россии» -> «столица», «париж = столица франции»
     -> «столица»: по первому слову соседей проще всего сгруппировать.
-    Нет факта или значение пустое — признака нет (None).
+    Нет факта или значение пустое — признака нет (None). Этап 62 —
+    единый взгляд (triples.word_fact): факт о слове виден и парой,
+    и тройкой «москва это столица россии» — признак один для любой
+    формы знания.
     """
-    value = memory.get_fact(text.normalize(key))
+    value = triples.word_fact(memory, key)
     if not value:
         return None
     words = text.normalize(value).split()
@@ -153,7 +165,10 @@ def _groups(memory: Memory, words: List[str],
     ищем (само оно в соседи не попадает); повторы соседей не считаются.
     Группа — «первое слово значения факта соседа -> [(сосед, значение)]»
     (по первому слову проще всего группировать, признак группы потом
-    уточняется общим префиксом — shared_prefix).
+    уточняется общим префиксом — shared_prefix). Этап 62 — единый
+    взгляд (triples.word_fact): факт соседя виден и парой, и тройкой
+    («москва это столица россии») — сосед с фактом-тройкой тоже свидетель
+    закономерности.
     """
     groups: Dict[str, List[Tuple[str, str]]] = {}
     seen = set()
@@ -161,7 +176,7 @@ def _groups(memory: Memory, words: List[str],
         if other == skip or other in seen:
             continue
         seen.add(other)
-        other_value = memory.get_fact(other)
+        other_value = triples.word_fact(memory, other)
         if not other_value:
             continue
         other_words = text.normalize(other_value).split()
@@ -187,13 +202,16 @@ def hypothesis(memory: Memory, word: str,
     пользуется commit_word со строгим порогом AUTO_COMMIT_PEERS;
     по умолчанию прежний MIN_PEERS). exclude — слова-контрпримеры
     (этап 50: вывод отвергнут — слово не кандидат и не вывод, вывод
-    не упрямится). None — у слова есть свой факт (оно отвечает само),
-    нет списка с ним, соседей меньше порога, слово — контрпример,
-    или у группы нет честного признака. Группировку соседей делает
-    общий кирпичик _groups (этап 41).
+    не упрямится). Этап 62 — единый взгляд (triples.word_fact): факт
+    слова и факты соседей видны и парами, и тройками — сценарий R1
+    проходит на любой форме знания; слово с фактом-тройкой отвечает
+    само и гипотезой не занимается. None — у слова есть свой факт
+    (в любой форме), нет списка с ним, соседей меньше порога, слово —
+    контрпример, или у группы нет честного признака. Группировку
+    соседей делает общий кирпичик _groups (этап 41).
     """
     key = text.normalize(word)
-    if not key or memory.get_fact(key) is not None:
+    if not key or triples.word_fact(memory, key) is not None:
         return None
     if exclude is not None and key in exclude:
         return None
@@ -250,8 +268,8 @@ def candidate(memory: Memory, skip: Optional[set] = None,
                 continue
             if word in exclude:
                 continue  # контрпример: вывод отвергнут — не поднимается (этап 50)
-            if memory.get_fact(word) is not None:
-                continue  # у слова есть факт — оно отвечает само
+            if triples.word_fact(memory, word) is not None:
+                continue  # у слова есть факт — оно отвечает само (в любой форме — этап 62)
             for _first, entries in _groups(memory, value_words, word).items():
                 if len(entries) < MIN_PEERS:
                     continue
