@@ -1,258 +1,86 @@
 # -*- coding: utf-8 -*-
-"""Смысловые роли вопроса: субъект — знакомое слово (этап 63, ступень R4 — шаг 1; значение — этап 64, шаг 2).
+"""Ответы на вопросы, понятые по ролям (этапы 63–65, ступень R4).
 
-Ступень R4 (docs/Лестница AGI.md): смысл вопроса живёт не в точной фразе,
-а НАД словами. До этапа 63 вопрос понимался вопросными оборотами
-из фиксированного списка (facts.QUESTION_PREFIXES: «что такое»,
-«расскажи про»): оборот стоит в начале — факт ищется; «москву опиши»,
-«москва это что», «расскажи мне про москву» оборотами не начинаются —
-и честно молчали (на тройках молчало всё, кроме канона).
+Чистая половина ветви — врождённый словарь маркеров/ролей и понимание
+без знания — вынесена в core/roleparse.py по лимиту строк (прецедент —
+core/composite.py из mind.py); здесь знание-зависимая половина:
+субъект и значение вопроса РАЗРЕШАЮТСЯ знанием (обратные вызовы
+fact_lookup / form_key / subjectforms, индекс значений) и строится
+ответ на кирпичиках фактов (fact_reply / inference_reply — цепочки,
+ссылки, споры, пометка вывода). Старые вызовы roles.understand /
+roles.alike_words / roles.asks_value работают как раньше — чистые
+кирпичики переэкспортированы внизу (прецедент — переэкспорты mind.py:
+_split_composite, fallback).
 
-Инверсия этапа 63: субъект вопроса — кусок фразы, который система
-УЖЕ ЗНАЕТ. Понимание опирается на знание, а не на шаблон фразы:
-слова делятся на маркеры роли (вопросительные слова, глаголы речи,
-заполнители — где бы они ни стояли) и субъект — единственный
-знакомый кусок. Так «москву опиши», «опиши москву» и «москва это
-что» — один вопрос про «москва», без общих корней с оборотом
-«что такое»: порядок слов свободен, лишних слов нет.
+Ступень R4 (docs/Лестница AGI.md): смысл вопроса живёт не в точной
+фразе, а НАД словами. Инверсия этапа 63: субъект вопроса — кусок
+фразы, который система УЖЕ ЗНАЕТ; понимание опирается на знание,
+а не на шаблон фразы. Так «москву опиши», «опиши москву» и «москва
+это что» — один вопрос про «москва», порядок слов свободен.
 
 Этап 64 — вопрос о ЗНАЧЕНИИ: субъекта во фразе нет, а кусок похож
 на значение факта («назови столицу россии» — спрашивают, чем столица
 россии является): ответ называет ключ — «москва = столица россии».
-Это обратная сторона того же понимания: лестница прямо зовёт её
-примером «что такое столица» = «столицу мне назови».
+Глагол значения («назови») меняет порядок путей: значение раньше
+субъекта; значения не нашлось — вопрос честно пробует как обычный.
 
-Слой маркеров — врождённый словарь (как окончания morph.ENDINGS):
-вопросительные слова русского языка, глаголы речи в повелительной
-форме и служебные заполнители. Это НЕ список вопросных фраз:
-маркер узнаётся по одному слову в любом месте, а субъект ищется
-знанием. Обучению маркерам из самой речи — следующие шаги R4.
+Этап 65 — формы многословного субъекта и роли «кто», «где», «почему».
+Формы: кусок из 2+ слов подбирается пословным корнем к известным
+многословным субъектам («назови столицы франции» — субъект «столица
+франции», соседняя ветвь core/subjectforms.py с индексом по корню
+первого слова). Роли: вопросное слово — сигнал, О ЧЁМ спросили:
+«кто» и «где» спрашивают сущность (значение пробуется раньше
+субъекта, как с «назови»: «кто столица россии» хочет услышать
+«москва»), «почему» — причину (ответ честно отличает знание
+от объяснения: цепочка фактов показывается, а её нет — честная
+строка NO_EXPLANATION). Пометка понимания называет роль: «понял
+как вопрос «где» про «москва»».
 
-Правила честности:
+Этап 66 — выученные маркеры: словарь маркеров растёт из самой речи.
+Вопрос, не понятый по ролям из-за ОДНОГО незнакомого слова вокруг
+знакомого субъекта («опиши москва плиз»), оставляет слову улику
+(roleparse.near_miss); хранит улики core/markers.py — слово, три
+вопроса и два разных субъекта, само становится маркером, и дальше
+«москва плиз что» понимается как вопрос. Обучение без команд
+и ключевых слов — как требует цель.
 
-- субъект один: два знакомых куска в одной фразе — не угадывать,
-  кто из них субъект (None);
-- все слова вне субъекта — маркеры: чужое слово («что за город
-  москва», где «город» не маркер) честно не понимается — фраза
-  уходит прежним путям (знакомые слова, запасной);
-- хоть один маркер: голое знакомое слово — прямой путь фактов,
-  ролей там нет;
-- форма слова — догадка: субъект, найденный только по корню
-  («москву» вместо «москва»), отвечает с пометкой и уверенностью
-  не выше «скорее уверен» (как у form_lookup);
+Правила честности ветви (проверяет roleparse.understand):
+
+- субъект один: два знакомых куска — не угадывать;
+- вокруг субъекта — только маркеры: чужое слово честно не понимается;
+- хоть один маркер: голое слово — прямой путь фактов;
+- форма слова — догадка: помечена, уверенность не выше «скорее
+  уверен» (facts.downgrade);
 - канон («что такое москва») понимается и прежним путём — роли
   смотрят только то, что раньше молчало.
 
-Модуль — ветвь мышления (как core/numbers.py): чистое понимание
-(understand) знает только текст и корни (text, morph), проверку
-«знает ли система слово» делают обратные вызовы (fact_lookup /
-form_key из core/facts.py — знание живёт в ветви фактов), а ответ
-строится на кирпичиках фактов (fact_reply / inference_reply) —
-цепочки, ссылки и споры работают как у прямого вопроса.
+Модуль — ветвь мышления (как core/numbers.py): понимание живёт
+в roleparse, знание — здесь, ответ строится на кирпичиках фактов.
 """
 from __future__ import annotations
 
 import weakref
-from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
-from . import facts, factkind, morph, text, triples
+from . import facts, factkind, morph, roleparse, subjectforms, text, triples
 from .memory import Memory
+from .roleparse import Question, ValueQuestion
 from .state import AppState
 
-# Вопросительные слова: о чём спрашивают. Закрытый класс русского
-# языка — «что», «кто», «где», «когда», «почему», «сколько» с их
-# формами. Одно слово — один маркер, место в фразе любое.
-QUESTION_WORDS = frozenset((
-    "что", "чего", "чему", "чем", "чём",
-    "кто", "кого", "кому", "кем", "ком",
-    "где", "куда", "откуда", "когда", "почему", "отчего", "зачем",
-    "сколько", "как",
-    "какой", "какая", "какое", "какие", "какого", "какую", "каким",
-    "какими", "каков", "какова", "каково",
-    "чей", "чья", "чьё", "чьего", "чьей", "чью",
-))
-
-# Глаголы речи: просьба назвать или показать знание. Повелительные
-# формы — обе, короткая и вежливая: «опиши» / «опишите».
-SPEECH_VERBS = frozenset((
-    "назови", "назовите",
-    "скажи", "скажите",
-    "расскажи", "расскажите",
-    "покажи", "покажите",
-    "опиши", "опишите",
-    "объясни", "объясните",
-    "подскажи", "подскажите",
-    "напомни", "напомните",
-))
-
-# Глаголы значения (этап 64): их вопрос спрашивает КЛЮЧ по значению —
-# «назови столицу» хочет услышать «москва», а не рассказ о слове
-# «столица». Они же и маркеры (входят в SPEECH_VERBS): роль глагола
-# решает только порядок путей — значение раньше субъекта; значения
-# не нашлось — вопрос честно пробует как обычный.
-VALUE_VERBS = frozenset(("назови", "назовите"))
-
-# Заполнители и служебные слова вокруг субъекта: местоимения,
-# вежливость, предлоги «про»/«о», связки «это»/«есть»/«такое».
-FILLERS = frozenset((
-    "а", "ну", "вот", "ведь", "же", "бы", "ли", "ка", "ещё",
-    "я", "ты", "мне", "меня", "мной", "нам", "вам", "вас",
-    "пожалуйста",
-    "про", "о", "об", "обо", "за",
-    "это", "такое", "есть",
-))
-
-# Все маркеры роли одним словарём (вопрос — глагол речи — заполнитель).
-MARKERS = QUESTION_WORDS | SPEECH_VERBS | FILLERS
-
-# Самый длинный кусок-субъект: «столица франции» — два слова, третье —
-# запас многословных ключей; длиннее вопрос не спрашивает.
-MAX_WORDS = 3
+# Честная строка «почему» без объяснения (этап 65): знание есть,
+# причины нет — сказать об этом прямо, а не изображать объяснение.
+NO_EXPLANATION = "Объяснить пока не могу: я знаю только сам факт."
 
 
-class Question(NamedTuple):
-    """Понятый вопрос: (субъект, маркеры вокруг, догадка ли субъект).
+def explained(base: str) -> bool:
+    """Есть ли в ответе объяснение: цепочка вниз или ссылки вверх (этап 65).
 
-    subject — слова субъекта, как их сказали («москву»); markers —
-    кортеж распознанных маркеров в порядке фразы; by_form — субъект
-    найден по корню, а не точно (догадка, честно помечается в ответе).
+    Кирпичик честности «почему»: fact_reply показывает цепочки
+    («Ещё по цепочке») и ссылки вверх («На «X» ссылаются») — это
+    и есть доступное объяснение; их нет — остаётся сам факт, и «почему»
+    честно признаёт это строкой NO_EXPLANATION.
     """
-    subject: str
-    markers: Tuple[str, ...]
-    by_form: bool
-
-
-class ValueQuestion(NamedTuple):
-    """Понятый вопрос о значении (этап 64): (кусок, ключ, маркеры).
-
-    span — слова, похожие на значение факта («столицу россии»); key —
-    ключ факта, чьё значение узналось («москва это столица россии»);
-    markers — маркеры вокруг куска. Вопрос «назови столицу россии»
-    спрашивает не про слово, а про то, ЧЕМ оно является: ответ называет
-    ключ («москва»).
-    """
-    span: str
-    key: str
-    markers: Tuple[str, ...]
-
-
-def is_marker(word: str) -> bool:
-    """Правда ли, что слово — маркер роли (вопрос, глагол речи, заполнитель).
-
-    Кирпичик словаря маркеров: проверка одного слова, без места
-    в фразе — где маркер ни стоит, он маркер.
-    """
-    return word in MARKERS
-
-
-def asks_value(phrase: str) -> bool:
-    """Правда ли, что во фразе есть глагол значения: «назови …» (этап 64).
-
-    Кирпичик порядка путей: вопрос с «назови» спрашивает ключ по
-    значению — значение пробуется раньше субъекта; без глагола
-    значения субъект главнее (прямой корень честнее оглядки
-    по чужим значениям, как fact_lookup главнее reverse_lookup).
-    """
-    return any(word in VALUE_VERBS
-               for word in text.normalize(phrase).split())
-
-
-def _spans(words: List[str]):
-    """Все куски фразы по 1–MAX_WORDS слов, длинные раньше.
-
-    Генератор кортежей (кусок, начало, конец): «назови столица
-    франции» даёт «назови столица франции», «назови столица»,
-    «столица франции»… — от длинных к коротким, от начала к концу.
-    """
-    for size in range(min(MAX_WORDS, len(words)), 0, -1):
-        for start in range(len(words) - size + 1):
-            yield " ".join(words[start:start + size]), start, start + size
-
-
-def understand(phrase: str, knows: Callable[[str], bool],
-               knows_form: Optional[Callable[[str], bool]] = None
-               ) -> Optional[Question]:
-    """Понять вопрос по ролям: субъект — знакомый кусок, вокруг — маркеры.
-
-    knows — проверка «знает ли система это точно» (ключ памяти,
-    субъект тройки, синоним — fact_lookup); knows_form — «есть ли
-    у слова форма среди известных слов» (form_key, только одно слово).
-    Возвращает Question или None (не понял — не выдумываю). Правила
-    честности — в шапке модуля: субъект один, вокруг только маркеры,
-    маркер хоть один; точное знание главнее формы (форма пробуется,
-    только когда точных кандидатов нет).
-    """
-    words = text.normalize(phrase).split()
-    if len(words) < 2:
-        return None  # одно слово — прямой путь фактов, ролей нет
-    candidates: List[Tuple[str, int, int, bool]] = []
-    for span, start, stop in _spans(words):
-        if knows(span):
-            candidates.append((span, start, stop, False))
-    if not candidates and knows_form is not None:
-        # Форма — только для однословного куска: у многословного
-        # корни сравнивать пословно — отдельный кирпичик будущего шага.
-        for index, word in enumerate(words):
-            if knows_form(word):
-                candidates.append((word, index, index + 1, True))
-    understood: List[Question] = []
-    for subject, start, stop, by_form in candidates:
-        rest = words[:start] + words[stop:]
-        if rest and all(is_marker(word) for word in rest):
-            understood.append(Question(subject, tuple(rest), by_form))
-    if len(understood) != 1:
-        return None  # ноль или несколько — не угадывать
-    return understood[0]
-
-
-def alike_words(one: List[str], two: List[str]) -> Optional[List[Tuple[str, str]]]:
-    """Пословное сравнение куска со значением: пары-формы / None (этап 64).
-
-    Кирпичик для вопросов о значении: кусок «столицу россии» похож
-    на значение «столица россии» — слов столько же, каждое равно
-    или форма другого (морф. корень, как у morph.match_words, но
-    точное совпадение всех слов — тоже успех, ведь вопрос о значении
-    ищет именно его, а не отличие). Возвращает список пар несовпавших
-    точно слов (пустой — точное совпадение) или None — не похоже.
-    """
-    if len(one) != len(two):
-        return None
-    forms: List[Tuple[str, str]] = []
-    for word, other in zip(one, two):
-        if word == other:
-            continue
-        if morph.alike(word, other):
-            forms.append((word, other))
-        else:
-            return None
-    return forms
-
-
-def understand_value(phrase: str, value_key: Callable[[str], Optional[str]]
-                     ) -> Optional[ValueQuestion]:
-    """Понять вопрос о значении: кусок похож на значение, вокруг — маркеры.
-
-    value_key — проверка «чье это значение»: возвращает ключ факта,
-    чьё значение совпадает с куском (точно или пословно по корню),
-    или None (нет или кандидатов много — не угадать). Возвращает
-    ValueQuestion или None. Правила честности — те же: кусок один,
-    вокруг только маркеры, маркер хоть один; «столицу мне назови» —
-    вопрос о значении «столица», ответ назовёт ключ «москва».
-    """
-    words = text.normalize(phrase).split()
-    if len(words) < 2:
-        return None  # одно слово — прямой путь фактов, ролей нет
-    understood: List[ValueQuestion] = []
-    for span, start, stop in _spans(words):
-        key = value_key(span)
-        if key is None:
-            continue
-        rest = words[:start] + words[stop:]
-        if rest and all(is_marker(word) for word in rest):
-            understood.append(ValueQuestion(span, key, tuple(rest)))
-    if len(understood) != 1:
-        return None  # ноль или несколько — не угадывать
-    return understood[0]
+    return "Ещё по цепочке" in base or "На «" in base
 
 
 def _known(state: AppState) -> Callable[[str], bool]:
@@ -273,14 +101,27 @@ def _known_form(state: AppState) -> Callable[[str], bool]:
     return knows_form
 
 
+def _known_span_form(state: AppState) -> Callable[[str], bool]:
+    """Проверка «у куска из 2+ слов есть форма среди субъектов» (этап 65).
+
+    Единственное место правила для ролей: subjectforms.knows —
+    пословный корень куска против многословных ключей и субъектов
+    троек (индекс по корню первого слова). Кандидат живёт, только
+    если он один — как у form_key для одного слова.
+    """
+    def knows_span_form(span: str) -> bool:
+        return subjectforms.knows(state.memory, span)
+    return knows_span_form
+
+
 def _value_key(state: AppState) -> Callable[[str], Optional[str]]:
     """Проверка «чьё это значение»: ключ факта с таким значением / None (этап 64).
 
-    Значение факта сравнивается с куском пословно (alike_words): точно
-    или по корню — «столицу россии» узнаёт значение «столица россии»
-    факта «москва это столица россии». Кандидат должен быть один:
-    два факта с одним значением («москва = столица», «париж = столица»)
-    — честно None: не угадать, какой из них спрашивали.
+    Значение факта сравнивается с куском пословно (roleparse.alike_words):
+    точно или по корню — «столицу россии» узнаёт значение «столица
+    россии» факта «москва это столица россии». Кандидат должен быть
+    один: два факта с одним значением («москва = столица», «париж =
+    столица») — честно None: не угадать, какой из них спрашивали.
 
     Гигиена скорости (прецедент — индекс субъектов троек этапа 62):
     значения индексируются по корню первого слова (стем — необходимое
@@ -294,7 +135,7 @@ def _value_key(state: AppState) -> Callable[[str], Optional[str]]:
             return None
         candidates = _value_index(state.memory).get(morph.stem(words[0]), ())
         found = [key for value_words, key in candidates
-                 if alike_words(words, value_words) is not None]
+                 if roleparse.alike_words(words, value_words) is not None]
         if len(found) != 1:
             return None
         return found[0]
@@ -334,15 +175,24 @@ def lookup(phrase: str, state: AppState
     """Вопрос по ролям: (ключ, значение, синоним, вопрос) / None.
 
     Находит факт, о котором спросили: субъект ищется знанием (точный
-    путь fact_lookup — с синонимами; путь формы — form_key), и возвращает
+    путь fact_lookup — с синонимами; путь формы — form_key для слова
+    и subjectforms.key для куска из 2+ слов, этап 65), и возвращает
     то, что вернул бы прямой поиск по субъекту. None — вопрос не понял
     или факта у субъекта нет (честно молчу, выдумывать нельзя).
+    Выученные маркеры (этап 66) участвуют в проверке «маркер ли
+    слово» — работают как врождённые.
     """
-    question = understand(phrase, _known(state), _known_form(state))
+    question = roleparse.understand(phrase, _known(state),
+                                    _known_form(state),
+                                    _known_span_form(state),
+                                    state.markers.words())
     if question is None:
         return None
     if question.by_form:
-        key = facts.form_key(state.memory, question.subject)
+        if " " in question.subject:
+            key = subjectforms.key(state.memory, question.subject)
+        else:
+            key = facts.form_key(state.memory, question.subject)
         if key is None:
             return None
         return key, state.memory.get_fact(key), None, question
@@ -352,6 +202,43 @@ def lookup(phrase: str, state: AppState
     return found[0], found[1], found[2], question
 
 
+def _value_known(state: AppState) -> Callable[[str], bool]:
+    """Проверка «кусок — чьё-то значение» для near_miss (этап 66).
+
+    Кусок узнался значением факта (точно или по корню, _value_key) —
+    для обучения маркеру этого достаточно: значение — тот же знакомый
+    кусок, вокруг которого в вопросе живут маркеры.
+    """
+    value_key = _value_key(state)
+
+    def knows(span: str) -> bool:
+        return value_key(span) is not None
+    return knows
+
+
+def _learn_marker(phrase: str, state: AppState) -> Optional[str]:
+    """Заметить почти понятый вопрос: улика слову-кандидату в маркеры (этап 66).
+
+    Вопрос не понят по ролям, но вина ровно одного незнакомого слова
+    (roleparse.near_miss — вокруг единственного знакомого куска):
+    сначала путь субъекта (точный, форма слова, форма куска), не
+    нашлось — путь значения («назови столицу плиз»). Улика уходит
+    в state.markers: три вопроса и два разных субъекта — слово само
+    становится маркером. Возвращает слово, СТАВШЕЕ маркером (для
+    честного отчёта), иначе None.
+    """
+    learned = state.markers.words()
+    miss = roleparse.near_miss(phrase, _known(state), _known_form(state),
+                               _known_span_form(state), learned)
+    if miss is None:
+        miss = roleparse.near_miss(phrase, _value_known(state),
+                                   learned=learned)
+    if miss is None:
+        return None
+    word, subject = miss
+    return word if state.markers.note(word, subject) else None
+
+
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """Ответ на вопрос, понятый по ролям: (текст, причина, уверенность) / None.
 
@@ -359,11 +246,13 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     и пометка вывода работают как у прямого вопроса («что такое X»):
     точный субъект зовёт fact_reply (с via-синонимом и спором —
     вопрос по ролям всегда «о самом субъекте»), собственный вывод —
-    inference_reply, форма — fact_reply с честной пометкой формы.
+    inference_reply, форма — fact_reply с честной пометкой формы
+    (слова — этап 36+, куска из 2+ слов — этап 65, subjectforms).
     Сверху — пометка понимания: «„москву опиши“ — понял как вопрос
-    про «москва»»: понимание фразы — догадка, и она честно видна.
-    Уверенность — не выше «скорее уверен» (facts.downgrade): факт
-    точен, но понимание вопроса выведено, а не услышано дословно.
+    про «москва»», с ролью — «„где москва“ — понял как вопрос «где»
+    про «москва»». Уверенность — не выше «скорее уверен»
+    (facts.downgrade): факт точен, но понимание вопроса выведено,
+    а не услышано дословно.
 
     Этап 64 (R4 — шаг 2): субъект не узнался — вопрос пробует
     ЗНАЧЕНИЕ («назови столицу россии» спрашивает, чем является
@@ -373,26 +262,55 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     с фактом «москва = столица» услышит «москва», а не рассказ
     о слове «столица»; значения не нашлось — вопрос честно пробует
     как обычный.
+
+    Этап 65 (R4 — шаг 3): слова сущности «кто»/«где» ведут себя как
+    глагол значения (roleparse.asks_identity: «кто столица россии»
+    хочет услышать сущность — «москва»); роль «почему» — про причину:
+    ответ показывает цепочку фактов (объяснение), а её нет — честная
+    строка NO_EXPLANATION. Многословный субъект-форма («назови
+    столицы франции») разрешается ветвью subjectforms.
+
+    Этап 66 (R4 — шаг 4): вопрос не понят — но если вина одного
+    незнакомого слова вокруг знакомого куска, слово получает улику
+    в выученные маркеры (_learn_marker): словарь растёт из самой
+    речи, обучение без команд и ключевых слов.
     """
-    value_question = asks_value(phrase)
+    value_question = roleparse.asks_value(phrase) \
+        or roleparse.asks_identity(phrase)
     if value_question:
         answered = value_reply(phrase, state)
         if answered is not None:
             return answered
     found = lookup(phrase, state)
     if found is None:
+        # Этап 66: почти понятый вопрос оставляет улику слову-кандидату
+        # в маркеры — обучение из самой речи, без команд.
+        _learn_marker(phrase, state)
         if not value_question:
             return value_reply(phrase, state)
         return None
     key, value, via, question = found
     if question.by_form:
         base, reason, confidence = facts.fact_reply(key, value, state)
+        if question.role == "почему" and not explained(base):
+            base += "\n" + NO_EXPLANATION
         concept = _concept(key, value)
-        text_reply = ("«{}» — понял как вопрос про «{}», похоже на форму "
-                      "слова «{}»:\n{}"
-                      .format(phrase, question.subject, concept, base))
-        reason = ("{} (вопрос понял по ролям: «{}» — форма слова «{}»)"
-                  .format(reason, question.subject, concept))
+        forms = facts.forms_word(question.subject)
+        if question.role is None:
+            text_reply = ("«{}» — понял как вопрос про «{}», "
+                          "похоже на {} «{}»:\n{}"
+                          .format(phrase, question.subject, forms,
+                                  concept, base))
+            reason = ("{} (вопрос понял по ролям: «{}» — {} «{}»)"
+                      .format(reason, question.subject, forms, concept))
+        else:
+            text_reply = ("«{}» — понял как вопрос «{}» про «{}», "
+                          "похоже на {} «{}»:\n{}"
+                          .format(phrase, question.role, question.subject,
+                                  forms, concept, base))
+            reason = ("{} (вопрос понял по ролям: «{}», «{}» — {} «{}»)"
+                      .format(reason, question.role, question.subject,
+                              forms, concept))
         return text_reply, reason, facts.downgrade(confidence)
     if via is None and state.memory.kind(key) == factkind.INFERENCE:
         base, reason, confidence = facts.inference_reply(
@@ -400,9 +318,17 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     else:
         base, reason, confidence = facts.fact_reply(
             key, value, state, via, subject_question=True)
-    text_reply = "«{}» — понял как вопрос про «{}»:\n{}".format(
-        phrase, question.subject, base)
-    reason = "{} (вопрос понял по ролям)".format(reason)
+    if question.role == "почему" and not explained(base):
+        base += "\n" + NO_EXPLANATION
+    if question.role is None:
+        text_reply = "«{}» — понял как вопрос про «{}»:\n{}".format(
+            phrase, question.subject, base)
+        reason = "{} (вопрос понял по ролям)".format(reason)
+    else:
+        text_reply = "«{}» — понял как вопрос «{}» про «{}»:\n{}".format(
+            phrase, question.role, question.subject, base)
+        reason = "{} (вопрос понял по ролям: «{}» — про «{}»)".format(
+            reason, question.role, question.subject)
     return text_reply, reason, facts.downgrade(confidence)
 
 
@@ -418,8 +344,15 @@ def value_reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     слов — оговорка, как у форм («столицу россии» — похоже на формы
     слов «столица россии»). Уверенность — не выше «скорее уверен»:
     факт точен, но понимание вопроса выведено.
+
+    Этап 65: роль вопроса врезается в пометку («кто столица россии» —
+    «понял как вопрос «кто» про значение «столица россии»»), а «почему»
+    без объяснения честно признаёт это (NO_EXPLANATION). Выученные
+    маркеры (этап 66) работают как врождённые: «назови столицу плиз»
+    понимается, когда «плиз» набрал улики.
     """
-    question = understand_value(phrase, _value_key(state))
+    question = roleparse.understand_value(phrase, _value_key(state),
+                                          state.markers.words())
     if question is None:
         return None
     value = state.memory.get_fact(question.key)
@@ -430,19 +363,26 @@ def value_reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             question.key, value, state)
     else:
         base, reason, confidence = facts.fact_reply(question.key, value, state)
-    forms = alike_words(question.span.split(),
-                        text.normalize(value).split())
-    note = "«{}» — понял как вопрос про значение «{}»:\n{}".format(
-        phrase, question.span, base)
+    if question.role == "почему" and not explained(base):
+        base += "\n" + NO_EXPLANATION
+    forms = roleparse.alike_words(question.span.split(),
+                                  text.normalize(value).split())
+    if question.role is None:
+        note = "«{}» — понял как вопрос про значение «{}»:\n{}".format(
+            phrase, question.span, base)
+        reason = "{} (вопрос понял по ролям: про значение «{}»)".format(
+            reason, question.span)
+    else:
+        note = "«{}» — понял как вопрос «{}» про значение «{}»:\n{}".format(
+            phrase, question.role, question.span, base)
+        reason = "{} (вопрос понял по ролям: «{}» — про значение «{}»)".format(
+            reason, question.role, question.span)
     if forms:
         forms_note = ", ".join("«{}» похожа на «{}»".format(one, word)
                                for one, word in forms)
-        note = ("«{}» — понял как вопрос про значение «{}» "
-                "({}):\n{}".format(phrase, question.span,
-                                   "похоже на формы слов: " + forms_note,
-                                   base))
-    reason = "{} (вопрос понял по ролям: про значение «{}»)".format(
-        reason, question.span)
+        head, tail = note.split(":\n", 1)
+        note = "{} (похоже на формы слов: {}):\n{}".format(
+            head, forms_note, tail)
     return note, reason, facts.downgrade(confidence)
 
 
@@ -458,3 +398,18 @@ def _concept(key: str, value: str) -> str:
     if sides is not None:
         return sides[0]
     return text.normalize(key)
+
+
+# Переэкспорт чистых кирпичиков понимания (гигиена лимита строк,
+# этап 65): понимание переехало в core/roleparse.py, старый код
+# и проверки зовут roles.understand / alike_words / asks_value —
+# имена продолжают работать (прецедент — переэкспорты mind.py:
+# _split_composite, fallback, _lesson_reply).
+understand = roleparse.understand
+understand_value = roleparse.understand_value
+alike_words = roleparse.alike_words
+is_marker = roleparse.is_marker
+asks_value = roleparse.asks_value
+asks_identity = roleparse.asks_identity
+role_word = roleparse.role_word
+roles_in_markers = roleparse.roles_in_markers

@@ -8,11 +8,13 @@ COMMANDS остаётся тонким, обработчики живут по �
 """
 from __future__ import annotations
 
+from typing import Optional
+
 from ..core.state import AppState
 from . import learn
 
 
-def cmd_learn_what(args: str, state: AppState) -> str:
+def cmd_learn_what(args: str, state: AppState) -> Optional[str]:
     """чему научиться [N | слова | N = ответ]: карта слепых зон.
 
     Этап 11 docs/ROADMAP.md. Без аргументов — список зон с подсказками
@@ -23,11 +25,18 @@ def cmd_learn_what(args: str, state: AppState) -> str:
     закрыть зону N уроком сразу из списка. «чему научиться <слова>» —
     фильтр: только зоны, содержащие все эти слова (этап 14 — зоны
     под рукой, кирпичик learn.zones_word).
+
+    Этап 65: канонический вызов — «чему» и «чему научиться …»; «чему
+    равно два» — вопрос о мире: None, фраза уходит мышлению (прежде
+    команда перехватывала любой вопрос на «чему», показывая фильтр
+    зон вместо ответа).
     """
     rest = args.strip()
     # Отбрасываем слово «научиться» (приглашение «чему научиться 1 …»).
     if rest.lower().startswith("научиться"):
         rest = rest[len("научиться"):].strip()
+    elif rest:
+        return None  # вопрос не о зонах — пусть думает мышление
     if not rest:
         return learn.gaps_report(state)
     # Номер зоны — первое слово, если это число: «1 = ответ», «1».

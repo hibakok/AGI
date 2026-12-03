@@ -337,11 +337,13 @@ def synonym_form_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str
     return fact_key, fact_value, key, pair_word
 
 
-def _forms_word(form: str) -> str:
+def forms_word(form: str) -> str:
     """«форму слова» / «формы слов»: согласование числа слов (этап 48).
 
     Кирпичик русской грамматики (как paths_word): спрашивали одно
-    слово — «форму слова», несколько — «формы слов».
+    слово — «форму слова», несколько — «формы слов». С этапа 65
+    публичный (был _forms_word — появился второй потребитель: пометка
+    форм многословного субъекта вопроса в roles.reply).
     """
     return "форму слова" if " " not in form else "формы слов"
 
@@ -361,7 +363,7 @@ def synonym_form_reply(key: str, value: str, form: str, synonym: str,
     reply, reason, confidence = fact_reply(key, value, state)
     reply = ("«{}» — похоже на {} «{}», синонима «{}» "
              "по вашему словарю:\n{}"
-             .format(form, _forms_word(form), synonym, key, reply))
+             .format(form, forms_word(form), synonym, key, reply))
     reason = ("факт из памяти «{}» (по {}: «{}» {} на «{}» — "
               "синоним «{}»)"
               .format(key,

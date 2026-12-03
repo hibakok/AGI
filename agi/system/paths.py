@@ -71,3 +71,8 @@ def insights_path() -> Path:
 def counterexamples_path() -> Path:
     """Файл контрпримеров: data/counterexamples.json (см. agi/core/counterexamples.py, этап 50)."""
     return data_dir() / "counterexamples.json"
+
+
+def markers_path() -> Path:
+    """Файл выученных маркеров вопроса: data/markers.json (см. agi/core/markers.py, этап 66)."""
+    return data_dir() / "markers.json"

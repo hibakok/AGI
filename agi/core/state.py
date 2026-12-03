@@ -17,6 +17,7 @@ from .goals import Goals
 from .insights import Insights
 from .journal import Journal
 from .lessons import Lessons
+from .markers import Markers
 from .meets import Meets
 from .memory import Memory
 from .scripts import Scripts
@@ -65,6 +66,12 @@ class AppState:
         # упрямится, отвергнутое не поднимается снова).
         self.counterexamples = (Counterexamples() if ram
                                 else Counterexamples(path=paths.counterexamples_path()))
+        # Выученные маркеры вопроса: слова, окружающие знакомые субъекты
+        # в почти понятых вопросах, в data/markers.json (этап 66
+        # docs/ROADMAP.md — словарь маркеров растёт из самой речи,
+        # без правки кода; ступень R4 — последний шаг).
+        self.markers = (Markers() if ram
+                        else Markers(path=paths.markers_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —
