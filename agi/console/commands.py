@@ -77,8 +77,9 @@ def cmd_status(args: str, state: AppState) -> str:
         "Состояние:",
         mark + "самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
-        "— фактов в памяти: {} (моих выводов: {}; троек: {})".format(
+        "— фактов в памяти: {} (моих выводов: {}; из разговора: {}; троек: {})".format(
             state.memory.count(), state.memory.count_kind("вывод"),
+            state.memory.count_kind("из разговора"),
             triples.count(state.memory)),
         "— выученных уроков: {}".format(state.lessons.count()),
         "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
