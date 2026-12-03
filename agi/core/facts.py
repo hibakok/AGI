@@ -302,7 +302,7 @@ def form_phrase_reply(key: str, value: str, form: str,
              .format(form, key, reply))
     reason = "факт из памяти «{}» (по форме слов: {})".format(
         key, forms_note)
-    return reply, reason, _downgrade(confidence)
+    return reply, reason, downgrade(confidence)
 
 
 def synonym_form_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
@@ -369,21 +369,34 @@ def synonym_form_reply(key: str, value: str, form: str, synonym: str,
                       form,
                       "похожа" if " " not in form else "похоже",
                       synonym, key))
-    return reply, reason, _downgrade(confidence)
+    return reply, reason, downgrade(confidence)
 
 
 def form_key(memory: Memory, word: str) -> Optional[str]:
-    """Единственный ключ памяти с тем же корнем, что у слова / None (этапы 36+38).
+    """Единственный ключ памяти с тем же корнем, что у слова / None (этапы 36+38; единый взгляд — этап 63).
 
     Слово в форме («столицу») находит ключ («столица»), если он один:
     два и больше — честно None (не угадать, кто из них «тот самый»).
     Ключ, равный слову, не считается: точное совпадение — дело
-    точного поиска. Одно место правила для фактов (form_lookup)
-    и знакомых слов (wordfacts._find_fact).
+    точного поиска. Одно место правила для фактов (form_lookup),
+    знакомых слов (wordfacts._find_fact) и вопросов по ролям
+    (roles._known_form, этап 63). Этап 63 — единый взгляд формы:
+    субъект тройки — тот же «ключ» для корня («москву» найдёт
+    «москва это столица россии»), как пары и тройки стали одним
+    фактом в word_fact (этап 62); без этого перефразировки на
+    тройках молчали бы.
     """
-    candidates = [fact_key for fact_key, _value in memory.items()
-                  if text.normalize(fact_key) != word
-                  and morph.alike(fact_key, word)]
+    candidates: List[str] = []
+    for fact_key, fact_value in memory.items():
+        if text.normalize(fact_key) == word:
+            continue  # точное совпадение — дело точного поиска
+        # Понятие для корня: субъект тройки (если ключ — тройка)
+        # или сам ключ. Многословный ключ корнем с одним словом
+        # не совпадает — как и раньше.
+        sides = triples.parse(fact_key, fact_value)
+        concept = sides[0] if sides is not None else text.normalize(fact_key)
+        if morph.alike(concept, word):
+            candidates.append(fact_key)
     return candidates[0] if len(candidates) == 1 else None
 
 
@@ -406,13 +419,14 @@ def form_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     return fact_key, state.memory.get_fact(fact_key), key
 
 
-def _downgrade(confidence: str) -> str:
+def downgrade(confidence: str) -> str:
     """Понижает «уверен» до «скорее уверен», ниже не трогает.
 
-    Кирпичик честности (этап 36): факт по форме — догадка о слове,
-    а не точное знание; уверенность не может быть выше «скорее
-    уверен», но «не уверен» понижать незачем. Одно место правила
-    для всех, кто показывает уверенность по форме слова.
+    Кирпичик честности (этап 36): догадка — форма слова или понимание
+    вопроса по ролям (roles.reply, этап 63) — не может быть увереннее
+    «скорее уверен», но «не уверен» понижать незачем. Одно место
+    правила для всех, кто показывает угаданное знание; с этапа 63
+    публичный (был _downgrade — появился второй потребитель).
     """
     return "скорее уверен" if confidence == "уверен" else confidence
 
@@ -425,14 +439,19 @@ def form_reply(key: str, value: str, form: str,
     у прямого факта) с честной пометкой: ««столицу» — похоже на форму
     слова «столица», которое я знаю» — сначала оговорка, потом сам
     факт; уверенность — не выше «скорее уверен» (догадка о слове,
-    а не точное знание: форма могла подойти и случайно).
+    а не точное знание: форма могла подойти и случайно). Этап 63
+    (единый взгляд формы): понятие для показа — субъект тройки, если
+    ключ — тройка (совпал корень «москва», а не весь ключ «москва
+    это столица россии»; см. _concept в roles); обычный ключ — сам.
     """
     reply, reason, confidence = fact_reply(key, value, state)
+    sides = triples.parse(key, value)
+    concept = sides[0] if sides is not None else text.normalize(key)
     reply = ("«{}» — похоже на форму слова «{}», которое я знаю:\n{}"
-             .format(form, key, reply))
+             .format(form, concept, reply))
     reason = ("факт из памяти «{}» (по форме слова: «{}» похожа на «{}»)"
-              .format(key, form, key))
-    return reply, reason, _downgrade(confidence)
+              .format(key, form, concept))
+    return reply, reason, downgrade(confidence)
 
 
 def inference_reply(key: str, value: str,

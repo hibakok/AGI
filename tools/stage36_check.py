@@ -104,7 +104,7 @@ def check_form_lookup() -> None:
 
 
 def check_form_reply() -> None:
-    """Кирпичики form_reply и _downgrade: оговорка, причина, уверенность.
+    """Кирпичики form_reply и downgrade: оговорка, причина, уверенность.
 
     Ответ честно оговаривается формой («похоже на форму слова»),
     причина называет и факт, и форму, «уверен» понижается до «скорее
@@ -131,14 +131,14 @@ def check_form_reply() -> None:
            confidence == "скорее уверен", confidence)
 
     expect("ответ: «не уверен» понижать незачем",
-           facts._downgrade("не уверен") == "не уверен",
-           facts._downgrade("не уверен"))
+           facts.downgrade("не уверен") == "не уверен",
+           facts.downgrade("не уверен"))
     expect("ответ: «скорее уверен» не меняется",
-           facts._downgrade("скорее уверен") == "скорее уверен",
-           facts._downgrade("скорее уверен"))
+           facts.downgrade("скорее уверен") == "скорее уверен",
+           facts.downgrade("скорее уверен"))
     expect("ответ: «уверен» понижается",
-           facts._downgrade("уверен") == "скорее уверен",
-           facts._downgrade("уверен"))
+           facts.downgrade("уверен") == "скорее уверен",
+           facts.downgrade("уверен"))
 
     deep = AppState(ram=True)
     deep.memory.set_fact("столица", "главный город")

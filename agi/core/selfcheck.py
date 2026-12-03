@@ -376,11 +376,22 @@ def check_reverse() -> Check:
     reply, reason, _ = mind.think_with_source("что такое столица", state)
     ok = ok and "На «столица» ссылаются" in reply and "москва = столица россии" in reply
     ok = ok and "ссылаются" in reason
-    # Прямого факта нет — обратная цепочка честно отвечает сама.
+    # Прямого факта нет — вопрос о целом значении отвечает смыслом
+    # (этап 64, ступень R4): «что такое главный город» спрашивает,
+    # что является главным городом, — ответ называет факт «столица».
     bare = AppState(ram=True)
     bare.memory.set_fact("столица", "главный город")
     reply, reason, confidence = mind.think_with_source("что такое главный город", bare)
-    ok = ok and "Прямого факта" in reply and "столица = главный город" in reply
+    ok = ok and "понял как вопрос про значение" in reply \
+        and "столица = главный город" in reply
+    ok = ok and "вопрос понял по ролям" in reason and confidence == "скорее уверен"
+    # Слово — часть многословного значения: роли его не забирают
+    # (одно слово ≠ целое значение из двух), обратная цепочка
+    # отвечает оглядкой, как раньше (этап 10 жив).
+    part = AppState(ram=True)
+    part.memory.set_fact("москва", "столица россии")
+    reply, reason, confidence = mind.think_with_source("что такое столица", part)
+    ok = ok and "Прямого факта" in reply and "москва = столица россии" in reply
     ok = ok and "обратной цепочке" in reason and confidence == "скорее уверен"
     # Нигде не встречается — прежний честный запасной ответ.
     ok = ok and "помощь" in mind.think("что такое абориген", bare)

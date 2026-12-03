@@ -23,22 +23,21 @@ import stage_check
 
 # Модули проверок этапов 15+ (tools/stage<N>_check.py) — каждый открывает
 # свои проверки одной функцией run_all(). Новый этап добавляется одной
-# строкой в этот список — и всё: импортов и вызовов по одному на этап
-# больше нет (прецедент — реестр команд в console/commands.py), поэтому
-# selfcheck.py не растёт с числом этапов (лимит 500 строк).
+# строкой в этот список (прецедент — реестр команд в console/commands.py),
+# поэтому selfcheck.py не растёт с числом этапов (лимит 500 строк).
 STAGE_MODULES = (
-    "stage15_check", "stage16_check", "stage17_check",
-    "stage18_check", "stage19_check", "stage20_check",
-    "stage21_check", "stage22_check", "stage23_check",
-    "stage24_check", "stage25_check", "stage26_check", "stage27_check",
-    "stage28_check", "stage29_check", "stage30_check", "stage31_check",
-    "stage32_check", "stage33_check", "stage34_check", "stage35_check", "stage36_check", "stage37_check", "stage38_check",
-    "stage39_check", "stage40_check", "stage41_check",
-    "stage42_check", "stage43_check", "stage44_check",
-    "stage45_check", "stage46_check", "stage47_check", "stage48_check",
-    "stage49_check", "stage50_check", "stage51_check",
-    "stage52_check", "stage53_check", "stage54_check",
+    "stage15_check", "stage16_check", "stage17_check", "stage18_check",
+    "stage19_check", "stage20_check", "stage21_check", "stage22_check",
+    "stage23_check", "stage24_check", "stage25_check", "stage26_check",
+    "stage27_check", "stage28_check", "stage29_check", "stage30_check",
+    "stage31_check", "stage32_check", "stage33_check", "stage34_check",
+    "stage35_check", "stage36_check", "stage37_check", "stage38_check",
+    "stage39_check", "stage40_check", "stage41_check", "stage42_check",
+    "stage43_check", "stage44_check", "stage45_check", "stage46_check",
+    "stage47_check", "stage48_check", "stage49_check", "stage50_check",
+    "stage51_check", "stage52_check", "stage53_check", "stage54_check",
     "stage55_check", "stage56_check", "stage61_check", "stage62_check",
+    "stage63_check", "stage64_check",
 )
 
 
@@ -230,9 +229,14 @@ def check_reverse_commands() -> None:
     state = AppState(ram=True)
     state.memory.set_fact("москва", "столица россии")
     state.memory.set_fact("столица", "главный город")
+    # Целое значение — вопрос по ролям (этап 64, R4), часть значения —
+    # слово ищется в значениях (обратная цепочка, этап 10 жив).
     reply = mind_reply(state, "что такое главный город")
-    expect("обратные: без прямого факта слово ищется в значениях",
-           "Прямого факта" in reply and "столица = главный город" in reply, str(reply))
+    expect("обратные: целое значение — вопрос по ролям",
+           "понял как вопрос про значение" in reply and "столица = главный город" in reply, str(reply))
+    reply = mind_reply(state, "что такое россии")
+    expect("обратные: часть значения — слово ищется в значениях",
+           "Прямого факта" in reply and "москва = столица россии" in reply, str(reply))
     reply, reason, _ = mind.think_with_source("что такое столица", state)
     expect("обратные: прямой факт дописывает ссылки вверх",
            "На «столица» ссылаются" in reply and "москва = столица россии" in reply,

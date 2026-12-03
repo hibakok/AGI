@@ -34,6 +34,16 @@ TRACED_LIMIT_MB = 32    # память, выделенная кодом Python
 RSS_LIMIT_MB = 128      # весь процесс с интерпретатором (Unix)
 GROWTH_LIMIT_MB = 1     # на сколько память может вырасти от диалога
 EXCHANGES = 300         # сколько обменов репликами имитировать
+WARMUP_EXCHANGES = 5    # прогрев до замера: ленивые импорты не рост
+
+# Прогрев (гигиена этапов 63–64, находка сессии 0.60.0): первые реплики
+# лениво грузят модули ветвей мышления (mind тянет roles, numbers…
+# при первом ответе) — разовые ~1 МБ импортов не являются ростом
+# диалога. Без прогрева замер честно падал (CI красный с этапов
+# роста числа ветвей): профилирование tracemalloc показало, что рост
+# — это importlib._bootstrap_external и compile(), а не данные.
+# Прогрев врождённо ленивых модулей до точки замера — замер честно
+# показывает накопление от самих реплик.
 
 
 def _make_state():
@@ -78,6 +88,8 @@ def main() -> int:
     try:
         tracemalloc.start()
         state = _make_state()
+        for number in range(WARMUP_EXCHANGES):
+            _exchange(state, number)
         after_start = tracemalloc.get_traced_memory()[0]
         for number in range(EXCHANGES):
             _exchange(state, number)
