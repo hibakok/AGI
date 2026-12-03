@@ -117,6 +117,30 @@ def note_answer(reason: str, confidence: str, state: AppState) -> None:
     state.counters.bump(confidence)
 
 
+def close_gained(before: int, reply: str, state: AppState) -> str:
+    """Новое знание из потока закрывает слепые зоны (этап 69, R5).
+
+    Ступень R5: знание из потока закрывает слепые зоны — фразы, которые
+    раньше были без ответа, теперь отвечаются, и зоны не ждут гигиены
+    следующего запуска, а закрываются в момент знания. before — версия
+    памяти до мышления (Memory.version растёт при каждой записи):
+    мышление вписало знание (выслушанное определение, извлечённый
+    текст, свой вывод) — зоны, которые теперь отвечаются, закрываются
+    тем же кирпичиком learn.close_answered, что у «запомни» и гигиены
+    при старте (одно правило закрытия на все источники знания), и ответ
+    честно называет число. Память не менялась — ответ не меняется.
+    Этим же кирпичиком пользуется мастерская (tools/checklib.py,
+    repl_learn) — путь живой реплики один на всех (прецедент — note_gap).
+    """
+    if state.memory.version == before:
+        return reply
+    closed = learn.close_answered(state)
+    if not closed:
+        return reply
+    return reply + "\nНовое знание закрыло {}.".format(
+        learn.closed_zones(closed))
+
+
 def reflect_line(state: AppState, opener: str) -> str:
     """Итог рефлексии: самый большой пробел + как его закрыть.
 
@@ -269,6 +293,7 @@ def run(state: AppState) -> None:
             return
         if reply is None:
             state.counters.bump("фразы")
+            version = state.memory.version
             reply, reason, confidence = mind.think_with_source(text, state)
             # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
             # её считают отдельно и запоминают (data/gaps.json): из таких
@@ -277,6 +302,11 @@ def run(state: AppState) -> None:
             # правило «не ответили» живёт в одном месте: mind.no_answer.
             if mind.no_answer(reason):
                 reply = note_gap(text, reply, reason, state)
+            # Этап 69 (ступень R5 — взятие): знание из потока закрывает
+            # слепые зоны — мышление вписало знание (версия памяти выросла),
+            # и фразы, которые теперь отвечаются, закрываются сразу,
+            # не дожидаясь гигиены следующего запуска.
+            reply = close_gained(version, reply, state)
             # Этап 27 (работа в фоне, шаг 1): прощание — момент
             # подведения итога встречи; зоны пусты — итог честно молчит.
             reply = parting_hint(reply, reason, state)

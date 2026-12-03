@@ -16,6 +16,7 @@ from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
 from . import cmd_memory, cmd_learning, history, learn
+from .help import help_text  # переэкспорт (гигиена этапа 67+): справка переехала в help.py
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
@@ -77,9 +78,10 @@ def cmd_status(args: str, state: AppState) -> str:
         "Состояние:",
         mark + "самопроверка: " + summary(checks),
         "— время работы: " + info.uptime_string(state.born_monotonic),
-        "— фактов в памяти: {} (моих выводов: {}; из разговора: {}; троек: {})".format(
+        "— фактов в памяти: {} (моих выводов: {}; из разговора: {}; из текста: {}; троек: {})".format(
             state.memory.count(), state.memory.count_kind("вывод"),
             state.memory.count_kind("из разговора"),
+            state.memory.count_kind("из текста"),
             triples.count(state.memory)),
         "— выученных уроков: {}".format(state.lessons.count()),
         "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
@@ -446,48 +448,9 @@ def try_handle(text: str, state: AppState) -> Optional[str]:
     return command.handler(rest.strip(), state)
 
 
-def _match_group(topic: str) -> Optional[str]:
-    """Группа по началу её имени (без учёта регистра) или None.
+# Показ справки (_match_group, _group_lines, _group_note, help_text —
+# включая примечания тем этапа 69 об устаревании команд обучения) переехал
+# в console/help.py: гигиена лимита строк, реестр снова упёрся в 500
+# (этап 67+); help_text остаётся доступен как commands.help_text —
+# переэкспорт выше, у констант (прецедент — cmd_memory/cmd_learning).
 
-    «память» и «Пам» найдут группу «Память»; пустая строка ничего не находит.
-    """
-    if not topic:
-        return None
-    lowered = topic.lower()
-    for group in GROUP_ORDER:
-        if group.lower().startswith(lowered):
-            return group
-    return None
-
-
-def _group_lines(group: str) -> List[str]:
-    """Строки справки для одной группы команд (в порядке реестра)."""
-    return ["— {} — {}".format(" / ".join(command.names), command.description)
-            for command in COMMANDS if command.group == group]
-
-
-def help_text(topic: str = "") -> str:
-    """Справка по командам: все группы или одна тема (если узнана).
-
-    Тема — начало имени группы без учёта регистра: «помощь память» покажет
-    группу «Память». Незнакомая тема — перечень доступных тем.
-    """
-    if topic:
-        group = _match_group(topic)
-        if group is None:
-            return ("Темы «{}» нет. Доступные темы: {}.".format(
-                topic, ", ".join(GROUP_ORDER)))
-        lines = ["Команды темы «{}»:".format(group)]
-        lines += _group_lines(group)
-        lines.append("Другие темы: {}.".format(
-            ", ".join(name for name in GROUP_ORDER if name != group)))
-        return "\n".join(lines)
-    lines = ["Команды (можно писать в любом регистре; «помощь тема» — одна группа):"]
-    for group in GROUP_ORDER:
-        lines.append("")
-        lines.append(group + ":")
-        lines += _group_lines(group)
-    lines.append("")
-    lines.append("Ещё я понимаю простые фразы: привет, как дела, спасибо, пока — "
-                "то, чему меня научили («научи»), и ваши правила («когда»).")
-    return "\n".join(lines)

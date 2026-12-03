@@ -96,37 +96,13 @@ def chain_confidence(links: int) -> str:
     return "не уверен"
 
 
-def paths_word(count: int) -> str:
-    """Слово «путь» в нужной форме: 1 путь, 2 пути, 5 путей.
-
-    Маленький кирпичик русской грамматики для честного ответа
-    о числе путей (см. paths_lines).
-    """
-    if count % 10 == 1 and count % 100 != 11:
-        return "путь"
-    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
-        return "пути"
-    return "путей"
-
-
-def paths_lines(all_paths: List[List[str]], truncated: bool) -> List[str]:
-    """Строки ответа о путях цепочки: один путь — построчно, несколько — списком.
-
-    Кирпичик этапа 10 (подсчёт путей): один путь печатается как раньше
-    («Ещё по цепочке: столица = главный город»), несколько — с числом
-    путей и каждый своей строкой («— столица = главный город -> …»).
-    truncated — обход остановился на пределе путей, ответ честно
-    признаётся, что показал не все.
-    """
-    if not all_paths:
-        return []
-    if len(all_paths) == 1:
-        return ["Ещё по цепочке: {}.".format(step) for step in all_paths[0]]
-    lines = ["Ещё по цепочке — {} {}:".format(len(all_paths), paths_word(len(all_paths)))]
-    lines += ["— " + " -> ".join(path) for path in all_paths]
-    if truncated:
-        lines.append("…показал не все пути.")
-    return lines
+# Переэкспорт (гигиена лимита строк, этап 67+): показ путей цепочки
+# (paths_word — форма слова «путь», paths_lines — строки ответа о путях)
+# переехал в core/chain.py — логика путей и их показ живут одной ветвью;
+# старый код и проверки зовут facts.paths_word / facts.paths_lines —
+# имена продолжают работать (прецедент — mind._lesson_reply).
+paths_word = chain.paths_word
+paths_lines = chain.paths_lines
 
 
 # Сколько фактов показывать в ответе по обратной цепочке: длинные списки
@@ -165,6 +141,9 @@ def fact_reply(key: str, value: str, state: AppState,
     раньше обычного пути. Этап 57 (R5): знание «из разговора»
     (factkind.TALK) отвечает «Вы сказали в разговоре», причина —
     «из разговора», уверенность не выше «скорее уверен» (downgrade).
+    Этап 67 (R5 — шаг 2): знание «из текста» (factkind.TEXT) отвечает
+    «Из вашего текста», причина — «из вашего текста» (тот же уровень
+    честности, что у разговора: материал дал человек, но не командой).
     """
     # Спор раньше всего: спорящее знание не отвечает за себя — сначала
     # спор, потом (если спора нет) обычный путь факта с цепочками.
@@ -178,11 +157,15 @@ def fact_reply(key: str, value: str, state: AppState,
     if triples.parse(key, value) is not None:
         # Тройка (этап 53): структура знания видна в ответе.
         x, _link, y = triples.from_pair(key, value)
-        # Знание «из разговора» (этап 57, ступень R5): источник назван
-        # честно — услышано в речи, а не дано командой; остальной ответ
-        # (цепочки, ссылки) работает как у любого факта.
-        if state.memory.kind(key) == factkind.TALK:
+        # Источник назван честно (этапы 57+67, ступень R5): услышанное
+        # в разговоре и извлечённое из текста говорят, откуда знание;
+        # остальной ответ (цепочки, ссылки) работает как у любого факта.
+        kind = state.memory.kind(key)
+        if kind == factkind.TALK:
             lines.append("Вы сказали в разговоре: «{}» — {} — «{}»."
+                         .format(x, triples.LINK, y))
+        elif kind == factkind.TEXT:
+            lines.append("Из вашего текста: «{}» — {} — «{}»."
                          .format(x, triples.LINK, y))
         else:
             lines.append("Я это помню: «{}» — {} — «{}»."
@@ -201,10 +184,16 @@ def fact_reply(key: str, value: str, state: AppState,
         if len(upward) > REVERSE_SHOWN:
             lines.append("…и ещё {}.".format(len(upward) - REVERSE_SHOWN))
     reason = "факт из памяти «{}»".format(key)
-    if state.memory.kind(key) == factkind.TALK:
+    kind = state.memory.kind(key)
+    if kind == factkind.TALK:
         # Знание «из разговора» (этап 57): «почему» честно называет
         # источник — услышано в речи, уверенность не выше «скорее уверен».
         reason = "из разговора «{}»".format(key)
+    elif kind == factkind.TEXT:
+        # Знание «из текста» (этап 67): «почему» честно называет источник —
+        # извлечено из скармливаемого материала (тот же уровень честности,
+        # что у разговора: материал дал человек, но не командой).
+        reason = "из вашего текста «{}»".format(key)
     if via is not None:
         reason += " (через синоним «{}»)".format(via)
     if all_paths:
@@ -218,10 +207,11 @@ def fact_reply(key: str, value: str, state: AppState,
         reason += " (на «{}» ссылаются ещё {})".format(key, len(upward))
     shortest = min(len(path) for path in all_paths) if all_paths else 0
     confidence = chain_confidence(shortest)
-    if state.memory.kind(key) == factkind.TALK:
-        # Услышанное в разговоре (этап 57): уверенность не выше
-        # «скорее уверен» — сказанное человеком, но не командой
-        # (каждый вид знания честно слабее предыдущего).
+    if state.memory.kind(key) in (factkind.TALK, factkind.TEXT):
+        # Услышанное в разговоре (этап 57) и извлеченное из текста
+        # (этап 67): уверенность не выше «скорее уверен» — данное
+        # человеком, но не командой (каждый вид знания честно слабее
+        # предыдущего).
         confidence = downgrade(confidence)
     return "\n".join(lines), reason, confidence
 

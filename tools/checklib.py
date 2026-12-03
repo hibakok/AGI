@@ -72,9 +72,13 @@ def repl_learn(phrase: str, state) -> tuple:
     from agi.core import mind
 
     state.counters.bump("фразы")
+    version = state.memory.version
     reply, reason, confidence = mind.think_with_source(phrase, state)
     if mind.no_answer(reason):
         reply = repl.note_gap(phrase, reply, reason, state)
+    # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
+    # зоны — тот же кирпичик цикла диалога, что и в живой реплике.
+    reply = repl.close_gained(version, reply, state)
     repl.note_answer(reason, confidence, state)
     return reply, reason, confidence
 

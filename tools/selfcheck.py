@@ -17,34 +17,10 @@ import sys
 from pathlib import Path
 
 from checklib import FAIL, PASS, ROOT, expect, isolated_data_dir, mind_reply, run_program
+from stages import run_stage_checks  # гигиена этапа 67+: список этапов — в stages.py
 import e2e
 import stage14_check
 import stage_check
-
-# Модули проверок этапов 15+ (tools/stage<N>_check.py) — каждый открывает
-# свои проверки одной функцией run_all(). Новый этап добавляется одной
-# строкой в этот список (прецедент — реестр команд в console/commands.py),
-# поэтому selfcheck.py не растёт с числом этапов (лимит 500 строк).
-STAGE_MODULES = (
-    "stage15_check", "stage16_check", "stage17_check", "stage18_check",
-    "stage19_check", "stage20_check", "stage21_check", "stage22_check",
-    "stage23_check", "stage24_check", "stage25_check", "stage26_check",
-    "stage27_check", "stage28_check", "stage29_check", "stage30_check",
-    "stage31_check", "stage32_check", "stage33_check", "stage34_check",
-    "stage35_check", "stage36_check", "stage37_check", "stage38_check",
-    "stage39_check", "stage40_check", "stage41_check", "stage42_check",
-    "stage43_check", "stage44_check", "stage45_check", "stage46_check",
-    "stage47_check", "stage48_check", "stage49_check", "stage50_check",
-    "stage51_check", "stage52_check", "stage53_check", "stage54_check",
-    "stage55_check", "stage56_check", "stage57_check", "stage61_check", "stage62_check",
-    "stage63_check", "stage64_check", "stage65_check", "stage66_check",
-)
-
-
-def run_stage_checks() -> None:
-    """Запускает проверки всех модулей этапов из STAGE_MODULES."""
-    for name in STAGE_MODULES:
-        importlib.import_module(name).run_all()
 
 
 def check_core() -> None:
@@ -485,8 +461,9 @@ def main() -> int:
     e2e.check_filter_e2e()
     stage14_check.check_zone_rule_hint()
     stage14_check.check_zones_progress()
-    # Этапы 15+ — модули из списка STAGE_MODULES: каждый открывается
-    # своей run_all() (гигиена этапа 25 — эскиз ROADMAP исполнен).
+    # Этапы 15+ — модули из списка STAGE_MODULES (tools/stages.py):
+    # каждый открывается своей run_all() (гигиена этапа 25 — эскиз
+    # ROADMAP исполнен; гигиена этапа 67+ — список в своём модуле).
     run_stage_checks()
     shutil.rmtree(data_folder, ignore_errors=True)
     total = len(PASS) + len(FAIL)

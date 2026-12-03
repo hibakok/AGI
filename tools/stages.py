@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+"""Список модулей проверок этапов + их запуск (вынесено из selfcheck.py).
+
+Гигиена лимита строк (этап 67+): selfcheck.py снова упёрся в 500 —
+по методике «файл растёт — делим» список этапов и запуск переехали
+сюда (прецедент — cmd_memory.py у реестра команд). Модули проверок
+этапов 15+ (tools/stage<N>_check.py) — каждый открывает свои проверки
+одной функцией run_all(). Новый этап добавляется одной строкой
+в STAGE_MODULES (прецедент — реестр команд в console/commands.py):
+selfcheck.py больше не растёт с числом этапов вовсе.
+"""
+from __future__ import annotations
+
+import importlib
+
+STAGE_MODULES = (
+    "stage15_check", "stage16_check", "stage17_check", "stage18_check",
+    "stage19_check", "stage20_check", "stage21_check", "stage22_check",
+    "stage23_check", "stage24_check", "stage25_check", "stage26_check",
+    "stage27_check", "stage28_check", "stage29_check", "stage30_check",
+    "stage31_check", "stage32_check", "stage33_check", "stage34_check",
+    "stage35_check", "stage36_check", "stage37_check", "stage38_check",
+    "stage39_check", "stage40_check", "stage41_check", "stage42_check",
+    "stage43_check", "stage44_check", "stage45_check", "stage46_check",
+    "stage47_check", "stage48_check", "stage49_check", "stage50_check",
+    "stage51_check", "stage52_check", "stage53_check", "stage54_check",
+    "stage55_check", "stage56_check", "stage57_check", "stage61_check", "stage62_check",
+    "stage63_check", "stage64_check", "stage65_check", "stage66_check",
+    "stage67_check", "stage68_check", "stage69_check",
+)
+
+
+def run_stage_checks() -> None:
+    """Запускает проверки всех модулей этапов из STAGE_MODULES."""
+    for name in STAGE_MODULES:
+        importlib.import_module(name).run_all()

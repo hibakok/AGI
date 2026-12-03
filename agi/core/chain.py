@@ -196,6 +196,44 @@ def _mentions(value: str, key: str) -> bool:
     return " {} ".format(key) in padded
 
 
+def paths_word(count: int) -> str:
+    """Слово «путь» в нужной форме: 1 путь, 2 пути, 5 путей.
+
+    Маленький кирпичик русской грамматики для честного ответа
+    о числе путей (см. paths_lines). Переехал из core/facts.py
+    (гигиена лимита строк, этап 67+): логика путей и их показ —
+    одна ветвь; старый код зовёт facts.paths_word — имя продолжает
+    работать (переэкспорт там, прецедент — mind._lesson_reply).
+    """
+    if count % 10 == 1 and count % 100 != 11:
+        return "путь"
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return "пути"
+    return "путей"
+
+
+def paths_lines(all_paths: List[List[str]], truncated: bool) -> List[str]:
+    """Строки ответа о путях цепочки: один путь — построчно, несколько — списком.
+
+    Кирпичик этапа 10 (подсчёт путей): один путь печатается как раньше
+    («Ещё по цепочке: столица = главный город»), несколько — с числом
+    путей и каждый своей строкой («— столица = главный город -> …»).
+    truncated — обход остановился на пределе путей, ответ честно
+    признаётся, что показал не все. Переехал из core/facts.py
+    (гигиена лимита строк, этап 67+): старый код зовёт facts.paths_
+    lines — имя продолжает работать (переэкспорт).
+    """
+    if not all_paths:
+        return []
+    if len(all_paths) == 1:
+        return ["Ещё по цепочке: {}.".format(step) for step in all_paths[0]]
+    lines = ["Ещё по цепочке — {} {}:".format(len(all_paths), paths_word(len(all_paths)))]
+    lines += ["— " + " -> ".join(path) for path in all_paths]
+    if truncated:
+        lines.append("…показал не все пути.")
+    return lines
+
+
 def referenced_by(memory: Memory, key: str) -> List[str]:
     """Факты, чьи значения ссылаются на ключ: список «ключ = значение».
 

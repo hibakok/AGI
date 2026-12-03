@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerkind, composite, facts, factkind, lessonreply, numbers, recap, reflexes, roles, stated, text, topics, triples, wordfacts, wordsummary
+from . import analogy, answerkind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, stated, text, topics, triples, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -443,6 +443,15 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     источников, ответ выбирает приоритет (как и раньше), а причина
     дополнительно называет остальных и объясняет, кто главнее.
     """
+    # Абзац как опыт (этап 67, ступень R5 — шаг 2): реплика из нескольких
+    # предложений с определениями — не вопрос, а скармливаемый материал:
+    # знание извлекается из него само, без всякой команды. Идёт раньше
+    # составного вопроса: «и» внутри текста — часть опыта, а не
+    # разделитель частей (составной вопрос остался составным — текстом
+    # становятся только реплики с определениями, is_material).
+    material = passage.reply(phrase, state)
+    if material is not None:
+        return material
     parts = composite.split(phrase)
     if len(parts) > 1:
         return "\n".join(_answers_for(parts, state)), \
