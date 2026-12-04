@@ -18,7 +18,7 @@ import os
 import shutil
 import tempfile
 
-from checklib import expect, run_program
+from checklib import expect, flat, run_program
 
 
 def _cities_state():
@@ -204,9 +204,11 @@ def check_banner_e2e() -> None:
                 "париж": "столица франции",
             }, file, ensure_ascii=False)
         first = run_program("выход\n")
+        # Этап 94: баннер переносит длинные строки — flat для содержания.
+        shown = flat(first.stdout)
         expect("сквозная: первый запуск — кандидат в баннере",
-               "Я заметил закономерность" in first.stdout
-               and "берлин это столица" in first.stdout,
+               "Я заметил закономерность" in shown
+               and "берлин это столица" in shown,
                first.stdout[:600])
         with open(os.path.join(folder, "insights.json"),
                   encoding="utf-8") as file:
@@ -217,9 +219,10 @@ def check_banner_e2e() -> None:
         second = run_program("что такое берлин\nвыход\n")
         expect("сквозная: второй запуск не повторяет кандидата",
                "закономерность" not in second.stdout, second.stdout[:600])
+        answer = flat(second.stdout)
         expect("сквозная: гипотеза по слову жива (не только баннер)",
-               "Вывод по аналогии" in second.stdout
-               and "Возможно, и «берлин» — столица" in second.stdout,
+               "Вывод по аналогии" in answer
+               and "Возможно, и «берлин» — столица" in answer,
                second.stdout[:800])
 
         with open(os.path.join(folder, "memory.json"), "w",
@@ -233,9 +236,10 @@ def check_banner_e2e() -> None:
                 "венера": "красная планета",
             }, file, ensure_ascii=False)
         third = run_program("выход\n")
+        shown = flat(third.stdout)
         expect("сквозная: новая закономерность поднимается",
-               "Я заметил закономерность" in third.stdout
-               and "юпитер это красная планета»" in third.stdout,
+               "Я заметил закономерность" in shown
+               and "юпитер это красная планета»" in shown,
                third.stdout[:600])
         expect("сквозная: старая не повторяется",
                "а «берлин» стоит" not in third.stdout, third.stdout[:600])

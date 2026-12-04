@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .console import history, learn, repl, ui
-from .core import filefeed, identity, review
+from .core import filefeed, identity, review, unknownvalue
 from .core.state import AppState
 
 
@@ -44,6 +44,14 @@ def run() -> None:
     # мест показа; вид знания «вывод», честная пометка «вывод, не
     # факт»), порог не достигнут — показ кандидата, как раньше.
     insight = review.reconsider(state, skip=state.insights.words())
+    # Этап 94 (ступень R9 — шаг 2: ценность пробела): Агни сам выбирает
+    # самый ценный пробел (мера: спрос зон × 2 + связи + вопросы) и задаёт
+    # по нему ОДИН точный вопрос по делу (подтверждение гипотезы соседей
+    # или прямой вопрос) — вместо безликой горячей зоны. Поднятое слово
+    # запоминается (анти-повтор внутри unknownvalue.line): следующая
+    # встреча поднимает другой пробел. Идёт после кандидата-факта:
+    # гипотезы закономерностей тише вопроса по делу.
+    valuable = unknownvalue.line(state, skip=state.insights.words())
     ui.print_banner(identity.intro(
         facts=state.memory.count(),
         lessons=state.lessons.count(),
@@ -55,6 +63,7 @@ def run() -> None:
         last_meet=history.last_line(state),
         insight=insight,
         experience=experience,
+        valuable=valuable,
     ))
     repl.run(state)
     # Этап 28 (динамика развития во времени): итог встречи — в историю

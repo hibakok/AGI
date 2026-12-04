@@ -125,7 +125,7 @@ def check_gaps_commands() -> None:
            "абракадабра" in commands.try_handle("чему научиться", state))
     listing = commands.try_handle("чему научиться", state)
     expect("зоны: подсказка «как закрыть» на месте",
-           "научи" in listing and "запомни" in listing)
+           "Как закрыть зону — просто скажите мне" in listing)
     # Повторная фраза считает вопрос, частая зона — первой в списке.
     repl_learn("абракадабра", state)
     repl_learn("ыыы", state)

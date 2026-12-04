@@ -9,7 +9,7 @@ tools/stage14_check.py и tools/stage15_check.py. Две способности 
 """
 from __future__ import annotations
 
-from checklib import expect, repl_learn, run_program
+from checklib import expect, flat, repl_learn, run_program
 
 
 def check_repeated_hint() -> None:
@@ -124,11 +124,13 @@ def check_hot_zone_e2e() -> None:
                first.stdout[-300:])
         # Второй запуск: баннер сам поднимает самую спрашиваемую фразу.
         second = run_program("выход\n")
+        # Этап 94: баннер переносит длинные строки — flat для содержания.
+        shown = flat(second.stdout)
         expect("горячая зона: баннер называет фразу и число",
                "Меня уже спрашивали: «{}» — 2 раза.".format(phrase)
-               in second.stdout, second.stdout[:300])
+               in shown, second.stdout[:300])
         expect("горячая зона: баннер подсказывает, как научить",
-               "Просто скажите мне ответ" in second.stdout,
+               "Просто скажите мне ответ" in shown,
                second.stdout[:300])
         # Третий запуск: урок закрывает зону.
         third = run_program("научи {} = дорого\nвыход\n".format(phrase))

@@ -18,7 +18,7 @@ learn.close_answered — закрытие зон знанием): «уже зв�
 """
 from __future__ import annotations
 
-from checklib import expect, repl_learn, run_program
+from checklib import expect, flat, repl_learn, run_program
 
 
 def _facts_state():
@@ -210,9 +210,11 @@ def check_map_e2e() -> None:
                prep.stderr.strip()[:200])
 
         first = run_program("чему научиться\nвыход\n")
+        # Этап 94: баннер переносит длинные строки — flat для содержания.
+        shown = flat(first.stdout)
         expect("сквозная: кандидат-факт в карте вживую",
-               "Я заметил закономерность" in first.stdout
-               and "берлин это столица" in first.stdout,
+               "Я заметил закономерность" in shown
+               and "берлин это столица" in shown,
                first.stdout[:600])
         expect("сквозная: кандидат над списком зон",
                first.stdout.find("Я заметил закономерность")

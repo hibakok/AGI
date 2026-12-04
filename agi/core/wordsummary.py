@@ -242,8 +242,8 @@ def _experience_lines(word: str, state: AppState) -> List[str]:
 
 
 def _remember_hint(word: str) -> str:
-    """Подсказка «запомни»: как научить слову, которого нет."""
-    return "Запомните: «запомни {} = значение» — и я буду знать.".format(word)
+    """Подсказка научить слову, которого нет (путь потока, этап 93)."""
+    return "Просто скажите мне: «{} это значение» — и я буду знать.".format(word)
 
 
 def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:

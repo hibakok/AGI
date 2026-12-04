@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 
-from checklib import expect, run_program
+from checklib import expect, flat, run_program
 
 
 def _cities_state():
@@ -178,13 +178,16 @@ def check_banner_e2e() -> None:
         live = run_program("выход\n")
         expect("сквозная: живой запуск прошёл чисто",
                live.returncode == 0, live.stderr.strip()[:200])
+        # Этап 94: баннер переносит длинные строки — проверка
+        # содержания через flat (вёрстка проверке не мешает).
+        shown = flat(live.stdout)
         expect("сквозная: кандидат-факт в баннере",
-               "Я заметил закономерность" in live.stdout
-               and "«москва» и «париж»" in live.stdout
-               and "берлин это столица" in live.stdout,
+               "Я заметил закономерность" in shown
+               and "«москва» и «париж»" in shown
+               and "берлин это столица" in shown,
                live.stdout[:600])
         expect("сквозная: баннер не путает слово и признак",
-               "а «берлин» стоит с ними в одном списке" in live.stdout,
+               "а «берлин» стоит с ними в одном списке" in shown,
                live.stdout[:600])
 
         with open(os.path.join(folder, "memory.json"), "w",
