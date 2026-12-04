@@ -362,10 +362,14 @@ def check_status_and_unknown() -> None:
                "из файлов: 2" in reply, reply[:250])
         _write(root, "фото.jpg", "мусор")
         report = filefeed.read_new(state)
+        # Этапы 74+75: список честных форматов вырос — картинки .bmp/.png/.ppm
+        # тоже читаются, сообщение называет их (проверка обновлена
+        # вместе с сообщением — таково же правило карточек CODE_MAP).
         expect("незнакомое: чужой формат честно назван",
                "фото.jpg" in report
-               and "читаю тексты .txt, таблицы .csv/.tsv "
-               "и структуры .json" in report,
+               and "читаю тексты .txt, таблицы .csv/.tsv, "
+               "структуры .json" in report
+               and "картинки .bmp/.png/.ppm" in report,
                report[:250])
     finally:
         shutil.rmtree(root, ignore_errors=True)

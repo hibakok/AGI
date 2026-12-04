@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 
+from ..perception.album import Album
 from ..system import paths
 from .counters import Counters
 from .counterexamples import Counterexamples
@@ -79,6 +80,11 @@ class AppState:
         # становится опытом; прочитанный файл не перечитывается,
         # менялся — читается снова).
         self.feed = Feed() if ram else Feed(path=paths.feed_path())
+        # Альбом увиденных картинок: «имя -> признаки» в data/album.json
+        # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
+        # из папки опыта сама становится опытом; признаки переживают
+        # перезапуск, классификация сравнивает с прежними встречами).
+        self.album = Album() if ram else Album(path=paths.album_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

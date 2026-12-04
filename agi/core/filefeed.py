@@ -42,7 +42,11 @@ passage._absorb — тот же). Шаг 2а (этап 72) — структур�
 тот же (feed.note внутри tabfeed.read_table). Шаг 2а (этап 72):
 структурные файлы (.json) читаются ветвью jsonfeed — вложенность
 «имя — значение» даёт определения, порядок честности и список
-прочитанных — те же (feed.note внутри jsonfeed.read_json).
+прочитанных — те же (feed.note внутри jsonfeed.read_json). Шаг
+этапа 74 (ступень R7): картинки (.ppm/.bmp) читает ветвь восприятия
+(imagefeed.read_image) — признаки в альбом, классы называются
+в разговоре, список прочитанных — тот же (feed.note внутри
+imagefeed.read_image).
 
 Модуль — ветвь мышления (как passage.py): знает files, paths, factkind,
 passage, tabfeed, jsonfeed и AppState; ни про консоль (строка для баннера собирается
@@ -57,13 +61,14 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from ..system import files, paths
-from . import factkind, jsonfeed, passage, tabfeed
+from . import factkind, imagefeed, jsonfeed, passage, tabfeed
 from .state import AppState
 
 # Какой файл шаг 1 понимает: текстовый (.txt, любой регистр). Формат
 # узнаётся по имени без чтения содержимого — мгновенно и честно;
-# таблицы (шаг 2, этап 71) узнаёт tabfeed (.csv/.tsv), медиа —
-# следующие шаги этажа (фото, R7).
+# таблицы (шаг 2, этап 71) узнаёт tabfeed (.csv/.tsv), структуры
+# (шаг 2а, этап 72) — jsonfeed (.json), картинки (этап 74, ступень
+# R7) — ветвь восприятия (imagefeed: .ppm/.bmp).
 TEXT_SUFFIX = ".txt"
 
 # Сколько новых файлов читать за одну встречу (потолок этажа: средний
@@ -154,9 +159,11 @@ def read_new(state: AppState) -> str:
     опрашивается при старте — файлы, положенные без всякой команды,
     становятся знанием. Читаются новые и изменившиеся файлы (список
     прочитанных — state.feed): тексты (.txt — definitions извлекаются
-    passage.absorb) и таблицы (.csv/.tsv — этап 71, R6 — шаг 2:
+    passage.absorb), таблицы (.csv/.tsv — этап 71, R6 — шаг 2:
     заголовок и строки дают определения структурой, tabfeed.read_table;
-    разбор описан там). Возвращает блок строк для баннера: заголовок,
+    разбор описан там), структуры (.json — этап 72) и картинки
+    (.ppm/.bmp — этап 74, R7 — шаг 1: imagefeed.read_image, признаки
+    в альбом). Возвращает блок строк для баннера: заголовок,
     прочитанные файлы, непонятое, спор. Пустая строка — честная
     тишина: папки нет, пуста или всё уже прочитано — баннер
     не шумит.
@@ -171,6 +178,7 @@ def read_new(state: AppState) -> str:
     texts: List[Tuple[Path, Tuple[int, float]]] = []
     tables: List[Tuple[Path, Tuple[int, float], str]] = []
     structures: List[Tuple[Path, Tuple[int, float]]] = []
+    pictures: List[Tuple[Path, Tuple[int, float]]] = []
     unknown: List[Tuple[str, str]] = []
     for entry in entries:
         stamp = _stamp(entry)
@@ -188,13 +196,20 @@ def read_new(state: AppState) -> str:
         elif entry.suffix.lower() == jsonfeed.JSON_SUFFIX:
             if state.feed.is_new(entry.name, stamp[0], stamp[1]):
                 structures.append((entry, stamp))
+        elif entry.suffix.lower() in imagefeed.IMAGE_SUFFIXES:
+            # Картинки (этап 74, R7 — шаг 1): suffix узнаёт ветвь
+            # восприятия (image.DECODERS), смотрит imagefeed.read_image
+            # — тот же список прочитанных и потолок, один порядок.
+            if state.feed.is_new(entry.name, stamp[0], stamp[1]):
+                pictures.append((entry, stamp))
         else:
             unknown.append((entry.name,
                             "пока не понимаю формат — читаю тексты {}, "
-                            "таблицы {} и структуры {}".format(
+                            "таблицы {}, структуры {} и картинки {}".format(
                                 TEXT_SUFFIX,
                                 "/".join(sorted(tabfeed.TABLE_SUFFIXES)),
-                                jsonfeed.JSON_SUFFIX)))
+                                jsonfeed.JSON_SUFFIX,
+                                "/".join(sorted(imagefeed.IMAGE_SUFFIXES)))))
     lines: List[str] = []
     disputes: List[str] = []
     for path, stamp in texts[:MAX_FILES]:
@@ -213,6 +228,13 @@ def read_new(state: AppState) -> str:
         line, file_disputes = jsonfeed.read_json(path, stamp, state)
         lines.append(line)
         disputes += file_disputes
+    # Картинки (этап 74, R7 — шаг 1): PPM и BMP — тот же общий
+    # потолок с текстами и таблицами; признаки — в альбом, знание
+    # о классах приходит из разговора (visionmind).
+    for path, stamp in pictures[:MAX_FILES]:
+        line, file_disputes = imagefeed.read_image(path, stamp, state)
+        lines.append(line)
+        disputes += file_disputes
     if not lines and not unknown:
         return ""  # новостей нет — тишина
     lines = ["Папка опыта ({}):".format(paths.experience_place())] + lines
@@ -226,6 +248,10 @@ def read_new(state: AppState) -> str:
             rest, passage.plural(rest, "файл", "файла", "файлов")))
     if len(structures) > MAX_FILES:
         rest = len(structures) - MAX_FILES
+        lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
+            rest, passage.plural(rest, "файл", "файла", "файлов")))
+    if len(pictures) > MAX_FILES:
+        rest = len(pictures) - MAX_FILES
         lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
             rest, passage.plural(rest, "файл", "файла", "файлов")))
     if unknown:

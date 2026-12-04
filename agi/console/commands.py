@@ -85,6 +85,10 @@ def cmd_status(args: str, state: AppState) -> str:
             filefeed.count(state.memory),
             triples.count(state.memory)),
         "— выученных уроков: {}".format(state.lessons.count()),
+        # Этап 74 (ступень R7 — зрение): альбом увиденного — столько
+        # картинок помню признаками; классы называются в разговоре
+        # и живут в фактах (видом знания).
+        "— картинок посмотрел: {}".format(state.album.count()),
         "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
             state.gaps.count(), state.gaps.total()
         ),

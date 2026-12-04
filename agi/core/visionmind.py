@@ -1,0 +1,366 @@
+# -*- coding: utf-8 -*-
+"""Мышление о картинах: классы, близость, «что ты видел» — этап 74, R7.
+
+Единое восприятие (требование цели 5): вопрос о картинке — вопрос ТОГО
+ЖЕ мышления, что «что такое столица». Этот модуль — мост между альбомом
+признаков (perception/album.py) и знанием (memory): мышление спрашивает
+альбом «как выглядит имя» и память «что сказано про имя», ответ строит
+по общим правилам честности.
+
+Как картинки получают классы (обучение — только скармливанием данных,
+требование 2): человек называет картинку обычной фразой в разговоре —
+«кот1 это кот» (выслушивание этапа 57 пишет тройку, класс картинки —
+значение тройки об её имени). Никаких команд и режимов: имя картинки —
+обычный субъект знания, класс — обычное значение. Никакого особого
+пути записи у зрения нет — потому он и единый.
+
+Три вопроса ветви (все — свободная речь):
+
+- «что на картинке кот3» (вопрос с маркером и именем картинки из
+  альбома): класс назван — ответ им с источником знания; не назван —
+  классификация: ближайший по признакам класс с честной уверенностью
+  по силе похожести («вывод по похожести, не факт» — зона живёт,
+  пока человек не назовёт сам);
+- «что ты видел про кот» — опыт глазами: картинки названного класса
+  с источником «из изображений»;
+- «что ты видел» — сколько всего видел и какие классы знает.
+
+Правила честности:
+
+- классификация — вывод, не факт: «скорее уверен» только при сильной
+  близости, иначе «не уверен»; уверенность по силе признаков — так
+  сценарий R7 и требует;
+- меньше двух классов — честное «не с чем сравнивать» (один класс
+  узнает всё, что угодно — это не зрение);
+- вопроса нет — ветвь молчит: фраза без маркера вопроса («кот1
+  красивая») — не вопрос, фраза без имени картинки — не про зрение;
+- источник назван точно: класс из памяти — вид знания назван
+  (разговор, файл, вывод), класс по близости — «вывод по похожести».
+
+Модуль — ветвь мышления (как stated.py): знает perception (album,
+features), factkind, morph, roleparse, text, triples и AppState;
+ни про консоль, ни про хранение. Вызывается мышлением после
+выслушивания (mind._single_answer): назвали картинку — знание
+написано, потом вопрос о ней.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from ..perception import features
+from . import factkind, morph, roleparse, text, triples
+from .passage import plural
+from .state import AppState
+
+# Близость признаков, достаточная для «скорее уверен» (сильная
+# похожесть): хуже — честное «не уверен». Одна близость на всю ветвь:
+# ответ и «почему» не расходятся.
+STRONG_ALIKE = 0.2
+
+# Обороты вопроса об увиденном: «что ты видел про кот» — класс;
+# «что ты видел» — всё зрение целиком. Распознаются по началу
+# нормализованной фразы (как SUMMARY_PREFIXES у сводки слова).
+SEEN_PREFIXES = (
+    "что ты видел про",
+    "что ты видел о",
+    "что ты видел",
+)
+
+
+def spoken_forms(name: str) -> List[str]:
+    """Устные формы имени картинки: «кот1.ppm» -> «кот1 ppm», «кот1».
+
+    Человек говорит имя, как видит его в отчёте: с суффиксом («кот1.ppm
+    это кот») или коротко («кот1 это кот») — обе формы ведут к одной
+    картинке. Порядок: полная форма (точнее) раньше корня. Пустых
+    и повторов нет.
+    """
+    full = text.normalize(name)
+    forms: List[str] = []
+    if full:
+        forms.append(full)
+    stem = text.normalize(Path(name).stem)
+    if stem and stem not in forms:
+        forms.append(stem)
+    return forms
+
+
+def image_class(state: AppState, name: str) -> Optional[str]:
+    """Класс картинки из памяти: значение знания о её устном имени / None.
+
+    Единый взгляд на знание (triples.word_fact): пара «кот1 = кот»
+    и тройка «кот1 это кот» — один класс. Прямая пара главнее —
+    правило word_fact, здесь только зовём. Ни одного знания об имени
+    (полной и короткой форме) — None: класс не назван.
+    """
+    for form in spoken_forms(name):
+        value = triples.word_fact(state.memory, form)
+        if value is not None:
+            return value
+    return None
+
+
+def _classes(state: AppState) -> Dict[str, List[str]]:
+    """Классы названных картинок: «класс -> имена картинок».
+
+    Обходит альбом и спрашивает память о каждом имени: класс назван —
+    картинка класса. Неназванные картинки в карту не попадают —
+    их дело классификация, а не список.
+    """
+    result: Dict[str, List[str]] = {}
+    for name in state.album.names():
+        kind = image_class(state, name)
+        if kind is not None:
+            result.setdefault(kind, []).append(name)
+    return result
+
+
+def _referenced(words: List[str], state: AppState) -> Optional[str]:
+    """Имя картинки, названной во фразе: слово или два подряд / None.
+
+    Ищет устные формы альбома среди слов фразы (полная форма «кот1 ppm»
+    — два слова подряд, короткая «кот1» — одно). Две картинки с одним
+    именем-корнем («кот1.ppm» и «кот1.bmp») — берётся первая по альбому:
+    честный предел совпадающих имён, выдумывать различие не будем.
+    """
+    names: Dict[str, str] = {}
+    for name in state.album.names():
+        for form in spoken_forms(name):
+            names.setdefault(form, name)
+    for index, word in enumerate(words):
+        if word in names:
+            return names[word]
+        if index + 1 < len(words):
+            pair = word + " " + words[index + 1]
+            if pair in names:
+                return names[pair]
+    return None
+
+
+def _class_word_match(word: str, classes: Dict[str, List[str]]) -> Optional[str]:
+    """Класс по слову вопроса: точное имя или форма одного слова.
+
+    «что ты видел про кот» — класс «кот»; «про кота» — та же форма
+    корнем (morph.alike — тот же кирпичик, что у форм фактов).
+    Многословные классы узнаются только точно: корень фразы из
+    нескольких слов — гадание, честнее молчание.
+    """
+    if word in classes:
+        return word
+    for kind in classes:
+        if " " not in kind and morph.alike(word, kind.split()[0]):
+            return kind
+    return None
+
+
+def _alike_line(vector, other: List[float]) -> float:
+    """Близость признаков двух картинок (0 — одинаковы, 1 — чужие)."""
+    return features.distance(vector, other)
+
+
+def _nearest(state: AppState, name: str, classes: Dict[str, List[str]]
+             ) -> Optional[Tuple[float, str, str]]:
+    """Ближайший класс картинки: (близость, класс, имя соседа) / None.
+
+    Перебирает названные картинки всех классов и выбирает самую
+    близкую по признакам; класс этой картинки и есть ответ. Двух
+    классов нет — None (одного мало: он узнает что угодно).
+    """
+    if len(classes) < 2:
+        return None
+    vector = state.album.features(name)
+    best: Optional[Tuple[float, str, str]] = None
+    for kind, members in classes.items():
+        for member in members:
+            other = state.album.features(member)
+            if other is None:
+                continue  # признаков нет — не сосед (потолок альбома)
+            alike = _alike_line(vector, other)
+            if best is None or alike < best[0]:
+                best = (alike, kind, member)
+    return best
+
+
+def _kind_confidence(kind: str) -> str:
+    """Уверенность ответа классом по виду знания (как у фактов).
+
+    Факт команды — «уверен», услышанное/прочитанное — «скорее
+    уверен», собственный вывод — «не уверен»: одна лестница
+    честности на всё знание.
+    """
+    if factkind.is_inference(kind):
+        return "не уверен"
+    if kind == factkind.FACT:
+        return "уверен"
+    return "скорее уверен"
+
+
+def _kind_source(kind: str) -> str:
+    """Источник класса по виду знания — честное имя источника."""
+    if factkind.is_inference(kind):
+        return "мой вывод"
+    if factkind.is_file(kind):
+        return "из файла «{}»".format(factkind.file_name(kind))
+    if factkind.is_text(kind):
+        return "из вашего текста"
+    if factkind.is_talk(kind):
+        return "вы сказали в разговоре"
+    return "запомнено командой"
+
+
+def _class_key(state: AppState, name: str) -> Optional[str]:
+    """Ключ памяти, хранящий класс картинки (для вида знания) / None."""
+    for form in spoken_forms(name):
+        for key, _value in state.memory.items():
+            if text.normalize(key) == form:
+                return key
+            sides = triples.parse(key, state.memory.get_fact(key))
+            if sides is not None and sides[0] == form:
+                return key
+    return None
+
+
+def _named_reply(name: str, kind: str, state: AppState) -> Tuple[str, str, str]:
+    """Ответ о названной картинке: класс с источником и уверенностью."""
+    key = _class_key(state, name)
+    memory_kind = state.memory.kind(key) if key is not None else factkind.FACT
+    confidence = _kind_confidence(memory_kind)
+    source = _kind_source(memory_kind)
+    reply = "На картинке «{}» — «{}» ({}).".format(name, kind, source)
+    reason = "класс картинки из памяти: «{}» = «{}»".format(key, kind)
+    return reply, reason, confidence
+
+
+def _classify_reply(name: str, state: AppState) -> Tuple[str, str, str]:
+    """Ответ классификацией: ближайший класс с честной силой похожести."""
+    classes = _classes(state)
+    if not classes:
+        stem = spoken_forms(name)[-1] if spoken_forms(name) else name
+        return ("Картинку «{}» я видел, но классы картинок мне ещё "
+                "не назвали — скажите «{} это …», и я начну узнавать "
+                "похожие.".format(name, stem),
+                "изображение без классов: альбом есть, знаний о нём нет",
+                "не уверен")
+    found = _nearest(state, name, classes)
+    if found is None:
+        only = list(classes)[0]
+        return ("«{}» я пока не узнаю: знаю только один класс картинок "
+                "— «{}». Назовите хотя бы ещё один, и я начну угадывать "
+                "по похожести.".format(name, only),
+                "изображение: один класс — сравнивать не с чем",
+                "не уверен")
+    alike, kind, member = found
+    confidence = "скорее уверен" if alike <= STRONG_ALIKE else "не уверен"
+    close = round((1.0 - alike) * 100)
+    return ("На картинке «{}», скорее всего, «{}»: она похожа "
+            "на «{}» (близость {}%). Это вывод по похожести, не факт — "
+            "если не так, просто скажите мне верный класс.".format(
+                name, kind, member, close),
+            "вывод по похожести картинок: «{}» ~ «{}» класса «{}»".format(
+                name, member, kind),
+            confidence)
+
+
+def _seen_reply(state: AppState, word: Optional[str]) -> Tuple[str, str, str]:
+    """Ответ об увиденном: про класс (word) или всё зрение (None).
+
+    Пустое зрение честно пустое: ни одной картинки не видел — так
+    и сказано (с приглашением положить в папку опыта). Класса нет —
+    честно «не видел», известные классы названы: человек видит, куда
+    смотрели глаза.
+    """
+    classes = _classes(state)
+    total = state.album.count()
+    if word is not None:
+        found = _class_word_match(word, classes)
+        if found is not None:
+            members = classes[found]
+            names = ", ".join("«{}»".format(one) for one in members)
+            return ("Про «{}» я видел {} {} — {} (из изображений).".format(
+                        found, len(members),
+                        plural(len(members), "картинку", "картинки",
+                               "картинок"), names),
+                    "из изображений: класс «{}», {} {}".format(
+                        found, len(members),
+                        plural(len(members), "картинка", "картинки",
+                               "картинок")),
+                    "скорее уверен")
+        if total == 0:
+            return ("Картинок я ещё не видел — положите их в папку "
+                    "опыта (data/опыт), и я посмотрю.",
+                    "из изображений: альбом пуст", "скорее уверен")
+        if not classes:
+            return ("Я видел {} {}, но классы мне ещё не назвали — "
+                    "скажите «имя это …».".format(
+                        total, plural(total, "картинку", "картинки",
+                                      "картинок")),
+                    "изображения без классов: альбом есть, знаний нет",
+                    "не уверен")
+        known = ", ".join("«{}»".format(one) for one in classes)
+        return ("Картинок с классом «{}» я не видел. Знаю классы: "
+                "{}.".format(word, known),
+                "изображения: класс «{}» не назван".format(word),
+                "не уверен")
+    # Голое «что ты видел»: всё зрение одним списком.
+    if total == 0:
+        return ("Картинок я ещё не видел — положите их в папку "
+                "опыта (data/опыт), и я посмотрю.",
+                "из изображений: альбом пуст", "скорее уверен")
+    if not classes:
+        return ("Я видел {} {}, но классы мне ещё не назвали.".format(
+                    total, plural(total, "картинку", "картинки",
+                                  "картинок")),
+                "изображения без классов: альбом есть, знаний нет",
+                "не уверен")
+    parts = ["{} — {}".format(kind, len(members))
+             for kind, members in classes.items()]
+    return ("Я видел {} {}: {} (из изображений).".format(
+                total, plural(total, "картинку", "картинки", "картинок"),
+                ", ".join(parts)),
+            "из изображений: {} классов, {} {}".format(
+                len(classes), total,
+                plural(total, "картинка", "картинки", "картинок")),
+            "скорее уверен")
+
+
+def _seen_question(phrase: str) -> Optional[str]:
+    """Вопрос об увиденном из фразы: слово класса / пусто / None.
+
+    «что ты видел про кот» -> «кот»; «что ты видел» -> «» (весь опыт);
+    чужая фраза -> None (не вопрос об увиденном — мышление идёт
+    дальше). Распознаётся по началу нормализованной фразы, как
+    обороты сводки слова (wordsummary.SUMMARY_PREFIXES).
+    """
+    normalized = text.normalize(phrase)
+    for prefix in SEEN_PREFIXES:
+        if normalized == prefix:
+            return ""
+        if normalized.startswith(prefix + " "):
+            return normalized[len(prefix) + 1:].strip()
+    return None
+
+
+def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
+    """Ответ зрением на фразу: (текст, причина, уверенность) / None.
+
+    Порядок ветви: вопрос о КОНКРЕТНОЙ картинке (фраза называет имя
+    из альбома и содержит маркер вопроса) раньше вопроса об увиденном
+    — «что ты видел на картинке кот3» спрашивает картинку, а не список.
+    Вопрос об увиденном («что ты видел …») узнаётся оборотом. Ни имени,
+    ни оборота — None: фраза не про зрение, мышление продолжает
+    обычный порядок источников. Фраза с именем без маркера вопроса
+    («кот1 красивая») — не вопрос: зрение молчит, это дело речи.
+    """
+    words = text.normalize(phrase).split()
+    name = _referenced(words, state)
+    if name is not None and any(roleparse.is_marker(word)
+                                 for word in words):
+        kind = image_class(state, name)
+        if kind is not None:
+            return _named_reply(name, kind, state)
+        return _classify_reply(name, state)
+    seen = _seen_question(phrase)
+    if seen is not None:
+        return _seen_reply(state, seen or None)
+    return None

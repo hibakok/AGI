@@ -111,3 +111,13 @@ def feed_path() -> Path:
     файл не перечитывается (см. agi/core/feed.py).
     """
     return data_dir() / "feed.json"
+
+
+def album_path() -> Path:
+    """Файл альбома увиденных картинок: data/album.json (этап 74, R7).
+
+    «имя картинки -> признаки»: картинка, посмотренная из папки
+    опыта, запоминается признаками — следующая встреча узнаёт её
+    по имени без перечитывания файла (см. agi/perception/album.py).
+    """
+    return data_dir() / "album.json"

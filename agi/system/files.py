@@ -40,6 +40,21 @@ def read_text(path: PathLike) -> Optional[str]:
         return None
 
 
+def read_bytes(path: PathLike) -> Optional[bytes]:
+    """Читает бинарный файл целиком (этап 74: картинки ветви зрения).
+
+    Возвращает содержимое или None, если файла нет, читать нельзя
+    или файл пуст — ветвь восприятия честно скажет «не смог
+    посмотреть», не падая.
+    """
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        return data or None
+    except OSError:
+        return None
+
+
 def write_text(path: PathLike, text: str) -> bool:
     """Записывает текстовый файл атомарно (UTF-8, концы строк — «\\n»).
 

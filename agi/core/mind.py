@@ -6,7 +6,8 @@
 количества, формы слова/слов, синоним по форме, роли R4, опечатка,
 форма слов урока) -> выводы (наследование, вывод из 2 фактов) ->
 выслушивание определений (этап 57, R5 — знание «из разговора» без
-команды) -> оглядка (обратная цепочка, знакомые слова, аналогия) ->
+команды) -> зрение (этап 74, R7 — картинки: класс, близость, «что
+ты видел») -> оглядка (обратная цепочка, знакомые слова, аналогия) ->
 рефлексы -> запасной ответ. Наученное пользователем всегда главнее
 вычисленного и услышанного; доказанное выводом — главнее выслушиваемого.
 
@@ -23,7 +24,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerkind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, stated, text, topics, triples, wordfacts, wordsummary
+from . import analogy, answerkind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -196,6 +197,11 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     которому не учили, отвечается соединением двух выученных фактов
     «X это M» + «M это Y» — с честным показом пути «вывод из 2
     фактов»; идёт до обратной цепочки: ответ важнее оглядки)
+    -> зрение (этап 74, ступень R7 — шаг 1: картинки как опыт;
+    «что на картинке кот3» — класс по близости признаков альбома,
+    «что ты видел про кот» — опыт глазами; идёт до обратной цепочки:
+    увиденный класс — точный источник, оглядка по встречаемости слов —
+    периферия)
     -> факт по обратной цепочке
     -> рефлекс -> знакомые слова фразы (этап 12: слова, о которых есть
     факты, честно называются со своими фактами, незнакомые — тоже;
@@ -384,6 +390,17 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     heard = stated.reply(phrase, state)
     if heard is not None:
         return heard[0], heard[1], heard[2], "факт"
+    # Зрение (этап 74, ступень R7 — шаг 1: картинки как опыт): фраза
+    # называет картинку из альбома («что на картинке кот3») — класс
+    # назван, ответ знанием; не назван — классификация по близости
+    # признаков («вывод по похожести, не факт»); «что ты видел …» —
+    # опыт глазами с источником «из изображений». Идёт после
+    # выслушивания: назвали картинку («кот1 это кот») — знание уже
+    # написано, вопрос о ней видит его; до обратной цепочки —
+    # увиденный класс точнее оглядки по встречаемости слов.
+    seen = visionmind.reply(phrase, state)
+    if seen is not None:
+        return seen[0], seen[1], seen[2], "факт"
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)
