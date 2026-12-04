@@ -205,7 +205,7 @@ def check_imagefeed() -> None:
             ppm.build(16, 16, _blue(16, 16, 4)))
         (root / "опыт" / "большая.ppm").write_bytes(
             ppm.build(500, 500, _solid(1, 210, 20, 20) * 250000))
-        (root / "опыт" / "фото.jpg").write_bytes("мусор".encode("utf-8"))
+        (root / "опыт" / "фото.webp").write_bytes("мусор".encode("utf-8"))
         (root / "опыт" / "битая.ppm").write_bytes("не картинка".encode("utf-8"))
         state = AppState(ram=True)
         report = filefeed.read_new(state)
@@ -222,7 +222,7 @@ def check_imagefeed() -> None:
                "по сетке" in report and "из 250 000" in report,
                report[:300])
         expect("папка: чужой формат честно не понят",
-               "фото.jpg" in report and "не понимаю формат" in report,
+               "фото.webp" in report and "не понимаю формат" in report,
                report[:300])
         expect("папка: битая картинка честно названа",
                "битая.ppm" in report and "не смог посмотреть" in report,

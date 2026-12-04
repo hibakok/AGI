@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Загрузка картинки: реестр форматов и один вход ветви — этапы 74–75, R7.
+"""Загрузка картинки: реестр форматов и один вход ветви — этапы 74–81, R7.
 
 Реестр суффиксов ветви восприятия: какой файл какая ветвь разбирает.
-Сейчас — PPM (P3/P6, ppm.py), BMP (24 бита, bmp.py) и PNG (8-битные
+Сейчас — PPM (P3/P6, ppm.py), BMP (24 бита, bmp.py), PNG (8-битные
 типы с фильтрами 0–4 и чересстрочностью Adam7, png.py — zlib
-стандартной библиотеки); новые форматы добавляются строкой
-в DECODERS — как команды в реестр console/commands.py: одно место,
-один вход.
+стандартной библиотеки) и JPEG (ч/б и цветной, jpeg.py — этапы 81–82);
+новые форматы добавляются строкой в DECODERS — как команды в реестр
+console/commands.py: одно место, один вход.
 
 load — единственная дверь в ветвь для ядра (filefeed читает файлы
 опыта): прочитать байты (system.files.read_bytes — надёжно, None
 при ошибке), узнать формат по суффиксу (мгновенно, содержимое
 не трогается), взять сетку (frame.plan — по заголовку, до разбора
-пикселей) и декодировать только нужное. Сторонние форматы (JPEG, WebP)
+пикселей) и декодировать только нужное. Сторонние форматы (WebP, GIF)
 и нечитаемые файлы — None: вызывающий честно скажет «не смог
 посмотреть», не выдумав картинку.
 """
@@ -22,14 +22,17 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from ..system import files
-from . import bmp, frame, png, ppm
+from . import bmp, frame, jpeg, png, ppm
 
 # Реестр декодеров: суффикс (маленькими буквами) -> модуль ветви.
 # Новый формат — строка здесь + модуль рядом (методика, раздел 7).
+# У JPEG два суффикса (.jpg/.jpeg), модуль один.
 DECODERS: Dict[str, Callable] = {
     ".ppm": ppm,
     ".bmp": bmp,
     ".png": png,
+    ".jpg": jpeg,
+    ".jpeg": jpeg,
 }
 
 
@@ -50,7 +53,7 @@ def _head(data: bytes, module) -> Optional[tuple]:
         return None
     if module is ppm:
         _magic, width, height, _top, _pos = found
-    elif module is png:
+    elif module is png or module is jpeg:
         width, height = found
     else:
         width, height, _offset = found

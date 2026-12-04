@@ -215,7 +215,7 @@ def check_unknown_entries() -> None:
 
     root = _folder()
     try:
-        _write(root, "фото.jpg", "не текст — бинарный мусор")
+        _write(root, "фото.webp", "не текст — бинарный мусор")
         (root / "опыт" / "архив").mkdir()
         _write(root, "битый.txt", "старый текст не в UTF-8")
         # Портим кодировку честно: перезаписываем байтами CP1251.
@@ -224,7 +224,7 @@ def check_unknown_entries() -> None:
         state = AppState(ram=True)
         report = filefeed.read_new(state)
         expect("незнакомое: чужой формат назван",
-               "фото.jpg" in report and "пока не понимаю формат" in report,
+               "фото.webp" in report and "пока не понимаю формат" in report,
                report[:300])
         expect("незнакомое: папка названа папкой",
                "архив" in report and "это папка, а не файл" in report,

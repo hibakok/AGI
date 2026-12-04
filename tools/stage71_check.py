@@ -360,16 +360,17 @@ def check_status_and_unknown() -> None:
         reply = commands.try_handle("статус", state)
         expect("статус: таблицы считаются «из файлов»",
                "из файлов: 2" in reply, reply[:250])
-        _write(root, "фото.jpg", "мусор")
+        _write(root, "фото.webp", "мусор")
         report = filefeed.read_new(state)
-        # Этапы 74+75: список честных форматов вырос — картинки .bmp/.png/.ppm
-        # тоже читаются, сообщение называет их (проверка обновлена
-        # вместе с сообщением — таково же правило карточек CODE_MAP).
+        # Этапы 74+75+81: список честных форматов вырос — картинки
+        # .bmp/.jpeg/.jpg/.png/.ppm читаются, сообщение называет их
+        # (проверка обновлена вместе с сообщением — таково же правило
+        # карточек CODE_MAP).
         expect("незнакомое: чужой формат честно назван",
-               "фото.jpg" in report
+               "фото.webp" in report
                and "читаю тексты .txt, таблицы .csv/.tsv, "
                "структуры .json" in report
-               and "картинки .bmp/.png/.ppm" in report,
+               and "картинки .bmp/.jpeg/.jpg/.png/.ppm" in report,
                report[:250])
     finally:
         shutil.rmtree(root, ignore_errors=True)
