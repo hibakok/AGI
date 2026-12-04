@@ -13,6 +13,7 @@ from ..perception.album import Album
 from ..perception.soundlib import SoundLib
 from ..perception.videolib import VideoLib
 from ..system import paths
+from ..worlds.player import Player
 from .counters import Counters
 from .counterexamples import Counterexamples
 from .feed import Feed
@@ -115,6 +116,11 @@ class AppState:
         # по аудиотеке с источником «из звука»).
         self.soundlib = (SoundLib() if ram
                          else SoundLib(path=paths.soundlib_path()))
+        # Игрок мира-испытателя: опыт действия «состояние -> действие
+        # -> награда» в data/play.json (этап 101 docs/ROADMAP.md,
+        # ступень R13 — шаг 1: система играет серию партий и учится
+        # из попыток сама; улучшенные ходы переживают перезапуск).
+        self.player = Player() if ram else Player(path=paths.play_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

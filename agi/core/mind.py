@@ -26,7 +26,13 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerkind, cinemind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, soundmind, stated, text, topics, triples, unknownmap, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cinemind, composite, facts, factkind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, soundmind, stated, text, topics, triples, unknownmap, visionmind, wordfacts, wordsummary
+# Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
+# («почему» называет проигравшие источники) переехало в core/answerwhy.py;
+# старый код и проверки зовут mind._also_matched / mind._priority_note —
+# имена продолжают работать (прецедент — _lesson_reply этапа 55).
+_also_matched = answerwhy.also_matched
+_priority_note = answerwhy.priority_note
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -83,77 +89,6 @@ def answered(phrase: str, state: AppState) -> bool:
     close_answered).
     """
     return not no_answer(think_with_source(phrase, state)[1])
-
-
-# Короткие имена источников ответа — для объяснения конфликтов («почему»):
-# именительный падеж (кто главнее) и родительный (главнее чего).
-_SOURCE_TITLES = {
-    "урок": "уроки",
-    "правило": "правила",
-    "факт": "факты",
-    "журнал": "журнал",
-    "рефлекс": "рефлексы",
-}
-_SOURCE_GENITIVE = {
-    "урок": "уроков",
-    "правило": "правил",
-    "факт": "фактов",
-    "журнал": "журнала",
-    "рефлекс": "рефлексов",
-}
-
-
-def _also_matched(phrase: str, state: AppState,
-                  winner: str) -> List[Tuple[str, str]]:
-    """Другие источники, которые тоже подошли к фразе: (вид, пояснение).
-
-    Кирпичик этапа 9 docs/ROADMAP.md: приоритет источников фиксирован
-    (урок -> правило -> факт -> рефлекс), но выбор обязан объясняться.
-    Победивший вид (winner) в список не попадает; порядок списка — тот же
-    приоритет. Пояснения короткие: «ваше правило «когда погода»».
-
-    Сводка о слове (этап 15) — не конкуренция, а карта: всё, что она
-    могла бы назвать (факты и обратные цепочки), уже внутри неё,
-    а уроки и правила победили бы раньше цепочки. Поэтому победившая
-    сводка списком «подошло ещё» не обманывает — он пуст.
-    """
-    if winner == "сводка":
-        return []
-    found: List[Tuple[str, str]] = []
-    if winner != "урок" and state.lessons.lookup(phrase) is not None:
-        found.append(("урок", "ваш урок «{}»".format(text.normalize(phrase))))
-    if winner != "правило":
-        rule = state.scripts.lookup(phrase)
-        if rule is not None:
-            found.append(("правило", "ваше правило «когда {}»".format(rule[1])))
-    if winner != "факт":
-        fact = facts.fact_lookup(phrase, state)
-        if fact is not None:
-            found.append(("факт", "факт «{}»".format(fact[0])))
-        else:
-            reverse = facts.reverse_lookup(phrase, state)
-            if reverse is not None:
-                found.append(("факт", "факт по обратной цепочке: {}".format(reverse[1][0])))
-    if winner != "рефлекс":
-        words = set(text.normalize(phrase).split())
-        for reflex in REFLEXES:
-            if _matches(reflex, words):
-                found.append(("рефлекс", "рефлекс «{}»".format(reflex.name)))
-                break
-    return found
-
-
-def _priority_note(winner: str, others: List[Tuple[str, str]]) -> str:
-    """Пояснение приоритета: «уроки главнее правил и фактов».
-
-    Проигравшие перечисляются в порядке приоритета (кто ближе к победе —
-    тот первый), а не по алфавиту.
-    """
-    kinds = {kind for kind, _ in others}
-    losers = [_SOURCE_GENITIVE[kind]
-              for kind in ("урок", "правило", "факт", "рефлекс")
-              if kind in kinds]
-    return "{} главнее {}".format(_SOURCE_TITLES[winner], " и ".join(losers))
 
 
 def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
@@ -427,6 +362,14 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     watched = cinemind.reply(phrase, state)
     if watched is not None:
         return watched[0], watched[1], watched[2], "факт"
+    # Игра (этап 101, ступень R13 — шаг 1: действие как опыт): «поиграй»
+    # — серия партий в мире-испытателе, «как ты играешь» — честный
+    # рассказ об опыте действия с источником «из игры». Идёт после
+    # видео и звука (этаж один — время и действие как опыт), до
+    # оглядки: собственное действие точнее встречаемости слов.
+    played = gameplay.reply(phrase, state)
+    if played is not None:
+        return played[0], played[1], played[2], "факт"
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)

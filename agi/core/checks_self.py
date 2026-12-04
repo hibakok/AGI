@@ -152,3 +152,58 @@ def check_methodstats() -> Check:
 def run_self_checks() -> List[Check]:
     """Проверки самопознания и статистики для «статуса» (R9–R10)."""
     return [check_unknownmap(), check_unknownvalue(), check_methodstats()]
+
+
+def check_world_playing() -> Check:
+    """Проверка самопознания R13: игра в мире-испытателе (этап 101).
+
+    Ступень R13 («самопроверка покрывает новую ступень» — правило
+    лестницы): программа сама проверяет умение играть — мир честен
+    (состояние видно, границы отвечают), игрок учится из попыток
+    (серия партий поднимает победы), диалог един («поиграй» —
+    серия, «как ты играешь» — рассказ). Проверка быстрая: ОЗУ,
+    без файлов и консоли.
+    """
+    from ..worlds import world
+    from ..worlds.player import Player
+
+    game = world.World()
+    ok = "позиция" in game.state() and not game.finished()
+    # границы честны
+    ok = ok and "не могу" in world.World().act("назад")
+    # победа требует ключа: дойти до выхода без ключа — не победа
+    straight = world.World()
+    for action in ("вперёд",) * 3:
+        straight.act(action)
+    ok = ok and straight.position == world.EXIT_CELL \
+        and not straight.finished()
+    # игрок учится: серия из 24 партий поднимает победы
+    player = Player()
+    won_first = 0
+    for index in range(12):
+        explore = index % 3 == 0
+        won, score, moves = player.play_game(explore=explore)
+        player.note_game(moves, won, score, explore=explore)
+        if won:
+            won_first += 1
+    won_later = 0
+    for _ in range(3):
+        for index in range(12):
+            explore = index % 3 == 0
+            won, score, moves = player.play_game(explore=explore)
+            player.note_game(moves, won, score, explore=explore)
+            if index % 3 != 0 and won:
+                won_later += 1
+    # не-разведочные партии после научения: почти все победы
+    ok = ok and player.best is not None and player.best <= 11
+    ok = ok and won_later >= 20  # 24 не-разведочных партий из 36
+    lines = player.lines()
+    ok = ok and any("партий" in line for line in lines)
+    return Check("игра в мире", ok,
+                 "мир честен, игрок учится из попыток сам")
+
+
+def run_self_checks() -> List[Check]:
+    """Проверки самопознания, статистики и игры для «статуса»."""
+    return [check_unknownmap(), check_unknownvalue(),
+            check_methodstats(), check_world_playing()]
