@@ -155,15 +155,19 @@ def run_self_checks() -> List[Check]:
 
 
 def check_world_playing() -> Check:
-    """Проверка самопознания R13: игра в мире-испытателе (этап 101).
+    """Проверка самопознания R13: игра в мире-испытателе (этапы 101–103).
 
     Ступень R13 («самопроверка покрывает новую ступень» — правило
     лестницы): программа сама проверяет умение играть — мир честен
     (состояние видно, границы отвечают), игрок учится из попыток
     (серия партий поднимает победы), диалог един («поиграй» —
-    серия, «как ты играешь» — рассказ). Проверка быстрая: ОЗУ,
-    без файлов и консоли.
+    серия, «как ты играешь» — рассказ), вывод из опыта честен
+    (этап 102: «к победе ведёт путь — вывод из N попыток»),
+    совместная партия учит наблюдением (этап 103: путь человека
+    становится опытом игрока). Проверка быстрая: ОЗУ, без файлов
+    и консоли.
     """
+    from ..worlds import insights_game, joint
     from ..worlds import world
     from ..worlds.player import Player
 
@@ -199,8 +203,23 @@ def check_world_playing() -> Check:
     ok = ok and won_later >= 20  # 24 не-разведочных партий из 36
     lines = player.lines()
     ok = ok and any("партий" in line for line in lines)
+    # этап 102: вывод из опыта честен — путь настоящий, число попыток
+    lessons = insights_game.lessons(player)
+    ok = ok and any("Вывод из" in line and "попыток" in line
+                    for line in lessons)
+    # этап 103: учение наблюдением — путь человека становится опытом
+    fresh = Player()
+    joint.start(fresh)
+    for one in ("вперёд", "вперёд", "вперёд", "вправо", "вправо",
+                "вправо", "возьми", "влево", "влево", "влево"):
+        if fresh.game is None:
+            break
+        joint.human_move(fresh, one)
+    ok = ok and fresh.games == 1 and fresh.best == 10
+    won, score, _moves = fresh.play_game()
+    ok = ok and won and score <= 10
     return Check("игра в мире", ok,
-                 "мир честен, игрок учится из попыток сам")
+                 "мир честен, игрок учится из попыток и наблюдения")
 
 
 def run_self_checks() -> List[Check]:
