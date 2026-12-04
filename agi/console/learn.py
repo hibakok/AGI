@@ -92,7 +92,7 @@ def zones_word(state: AppState, query: str) -> str:
     lines += ["— {} (спрашивали {})".format(phrase, _times_word(count))
               for phrase, count in found]
     lines.append("")
-    lines.append("Как закрыть: «научи <фраза> = <ответ>» или «когда <слова> = <ответ>»")
+    lines.append("Как закрыть: просто скажите мне ответ; правило — «когда <слова> = <ответ>»")
     lines.append("      (правило закрывает сразу все зоны, где есть эти слова)")
     return "\n".join(lines)
 
@@ -276,9 +276,9 @@ def repeated_hint(state: AppState, phrase: str, asked: int) -> str:
     if asked < 2:
         return ""
     key = text.normalize(phrase)
-    hint = ("Вы спрашиваете «{}» уже {} — научите: «научи {} = ответ» "
+    hint = ("Вы спрашиваете «{}» уже {} — просто скажите мне ответ "
             "(весь список пробелов — «чему научиться»)."
-            .format(key, _times_word(asked), key))
+            .format(key, _times_word(asked)))
     candidate = rule_candidate(state, key)
     if candidate:
         hint += "\n" + candidate
@@ -307,9 +307,9 @@ def hot_zone_line(state: AppState) -> str:
     phrase, count = top[0]
     if count < 2:
         return ""
-    line = ("Меня уже спрашивали: «{}» — {}. Научите: «научи {} = ответ» "
+    line = ("Меня уже спрашивали: «{}» — {}. Просто скажите мне ответ "
             "(остальные пробелы — «чему научиться»)."
-            .format(phrase, _times_word(count), phrase))
+            .format(phrase, _times_word(count)))
     candidate = rule_candidate(state, phrase)
     if candidate:
         line += "\n" + candidate

@@ -69,7 +69,8 @@ def check_inherit_reply() -> None:
     expect("ответ: соседи-свидетели названы",
            "«москва» и «париж»" in reply, reply)
     expect("ответ: честная пометка вывода",
-           "Вывод, не факт" in reply and "научите" in reply, reply)
+           "Вывод, не факт" in reply
+           and "просто скажите мне" in reply, reply)
     expect("ответ: причина называет структуру",
            reason.startswith("наследование по структуре"), reason)
     expect("ответ: уверенность «не уверен»",

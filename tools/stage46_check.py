@@ -55,7 +55,7 @@ def check_quiet_brick() -> None:
     line = repl.quiet_insight(state)
     expect("пересмотр: закономерность — строкой кандидата",
            "Я заметил закономерность" in line
-           and "запомни берлин = столица …" in line, line)
+           and "берлин это столица" in line, line)
     expect("пересмотр: показанное слово запомнено",
            state.insights.known("берлин"), str(state.insights.words()))
     expect("пересмотр: повторный вызов молчит (анти-повтор)",
@@ -75,7 +75,7 @@ def check_parting_keeps() -> None:
     line = repl.parting_insight(state)
     expect("прощание: кандидат звучит как раньше (этап 44)",
            "Я заметил закономерность" in line
-           and "запомни берлин = столица …" in line, line)
+           and "берлин это столица" in line, line)
     expect("прощание: слово запомнено после показа",
            state.insights.known("берлин"), str(state.insights.words()))
     expect("прощание: второй вызов молчит (анти-повтор)",
@@ -197,7 +197,7 @@ def check_midmeeting_e2e() -> None:
                live.stdout.count("Я заметил закономерность") == 1,
                str(live.stdout.count("Я заметил закономерность")))
         expect("сквозная: зовёт научить именно слово",
-               "запомни берлин = столица …" in live.stdout, live.stdout[-400:])
+               "берлин это столица" in live.stdout, live.stdout[-400:])
     finally:
         if saved is None:
             del os.environ["AGI_DATA"]

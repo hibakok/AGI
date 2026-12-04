@@ -59,7 +59,7 @@ def check_insight_brick() -> None:
     line = learn.insight_line(state)
     expect("карта: закономерность — строкой кандидата",
            "Я заметил закономерность" in line
-           and "запомни берлин = столица …" in line, line)
+           and "берлин это столица" in line, line)
     expect("карта: показанное слово запомнено",
            state.insights.known("берлин"), str(state.insights.words()))
     expect("карта: повторный вызов молчит (анти-повтор)",
@@ -212,7 +212,7 @@ def check_map_e2e() -> None:
         first = run_program("чему научиться\nвыход\n")
         expect("сквозная: кандидат-факт в карте вживую",
                "Я заметил закономерность" in first.stdout
-               and "запомни берлин = столица …" in first.stdout,
+               and "берлин это столица" in first.stdout,
                first.stdout[:600])
         expect("сквозная: кандидат над списком зон",
                first.stdout.find("Я заметил закономерность")

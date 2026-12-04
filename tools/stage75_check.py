@@ -101,8 +101,10 @@ def check_honesty() -> None:
     cut = good[:len(good) - 12]  # обрезали IEND
     expect("png: без IEND — None", png.decode(cut) is None)
 
-    # Подделка IHDR с ВЕРНЫМ CRC: чересстрочность и глубина 16 —
-    # декодер обязан отказаться честно (данные после IHDR те же).
+    # Подделка IHDR с ВЕРНЫМ CRC: глубина 16 и неизвестный метод
+    # чересстрочности (2 — не бывает) — декодер обязан отказаться
+    # честно (данные после IHDR те же). Сама чересстрочность Adam7
+    # (1) с этапа 79 ПОНИМАЕТСЯ — её проверки живут в stage79_check.
     idat_start = good.index(b"IDAT") - 4
     tail = good[idat_start:]
 
@@ -113,8 +115,8 @@ def check_honesty() -> None:
                 + struct.pack(">I", zlib.crc32(b"IHDR" + body) & 0xFFFFFFFF)
                 + tail)
 
-    expect("png: чересстрочность не поддерживается — None",
-           png.decode(_forged(8, 1)) is None)
+    expect("png: неизвестная чересстрочность (2) — None",
+           png.decode(_forged(8, 2)) is None)
     expect("png: глубина 16 бит — None", png.decode(_forged(16, 0)) is None)
 
     huge = png.build(800, 700, _solid(1, 1, 2, 3) * 560000)

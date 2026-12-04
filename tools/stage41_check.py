@@ -111,7 +111,7 @@ def check_candidate_line() -> None:
     expect("строка: источник — факт пользователя",
            "«города = москва париж берлин»" in line, line)
     expect("строка: гипотеза зовёт научить",
-           "запомни берлин = столица …" in line, line)
+           "берлин это столица" in line, line)
     expect("строка: без закономерностей — пустая",
            review.candidate_line(Memory()) == "", "")
 
@@ -181,7 +181,7 @@ def check_banner_e2e() -> None:
         expect("сквозная: кандидат-факт в баннере",
                "Я заметил закономерность" in live.stdout
                and "«москва» и «париж»" in live.stdout
-               and "запомни берлин = столица …" in live.stdout,
+               and "берлин это столица" in live.stdout,
                live.stdout[:600])
         expect("сквозная: баннер не путает слово и признак",
                "а «берлин» стоит с ними в одном списке" in live.stdout,

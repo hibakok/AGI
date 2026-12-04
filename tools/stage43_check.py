@@ -149,7 +149,7 @@ def check_line_skip() -> None:
     expect("строка: текст этапа 41 прежний",
            "«москва» и «париж»" in line
            and "«города = москва париж берлин»" in line
-           and "запомни берлин = столица …" in line, line)
+           and "берлин это столица" in line, line)
     expect("строка: skip поднятого — пустая (баннер молчит)",
            review.candidate_line(state.memory, skip={"берлин"}) == "", "")
 
@@ -206,7 +206,7 @@ def check_banner_e2e() -> None:
         first = run_program("выход\n")
         expect("сквозная: первый запуск — кандидат в баннере",
                "Я заметил закономерность" in first.stdout
-               and "запомни берлин = столица …" in first.stdout,
+               and "берлин это столица" in first.stdout,
                first.stdout[:600])
         with open(os.path.join(folder, "insights.json"),
                   encoding="utf-8") as file:
@@ -235,7 +235,7 @@ def check_banner_e2e() -> None:
         third = run_program("выход\n")
         expect("сквозная: новая закономерность поднимается",
                "Я заметил закономерность" in third.stdout
-               and "запомни юпитер = красная планета …" in third.stdout,
+               and "юпитер это красная планета»" in third.stdout,
                third.stdout[:600])
         expect("сквозная: старая не повторяется",
                "а «берлин» стоит" not in third.stdout, third.stdout[:600])

@@ -128,7 +128,7 @@ def check_analogy_texts() -> None:
     note = analogy.addition(state.memory, "какао")
     expect("тексты: дополнение называет признак без хвоста",
            "с признаком «напиток»." in note
-           and "«запомни какао = напиток …»" in note, note)
+           and "«какао это напиток»" in note, note)
     reply, reason, _confidence = analogy.reply(state.memory, "какао")
     expect("тексты: ответ — «возможно, напиток», не «напиток из»",
            "Возможно, и «какао» — напиток?" in reply

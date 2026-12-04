@@ -135,7 +135,7 @@ def check_known_words() -> Check:
     reply, reason, confidence = mind.think_with_source("что такое красная планета", state)
     ok = "Про «планета» я знаю: планета = небесное тело." in reply
     ok = ok and "А про «красная» — не знаю." in reply
-    ok = ok and "научи что такое красная планета = ответ" in reply
+    ok = ok and "Скажите мне ответ целиком" in reply
     ok = ok and reason == "знакомые слова фразы: планета"
     ok = ok and confidence == "не уверен"
     # Кирпичики wordfacts: подбор слов и поиск по одному слову.

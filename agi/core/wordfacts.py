@@ -182,8 +182,9 @@ def word_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
     if unknown:
         lines.append("А про {} — не знаю.".format(
             ", ".join("«{}»".format(word) for word in unknown)))
-    lines.append("Научи меня целиком: «научи {} = ответ».".format(
-        text.normalize(phrase)))
+    # Этап 80 (изъятие команд из подсказок): зов пути потока, не команды.
+    lines.append("Скажите мне ответ целиком — я запомню его "
+                "из разговора.")
     reason = "знакомые слова фразы: {}".format(
         ", ".join(key for key, _value, _via, _form in facts))
     return "\n".join(lines), reason, "не уверен"

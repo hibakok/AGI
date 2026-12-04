@@ -155,7 +155,7 @@ def check_gaps_commands() -> None:
     for phrase in ("фраза один", "фраза два", "фраза три"):
         reply, reason, _ = repl_learn(phrase, hint_state)
     expect("зоны: авто-подсказка после трёх фраз",
-           "научите меня" in reply, reply[:200])
+           "просто скажите мне ответы" in reply, reply[:200])
     expect("зоны: подсказка ссылается на «чему научиться»",
            "чему научиться" in reply, reply[:200])
     # «статус» и «дневник» видят зоны.

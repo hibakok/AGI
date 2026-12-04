@@ -136,7 +136,9 @@ def check_honesty() -> None:
     expect("палитра: индекс вне таблицы — None",
            png.decode(one) is None, "")
 
-    # Прежние честные границы живы: чересстрочность, 16 бит, битый CRC.
+    # Прежние честные границы живы: 16 бит, битый CRC; чересстрочность
+    # с этапа 79 ПОНИМАЕТСЯ (Adam7 — stage79_check), честный отказ
+    # остался для неизвестного метода (2 — не бывает).
     good = png.build(4, 4, [_RED] * 16)
     idat_start = good.index(b"IDAT") - 4
     tail = good[idat_start:]
@@ -148,8 +150,8 @@ def check_honesty() -> None:
                 + struct.pack(">I", zlib.crc32(b"IHDR" + body) & 0xFFFFFFFF)
                 + tail)
 
-    expect("палитра: чересстрочность по-прежнему — None",
-           png.decode(_forged(8, 1)) is None, "")
+    expect("палитра: неизвестная чересстрочность (2) — None",
+           png.decode(_forged(8, 2)) is None, "")
     expect("палитра: 16 бит по-прежнему — None",
            png.decode(_forged(16, 0)) is None, "")
     broken = bytearray(good)

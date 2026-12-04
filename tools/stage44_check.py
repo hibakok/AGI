@@ -46,7 +46,7 @@ def check_insight_brick() -> None:
     line = repl.parting_insight(state)
     expect("пересмотр: новая закономерность — строкой кандидата",
            "Я заметил закономерность" in line
-           and "запомни берлин = столица …" in line, line)
+           and "берлин это столица" in line, line)
     expect("пересмотр: показанное слово запомнено",
            state.insights.known("берлин"), str(state.insights.words()))
     expect("пересмотр: второй пересмотр молчит (анти-повтор)",
@@ -71,7 +71,7 @@ def check_farewell_path() -> None:
     expect("путь: прощание несёт тихий пересмотр",
            once.startswith("До встречи!")
            and "Я заметил закономерность" in once
-           and "запомни берлин = столица …" in once, once[-300:])
+           and "берлин это столица" in once, once[-300:])
 
     both = _facts_state()
     repl_learn("сколько стоит кофе", both)
@@ -132,7 +132,7 @@ def check_farewell_e2e() -> None:
                first.returncode == 0, first.stderr.strip()[:200])
         expect("сквозная: тихий пересмотр в живом прощании",
                "Я заметил закономерность" in first.stdout
-               and "запомни берлин = столица …" in first.stdout,
+               and "берлин это столица" in first.stdout,
                first.stdout[-500:])
         with open(os.path.join(folder, "insights.json"),
                   encoding="utf-8") as file:
