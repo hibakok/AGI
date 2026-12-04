@@ -7,9 +7,11 @@
 форма слов урока) -> выводы (наследование, вывод из 2 фактов) ->
 выслушивание определений (этап 57, R5 — знание «из разговора» без
 команды) -> зрение (этап 74, R7 — картинки: класс, близость, «что
-ты видел») -> оглядка (обратная цепочка, знакомые слова, аналогия) ->
-рефлексы -> запасной ответ. Наученное пользователем всегда главнее
-вычисленного и услышанного; доказанное выводом — главнее выслушиваемого.
+ты видел») -> видео (этап 86, R8 — события во времени, источник
+«из видео») -> оглядка (обратная цепочка, знакомые слова, аналогия)
+-> рефлексы -> запасной ответ.
+Наученное пользователем всегда главнее вычисленного и услышанного;
+доказанное выводом — главнее выслушиваемого.
 
 Если к фразе подошло несколько источников сразу, приоритет выбирает
 ответ (как и раньше), а причина дополнительно объясняет выбор: что ещё
@@ -24,7 +26,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerkind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerkind, cinemind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -401,6 +403,12 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     seen = visionmind.reply(phrase, state)
     if seen is not None:
         return seen[0], seen[1], seen[2], "факт"
+    # Видео (этап 86, R8 — шаг 2): «что происходит в видео X» — сцены
+    # со временем и именами по похожести на названные картинки, источник
+    # «из видео»; после зрения (классы готовы), до оглядки.
+    watched = cinemind.reply(phrase, state)
+    if watched is not None:
+        return watched[0], watched[1], watched[2], "факт"
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)

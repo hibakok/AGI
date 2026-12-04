@@ -111,12 +111,14 @@ def image_class(state: AppState, name: str) -> Optional[str]:
     return None
 
 
-def _classes(state: AppState) -> Dict[str, List[str]]:
+def classes(state: AppState) -> Dict[str, List[str]]:
     """Классы названных картинок: «класс -> имена картинок».
 
     Обходит альбом и спрашивает память о каждом имени: класс назван —
     картинка класса. Неназванные картинки в карту не попадают —
-    их дело классификация, а не список.
+    их дело классификация, а не список. Публичный кирпичик ветви
+    зрения (этап 86, R8 — шаг 2): им пользуется и мышление о видео
+    (cinemind) — классы одни на всё зрение, картинки и сцены.
     """
     result: Dict[str, List[str]] = {}
     for name in state.album.names():
@@ -194,28 +196,46 @@ def _alike_line(one: Tuple[List[float], Optional[List[float]]],
     return features.distance(one_color, other_color, one_form, other_form)
 
 
-def _nearest(state: AppState, name: str, classes: Dict[str, List[str]]
-             ) -> Optional[Tuple[float, str, str]]:
-    """Ближайший класс картинки: (близость, класс, имя соседа) / None.
+def nearest_vector(state: AppState, vector: List[float],
+                   classes: Dict[str, List[str]]
+                   ) -> Optional[Tuple[float, str, str]]:
+    """Ближайший класс вектора признаков: (близость, класс, имя) / None.
 
-    Перебирает названные картинки всех классов и выбирает самую
-    близкую по признакам (цвет + форма, этап 76); класс этой картинки
-    и есть ответ. Двух классов нет — None (одного мало: он узнает
-    что угодно).
+    Публичный кирпичик ветви зрения (этап 86, R8 — шаг 2): вектор —
+    плоские признаки «цвет + форма» (как запись альбома); мышление
+    о видео сравнивает так кадры-представители сцен с названными
+    картинками — одна мера на всё зрение. Двух классов нет — None
+    (одного мало: он узнает что угодно).
     """
     if len(classes) < 2:
         return None
-    vector = _pair(state, name)
+    one = (vector[:features.SIZE], vector[features.SIZE:])
     best: Optional[Tuple[float, str, str]] = None
     for kind, members in classes.items():
         for member in members:
             other = _pair(state, member)
             if other is None:
                 continue  # признаков нет — не сосед (потолок альбома)
-            alike = _alike_line(vector, other)
+            alike = _alike_line(one, other)
             if best is None or alike < best[0]:
                 best = (alike, kind, member)
     return best
+
+
+def _nearest(state: AppState, name: str,
+             classes: Dict[str, List[str]]
+             ) -> Optional[Tuple[float, str, str]]:
+    """Ближайший класс картинки: (близость, класс, имя соседа) / None.
+
+    Перебирает названные картинки всех классов и выбирает самую
+    близкую по признакам (цвет + форма, этап 76); класс этой картинки
+    и есть ответ. Кирпичик собран из общих: признаки картинки из альбома
+    + nearest_vector (одна логика сравнения на всё зрение).
+    """
+    vector = state.album.features(name)
+    if vector is None:
+        return None
+    return nearest_vector(state, vector, classes)
 
 
 def _kind_confidence(kind: str) -> str:
@@ -278,24 +298,24 @@ def _classify_reply(name: str, state: AppState) -> Tuple[str, str, str]:
     мало даже при идеальной близости — в ответе сказано честно, от
     чего зависит уверенность.
     """
-    classes = _classes(state)
-    if not classes:
+    known = classes(state)
+    if not known:
         stem = spoken_forms(name)[-1] if spoken_forms(name) else name
         return ("Картинку «{}» я видел, но классы картинок мне ещё "
                 "не назвали — скажите «{} это …», и я начну узнавать "
                 "похожие.".format(name, stem),
                 "изображение без классов: альбом есть, знаний о нём нет",
                 "не уверен")
-    found = _nearest(state, name, classes)
+    found = _nearest(state, name, known)
     if found is None:
-        only = list(classes)[0]
+        only = list(known)[0]
         return ("«{}» я пока не узнаю: знаю только один класс картинок "
                 "— «{}». Назовите хотя бы ещё один, и я начну угадывать "
                 "по похожести.".format(name, only),
                 "изображение: один класс — сравнивать не с чем",
                 "не уверен")
     alike, kind, member = found
-    examples = len(classes[kind])
+    examples = len(known[kind])
     strong = alike <= STRONG_ALIKE and examples >= MIN_EXAMPLES
     confidence = "скорее уверен" if strong else "не уверен"
     close = round((1.0 - alike) * 100)
@@ -321,12 +341,12 @@ def _seen_reply(state: AppState, word: Optional[str]) -> Tuple[str, str, str]:
     честно «не видел», известные классы названы: человек видит, куда
     смотрели глаза.
     """
-    classes = _classes(state)
+    known = classes(state)
     total = state.album.count()
     if word is not None:
-        found = _class_word_match(word, classes)
+        found = _class_word_match(word, known)
         if found is not None:
-            members = classes[found]
+            members = known[found]
             names = ", ".join("«{}»".format(one) for one in members)
             return ("Про «{}» я видел {} {} — {} (из изображений).".format(
                         found, len(members),
@@ -341,36 +361,36 @@ def _seen_reply(state: AppState, word: Optional[str]) -> Tuple[str, str, str]:
             return ("Картинок я ещё не видел — положите их в папку "
                     "опыта (data/опыт), и я посмотрю.",
                     "из изображений: альбом пуст", "скорее уверен")
-        if not classes:
+        if not known:
             return ("Я видел {} {}, но классы мне ещё не назвали — "
                     "скажите «имя это …».".format(
                         total, plural(total, "картинку", "картинки",
                                       "картинок")),
                     "изображения без классов: альбом есть, знаний нет",
                     "не уверен")
-        known = ", ".join("«{}»".format(one) for one in classes)
+        known_names = ", ".join("«{}»".format(one) for one in known)
         return ("Картинок с классом «{}» я не видел. Знаю классы: "
-                "{}.".format(word, known),
+                "{}.".format(word, known_names),
                 "изображения: класс «{}» не назван".format(word),
                 "не уверен")
     # Голое «что ты видел»: всё зрение одним списком.
     if total == 0:
         return ("Картинок я ещё не видел — положите их в папку "
                 "опыта (data/опыт), и я посмотрю.",
-                "из изображений: альбом пуст", "скорее уверен")
-    if not classes:
+                "изображения: альбом пуст", "скорее уверен")
+    if not known:
         return ("Я видел {} {}, но классы мне ещё не назвали.".format(
                     total, plural(total, "картинку", "картинки",
                                   "картинок")),
                 "изображения без классов: альбом есть, знаний нет",
                 "не уверен")
     parts = ["{} — {}".format(kind, len(members))
-             for kind, members in classes.items()]
+             for kind, members in known.items()]
     return ("Я видел {} {}: {} (из изображений).".format(
                 total, plural(total, "картинку", "картинки", "картинок"),
                 ", ".join(parts)),
             "из изображений: {} классов, {} {}".format(
-                len(classes), total,
+                len(known), total,
                 plural(total, "картинка", "картинки", "картинок")),
             "скорее уверен")
 

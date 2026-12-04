@@ -226,8 +226,8 @@ def check_unknown_entries() -> None:
         expect("незнакомое: чужой формат назван",
                "фото.webp" in report and "пока не понимаю формат" in report,
                report[:300])
-        expect("незнакомое: папка названа папкой",
-               "архив" in report and "это папка, а не файл" in report,
+        expect("незнакомое: папка без кадров честно названа",
+               "архив" in report and "это папка без кадров" in report,
                report[:300])
         expect("незнакомое: не-UTF8 честно назван",
                "битый.txt" in report and "UTF-8" in report, report[:300])

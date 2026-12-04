@@ -10,6 +10,8 @@ from __future__ import annotations
 import time
 
 from ..perception.album import Album
+from ..perception.soundlib import SoundLib
+from ..perception.videolib import VideoLib
 from ..system import paths
 from .counters import Counters
 from .counterexamples import Counterexamples
@@ -85,6 +87,20 @@ class AppState:
         # из папки опыта сама становится опытом; признаки переживают
         # перезапуск, классификация сравнивает с прежними встречами).
         self.album = Album() if ram else Album(path=paths.album_path())
+        # Видеотека увиденных видео: «имя -> сцены и признаки кадров»
+        # в data/video.json (этап 85 docs/ROADMAP.md, ступень R8 — шаг 1:
+        # папка кадров из папки опыта — временнóй поток; сцены
+        # переживают перезапуск, вопросы о событиях видео ответят
+        # по видеотеке с источником «из видео»).
+        self.videolib = (VideoLib() if ram
+                         else VideoLib(path=paths.videolib_path()))
+        # Аудиотека услышанных звуков: «имя -> громкости, отрезки, паузы»
+        # в data/sound.json (этап 87 docs/ROADMAP.md, ступень R8 — шаг 3:
+        # WAV из папки опыта — временной поток громкости; отрезки
+        # переживают перезапуск, вопросы о событиях звука ответят
+        # по аудиотеке с источником «из звука»).
+        self.soundlib = (SoundLib() if ram
+                         else SoundLib(path=paths.soundlib_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

@@ -47,7 +47,16 @@ passage._absorb — тот же). Шаг 2а (этап 72) — структур�
 (imagefeed.read_image — реестр форматов у image.DECODERS: .ppm,
 .bmp, .png, .jpg/.jpeg) — признаки в альбом, классы называются
 в разговоре, список прочитанных — тот же (feed.note внутри
-imagefeed.read_image).
+imagefeed.read_image). Шаг этапа 85 (ступень R8 — шаг 1): ПАПКА
+кадров — видео (perception/video.py: кадры по порядку имён, время —
+порядок; сцены — устоявшаяся смена картинки), читает videofeed.
+read_video — сцены и признаки кадров в видеотеку, свой потолок
+MAX_VIDEOS (кадров много — видео тяжелей картинки), метки папки —
+как у файла (сумма размеров кадров и самая поздняя правка: кадр
+добавили или поменяли — видео новое). Шаг этапа 87 (ступень R8 —
+шаг 3): звук (WAV) читает ветвь восприятия (perception/wav.listen —
+окна громкости, отрезки, паузы), память — аудиотека (soundlib),
+общий потолок MAX_FILES (звук лёгкий, одиночный файл).
 
 Модуль — ветвь мышления (как passage.py): знает files, paths, factkind,
 passage, tabfeed, jsonfeed и AppState; ни про консоль (строка для баннера собирается
@@ -61,8 +70,9 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from ..perception import video
 from ..system import files, paths
-from . import factkind, imagefeed, jsonfeed, passage, tabfeed
+from . import factkind, imagefeed, jsonfeed, passage, soundfeed, tabfeed, videofeed
 from .state import AppState
 
 # Какой файл шаг 1 понимает: текстовый (.txt, любой регистр). Формат
@@ -180,14 +190,31 @@ def read_new(state: AppState) -> str:
     texts: List[Tuple[Path, Tuple[int, float]]] = []
     tables: List[Tuple[Path, Tuple[int, float], str]] = []
     structures: List[Tuple[Path, Tuple[int, float]]] = []
+    sounds: List[Tuple[Path, Tuple[int, float]]] = []
     pictures: List[Tuple[Path, Tuple[int, float]]] = []
+    videos: List[Tuple[Path, Tuple[int, float]]] = []
     unknown: List[Tuple[str, str]] = []
     for entry in entries:
         stamp = _stamp(entry)
         if stamp is None:
             unknown.append((entry.name, "не смог прочитать"))
         elif entry.is_dir():
-            unknown.append((entry.name, "это папка, а не файл"))
+            # Видео-папка кадров (этап 85, R8 — шаг 1): папка
+            # с кадрами — временнóй поток, метки свои (сумма размеров
+            # кадров и самая поздняя правка: кадр добавили или
+            # поменяли — видео новое). Папка без кадров — честно
+            # «не понял», а не пустое видео.
+            if video.is_video(entry):
+                marks = video.folder_stamp(entry)
+                if marks is None:
+                    unknown.append((entry.name, "не смог прочитать"))
+                elif state.feed.is_new(entry.name, marks[0], marks[1]):
+                    videos.append((entry, marks))
+            else:
+                unknown.append((entry.name,
+                                "это папка без кадров — видео не узнаю; "
+                                "картинки-кадры (PPM, BMP, PNG, JPEG) "
+                                "кладите внутрь, порядок — имена файлов"))
         elif entry.suffix.lower() == TEXT_SUFFIX:
             if state.feed.is_new(entry.name, stamp[0], stamp[1]):
                 texts.append((entry, stamp))
@@ -198,6 +225,13 @@ def read_new(state: AppState) -> str:
         elif entry.suffix.lower() == jsonfeed.JSON_SUFFIX:
             if state.feed.is_new(entry.name, stamp[0], stamp[1]):
                 structures.append((entry, stamp))
+        elif entry.suffix.lower() in soundfeed.SOUND_SUFFIXES:
+            # Звук (этап 87, R8 — шаг 3): WAV — одиночный файл, потолок
+            # общий с текстами и картинками (лёгкий), разбор — ветвь
+            # восприятия (perception/wav.listen: окна громкости,
+            # отрезки, паузы), память — аудиотека.
+            if state.feed.is_new(entry.name, stamp[0], stamp[1]):
+                sounds.append((entry, stamp))
         elif entry.suffix.lower() in imagefeed.IMAGE_SUFFIXES:
             # Картинки (этап 74, R7 — шаг 1): suffix узнаёт ветвь
             # восприятия (image.DECODERS), смотрит imagefeed.read_image
@@ -230,11 +264,26 @@ def read_new(state: AppState) -> str:
         line, file_disputes = jsonfeed.read_json(path, stamp, state)
         lines.append(line)
         disputes += file_disputes
+    # Звуки (этап 87, R8 — шаг 3): WAV — общий потолок с текстами
+    # и картинками (звук лёгкий); отрезки громкости и паузы —
+    # в аудиотеку, смысл назовёт человек в разговоре.
+    for path, stamp in sounds[:MAX_FILES]:
+        line, file_disputes = soundfeed.read_sound(path, stamp, state)
+        lines.append(line)
+        disputes += file_disputes
     # Картинки (этап 74, R7 — шаг 1): PPM и BMP — тот же общий
     # потолок с текстами и таблицами; признаки — в альбом, знание
     # о классах приходит из разговора (visionmind).
     for path, stamp in pictures[:MAX_FILES]:
         line, file_disputes = imagefeed.read_image(path, stamp, state)
+        lines.append(line)
+        disputes += file_disputes
+    # Видео-папки (этап 85, R8 — шаг 1): свой потолок MAX_VIDEOS
+    # (кадров много — видео тяжелей картинки, общий потолок не делим);
+    # сцены и признаки кадров — в видеотеку, смысл сцен назовёт
+    # человек в разговоре (следующий шаг R8).
+    for path, marks in videos[:videofeed.MAX_VIDEOS]:
+        line, file_disputes = videofeed.read_video(path, marks, state)
         lines.append(line)
         disputes += file_disputes
     if not lines and not unknown:
@@ -256,6 +305,10 @@ def read_new(state: AppState) -> str:
         rest = len(pictures) - MAX_FILES
         lines.append("…и ещё {} {} — прочитаю в следующие встречи.".format(
             rest, passage.plural(rest, "файл", "файла", "файлов")))
+    if len(videos) > videofeed.MAX_VIDEOS:
+        rest = len(videos) - videofeed.MAX_VIDEOS
+        lines.append("…и ещё {} {} — посмотрю в следующие встречи.".format(
+            rest, passage.plural(rest, "видео", "видео", "видео")))
     if unknown:
         lines += ["— «{}»: {}.".format(name, why)
                   for name, why in unknown[:UNKNOWN_SHOWN]]
@@ -307,7 +360,10 @@ def _poll_entries() -> Optional[List[Tuple[str, int, float]]]:
     и порядком честности, что и при старте: фоновость не отдельный
     механизм, а тот же опрос в другой момент. Папки нет — None
     (нечего опрашивать); потолок времени не вышел — список готов
-    (больной диск честно молчит, следующий опрос дочитает).
+    (больной диск честно молчит, следующий опрос дочитает). Видео-
+    папка (этап 85) — метки кадров (та же пара «сумма размеров,
+    правка», что у полного опроса: одна пара на одну папку, иначе
+    опрос врал бы «новое» каждый раз).
     """
     folder = paths.experience_dir()
     try:
@@ -320,8 +376,14 @@ def _poll_entries() -> Optional[List[Tuple[str, int, float]]]:
         if time.monotonic() - started > POLL_SECONDS:
             return None  # больной диск — честное молчание
         stamp = _stamp(entry)
-        if stamp is None or entry.is_dir():
-            continue  # нечитаемое и папки — дело полного опроса (read_new)
+        if stamp is None:
+            continue
+        if entry.is_dir():
+            if video.is_video(entry):
+                marks = video.folder_stamp(entry)
+                if marks is not None:
+                    stamps.append((entry.name, marks[0], marks[1]))
+            continue  # папка без кадров — дело полного опроса (read_new)
         stamps.append((entry.name, stamp[0], stamp[1]))
     return stamps
 
