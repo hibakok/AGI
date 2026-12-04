@@ -1,7 +1,7 @@
 """Сборка приложения: создаёт состояние и запускает диалог."""
 from __future__ import annotations
 
-from .console import history, learn, repl, ui
+from .console import history, learn, remind, repl, ui
 from .core import filefeed, identity, review, unknownvalue
 from .core.state import AppState
 
@@ -12,7 +12,7 @@ def run() -> None:
     # Папка опыта (этап 70, ступень R6 — шаг 1: любые файлы как опыт):
     # файлы, положенные в data/опыт без всякой команды, читаются
     # ДО гигиены зон — файловое знание закрывает слепые зоны тем же
-    # кирпичиком, что и всё знание (learn.close_answered), и баннер
+    # кирпичиком, что и всё знание (remind.close_answered), и баннер
     # честно отчитывается, что прочитано и что выучено. Папка создаётся
     # сама (files.ensure_dir): пользователь просто кладёт файлы.
     experience = filefeed.read_new(state)
@@ -22,7 +22,12 @@ def run() -> None:
     # (тот же кирпичик, что у «запомни» и «синоним» — learn.close_
     # answered): «чему научиться» не тащит решённое из прошлого, баннер
     # честно сообщает число вычищенного.
-    closed = learn.close_answered(state)
+    # Этап 99 (ступень R11 — шаг 2): закрывается списком (remind.close_
+    # answered_list) — закрытые зоны идут и в напоминание по делу:
+    # тема, о которой спрашивали, теперь известна — Агни сам зовёт
+    # спросить («Вы спрашивали — теперь я знаю, спросите»).
+    closed_zones = remind.close_answered_list(state)
+    closed = len(closed_zones)
     # Обучение в момент диалога (этап 16): горячая зона — фраза, которую
     # спрашивали больше одного раза, — Агни сам поднимает при старте.
     # Сначала гигиена, потом горячая зона: показывается живая зона,
@@ -67,6 +72,13 @@ def run() -> None:
         thanks = "Моя цель выполнена: {} — спасибо!".format(
             ", ".join("«{}»".format(word) for word in closed_goals))
         goal = thanks + "\n" + goal if goal else thanks
+    # Этап 99 (ступень R11 — шаг 2): напоминания по делу — темы, которые
+    # спрашивали, закрылись знанием из другого источника (файл опыта,
+    # правка данных между встречами): Агни сам зовёт спросить теперь,
+    # когда ответ есть. Зоны, чьи слова уже закрыты благодарностью цели,
+    # не дублируются (remind.lines); всё закрыто целями или ничего не
+    # закрылось — блок молчит: напоминание не шумит.
+    reminded = remind.lines(closed_zones, closed_goals)
     valuable = "" if goal else unknownvalue.line(
         state, skip=state.insights.words())
     ui.print_banner(identity.intro(
@@ -82,6 +94,7 @@ def run() -> None:
         experience=experience,
         valuable=valuable,
         goal=goal,
+        reminded=reminded,
     ))
     repl.run(state)
     # Этап 28 (динамика развития во времени): итог встречи — в историю

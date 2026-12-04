@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from ..core import answerkind, factkind, text, triples
 from ..core.state import AppState
-from . import learn
+from . import remind  # закрытие зон — модуль remind (гигиена этапа 99)
 
 
 def _triple_reply(key: str, value: str) -> str:
@@ -42,11 +42,11 @@ def cmd_remember(args: str, state: AppState) -> str:
         x, y = sides
         state.memory.set_fact(triples.triple_key(x, y), y)
         state.counters.bump("факты пользователя")
-        closed = learn.close_answered(state)
+        closed = remind.close_answered(state)
         answer = "Запомнено (тройка): {}.".format(
             _triple_reply(triples.triple_key(x, y), y))
         if closed:
-            answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
+            answer += " Этот факт закрыл {}.".format(remind.closed_zones(closed))
         # Этап 61 (ступень R3 — шаг 3): новая тройка может спорить со
         # старой («кит это рыба» после «кит это млекопитающее» — разные
         # ключи памяти) — спор честно называется уже в подтверждении,
@@ -84,13 +84,13 @@ def cmd_remember(args: str, state: AppState) -> str:
     # подсказка «чему научиться» советует закрывать зоны фактами — теперь
     # они правда закрываются. Факт по одному слову зону не закрывает:
     # фраза целиком всё ещё без ответа (правило — mind.answered).
-    closed = learn.close_answered(state)
+    closed = remind.close_answered(state)
     answer = "Запомнено: {} = {}.".format(key, value)
     if was_inference and old_value is not None and old_value != value:
         answer += (" Мой вывод «{} = {}» откатан — теперь это ваш факт."
                    .format(key, old_value))
     if closed:
-        answer += " Этот факт закрыл {}.".format(learn.closed_zones(closed))
+        answer += " Этот факт закрыл {}.".format(remind.closed_zones(closed))
     # Этап 61: и пара может спорить — с тройкой о том же субъекте
     # («запомни кит = рыба» при «кит это млекопитающее»); тот же
     # кирпичик предупреждения, что у тройки.

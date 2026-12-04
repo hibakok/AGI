@@ -47,7 +47,7 @@ from __future__ import annotations
 
 from ..core import answerkind, filefeed, mind, review
 from ..core.state import AppState
-from . import commands, learn, reader, ui
+from . import commands, learn, reader, remind, ui
 
 # После скольких фраз без ответа Агни сам предлагает научить его
 # (авто-подсказка этапа 11 docs/ROADMAP.md; 0 — не предлагать).
@@ -135,7 +135,7 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     памяти до мышления (Memory.version растёт при каждой записи):
     мышление вписало знание (выслушанное определение, извлечённый
     текст, свой вывод) — зоны, которые теперь отвечаются, закрываются
-    тем же кирпичиком learn.close_answered, что у «запомни» и гигиены
+    тем же кирпичиком remind.close_answered, что у «запомни» и гигиены
     при старте (одно правило закрытия на все источники знания), и ответ
     честно называет число. Память не менялась — ответ не меняется.
     Этим же кирпичиком пользуется мастерская (tools/checklib.py,
@@ -143,7 +143,7 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     """
     if state.memory.version == before:
         return reply
-    closed = learn.close_answered(state)
+    closed = remind.close_answered(state)
     # Этап 98 (ступень R11 — шаг 1: собственные цели): наученное закрывает
     # не только зоны, но и ЦЕЛИ Агни — слово цели получило факт, цель
     # закрыта событием с благодарностью (одно правило закрытия на все
@@ -154,7 +154,7 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     parts = []
     if closed:
         parts.append("Новое знание закрыло {}.".format(
-            learn.closed_zones(closed)))
+            remind.closed_zones(closed)))
     if closed_goals:
         parts.append("Моя цель выполнена: {} — спасибо!".format(
             ", ".join("«{}»".format(word) for word in closed_goals)))
@@ -308,20 +308,37 @@ def background_feed(state: AppState) -> str:
     к ответу реплики: пользователь узнаёт о новом опыте сразу, не
     дожидаясь перезапуска. Новостей нет — пустая строка (тишина):
     фоновость не шумит. Файловое знание закрывает слепые зоны тем же
-    кирпичиком learn.close_answered, что и при старте (одно правило
+    кирпичиком remind.close_answered, что и при старте (одно правило
     закрытия на все источники).
+    Этап 99 (ступень R11 — шаг 2: напоминания по делу): файл — знание
+    «из другого источника» (не из уст пользователя в этой реплике) —
+    и закрытые им зоны Агни называет ПОИМЁННО с числом вопросов
+    («Вы спрашивали — теперь я знаю, спросите: …», remind.lines — тот
+    же кирпичик, что в баннере при старте: один текст на все моменты
+    показа); заодно закрываются и СОБСТВЕННЫЕ цели Агни (этап 98 —
+    одно правило закрытия целей на все источники и все моменты: гигиена
+    при старте, сказанное определение, фоновый файл) — событием
+    с благодарностью.
     """
     if not filefeed.poll(state):
         return ""
     report = filefeed.read_new(state)
-    closed = learn.close_answered(state)
+    closed = remind.close_answered_list(state)
+    closed_goals = state.owngoals.close_learned(state.memory)
+    lines = []
     if closed:
-        report = ("{}\nНовое знание закрыло {}."
-                  .format(report, learn.closed_zones(closed))
-                  if report else
-                  "Новое знание закрыло {}."
-                  .format(learn.closed_zones(closed)))
-    return report
+        lines.append("Новое знание закрыло {}.".format(
+            remind.closed_zones(len(closed))))
+    if closed_goals:
+        lines.append("Моя цель выполнена: {} — спасибо!".format(
+            ", ".join("«{}»".format(word) for word in closed_goals)))
+    reminded = remind.lines(closed, closed_goals)
+    if reminded:
+        lines.append(reminded)
+    tail = "\n".join(lines)
+    if not tail:
+        return report
+    return "{}\n{}".format(report, tail) if report else tail
 
 
 def run(state: AppState) -> None:

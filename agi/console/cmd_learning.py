@@ -12,7 +12,7 @@ from typing import Optional
 
 from ..core import answerkind
 from ..core.state import AppState
-from . import learn
+from . import learn, remind  # remind — закрытие зон (гигиена этапа 99)
 
 
 def cmd_learn_what(args: str, state: AppState) -> Optional[str]:
@@ -100,12 +100,12 @@ def cmd_synonym(args: str, state: AppState) -> str:
     # через словарь (этап 13): «что такое сити» с парой «сити = столица»
     # и фактом «столица» больше не слепая. Правило закрытия — то же,
     # что у «запомни» (mind.answered).
-    closed = learn.close_answered(state)
+    closed = remind.close_answered(state)
     answer = "Синонимы запомнены: «{}» = «{}» (в обе стороны).".format(
         " ".join(one.split()), " ".join(other.split())
     )
     if closed:
-        answer += " Эта пара закрыла {}.".format(learn.closed_zones(closed))
+        answer += " Эта пара закрыла {}.".format(remind.closed_zones(closed))
     return answer
 
 

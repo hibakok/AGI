@@ -132,18 +132,29 @@ class Gaps:
         return [item for _, item in ordered]
 
     def resolve_if(self, answered: Callable[[str], bool]) -> int:
-        """Закрывает все зоны, на которые функция отвечает True.
+        """Закрывает все зоны, на которые функция отвечает True: сколько.
 
-        Кирпичик этапа 13 docs/ROADMAP.md (знание закрывает зоны):
-        answered — функция «фраза → bool», которая говорит, отвечает
-        ли фразу теперь какой-нибудь источник (например, mind.answered —
-        «запомни» и «синоним» так закрывают зоны, которые начали
-        отвечаться). Зона, для которой answered вернул False, остаётся.
-        Возвращает число закрытых зон (0 — ни одна не закрылась).
+        Тонкая обёртка над close_if (правило закрытия одно): считающему
+        месту не нужен список — кирпичик этапа 13 живёт без изменений.
         """
-        kept = [item for item in self._items if not answered(item[0])]
-        closed = len(self._items) - len(kept)
+        return len(self.close_if(answered))
+
+    def close_if(self, answered: Callable[[str], bool]) -> List[Tuple[str, int]]:
+        """Закрывает все зоны, на которые функция отвечает True: закрытые.
+
+        Кирпичик этапа 13 docs/ROADMAP.md (знание закрывает зоны),
+        список — этап 99 (ступень R11 — шаг 2: напоминания по делу):
+        closed_if возвращает закрытые зоны СО СЧЁТЧИКАМИ — «Вы спрашивали
+        «X» (N раз)» называет настоящие числа, а не только количество
+        закрытого. answered — функция «фраза → bool», которая говорит,
+        отвечает ли фразу теперь какой-нибудь источник (например,
+        mind.answered — «запомни» и «синоним» так закрывают зоны,
+        которые начали отвечаться). Зона, для которой answered вернул
+        False, остаётся. Порядок — порядок списка зон (появления).
+        """
+        closed = [item for item in self._items if answered(item[0])]
         if closed:
+            kept = [item for item in self._items if not answered(item[0])]
             self._items = kept
             self._save()
         return closed

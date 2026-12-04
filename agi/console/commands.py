@@ -15,7 +15,9 @@ from ..core import filefeed, identity, reliability, triples
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
-from . import cmd_memory, cmd_learning, history, learn
+from . import cmd_memory, cmd_learning, history, learn, remind
+# remind — закрытие зон (note_closed, closed_zones) переехало туда
+# из learn.py гигиеной этапа 99 (прецедент — cmd_memory.py).
 from .help import help_text  # переэкспорт (гигиена этапа 67+): справка переехала в help.py
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
@@ -294,12 +296,12 @@ def cmd_when(args: str, state: AppState) -> str:
     # правило отвечает на неё, как и на любую другую такую речь.
     # Закрытые зоны приплюсовываются к прогрессу встречи (этап 14).
     closed = state.gaps.resolve_matching(condition.split())
-    learn.note_closed(state, closed)
+    remind.note_closed(state, closed)
     answer = "Правило запомнено: когда «{}» -> «{}».".format(
         " ".join(condition.split()), " ".join(reply.split())
     )
     if closed:
-        answer += " Оно закрыло {}.".format(learn.closed_zones(closed))
+        answer += " Оно закрыло {}.".format(remind.closed_zones(closed))
     return answer
 
 

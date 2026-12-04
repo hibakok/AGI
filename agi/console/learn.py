@@ -20,6 +20,12 @@ core/gapgroups.py.
 + group_line).
 Этап 45 — шаг 6: кандидат-факт в карте пробелов (insight_line)
 и сброс анти-повтора при научении (Insights.erase_unknown).
+Этап 99 — гигиена: группа закрытия зон (close_answered, closed_zones,
+note_closed — правило, прогресс и голос закрытия) переехала
+в соседний модуль console/remind.py (прецедент — cmd_memory.py;
+learn.py упёрся в лимит 500 строк); сюда из неё приходят только
+remind-кирпичики — закрытие урока зовёт прогресс, тексты групп
+зовут форму слова.
 """
 from __future__ import annotations
 
@@ -27,6 +33,7 @@ from typing import List, Optional, Tuple
 
 from ..core import gapgroups, mind, review, text, wordfacts
 from ..core.state import AppState
+from . import remind
 
 # Сколько зон показывать в «чему научиться»: длинные списки утомляют.
 TOP_LIMIT = 10
@@ -97,34 +104,11 @@ def zones_word(state: AppState, query: str) -> str:
     return "\n".join(lines)
 
 
-def _zones_count_word(count: int) -> str:
-    """Слово «зона» в нужной форме после числа: 1 зона, 2 зоны, 5 зон.
-
-    Кирпичик русской грамматики (как _times_word рядом).
-    """
-    if count % 100 in (11, 12, 13, 14):
-        return "зон"
-    if count % 10 == 1:
-        return "зона"
-    if 2 <= count % 10 <= 4:
-        return "зоны"
-    return "зон"
-
-
-def closed_zones(count: int) -> str:
-    """«N слепых зон» в винительном падеже: для сообщения о закрытии.
-
-    «когда» закрывает зоны и сообщает число: «Оно закрыло 1 слепую
-    зону», «…2 слепые зоны», «…5 слепых зон» — согласование как
-    у _times_word, падеж винительный (закрыло кого/что).
-    """
-    if count % 100 in (11, 12, 13, 14):
-        return "{} слепых зон".format(count)
-    if count % 10 == 1:
-        return "{} слепую зону".format(count)
-    if 2 <= count % 10 <= 4:
-        return "{} слепые зоны".format(count)
-    return "{} слепых зон".format(count)
+# Форма слова «зона» по числу (1 зона, 2 зоны, 5 зон) — кирпичик
+# remind._zones_count_word: закрытие зон переехало в соседний модуль
+# гигиеной этапа 99, тексты групп зовут его оттуда (прецедент —
+# wordfacts._key_words, зовётся из rule_candidate ниже).
+_zones_count_word = remind._zones_count_word
 
 
 def group_line(word: str, phrases: List[str]) -> str:
@@ -138,7 +122,7 @@ def group_line(word: str, phrases: List[str]) -> str:
     """
     return ("Я вижу закономерность: слово «{}» объединяет {} — "
             "«когда {} = ваш ответ» закроет их разом.".format(
-                word, closed_zones(len(phrases)), word))
+                word, remind.closed_zones(len(phrases)), word))
 
 
 def best_group(state: AppState) -> Optional[Tuple[str, List[str]]]:
@@ -323,56 +307,18 @@ def hot_zone_line(state: AppState) -> str:
     return line
 
 
-def note_closed(state: AppState, count: int) -> None:
-    """Помнит закрытые зоны встречи: счётчик «закрыто зон» (этап 14).
-
-    Одно место, где закрытие зоны становится видимым прогрессом:
-    «чему научиться» и «дневник» показывают, сколько зон закрыла эта
-    встреча. Зовётся всеми способами закрытия: уроком («научи», «чему
-    научиться N = ответ» — close_zone), правилом («когда» — команды)
-    и знанием («запомни», «синоним», гигиена при старте — close_
-    answered). 0 — ничего не менять (без закрытых зон счётчик молчит).
-    """
-    if count > 0:
-        state.counters.add("закрыто зон", count)
-
-
 def close_zone(state: AppState, phrase: str) -> int:
     """Закрывает зону фразы уроком и помнит прогресс: сколько закрыто.
 
     Кирпичик этапа 14: «научи» и «чему научиться N = ответ» закрывают
     зону одним путём — и прогресс сразу виден в счётчике встречи
-    (note_closed). Возвращает 1, если зона была и закрылась, иначе 0:
-    команда сама решает, хвастаться ли этим в ответе.
+    (remind.note_closed — прогресс закрытия переехал в соседний модуль
+    гигиеной этапа 99, закрытие урока зовёт его оттуда). Возвращает 1,
+    если зона была и закрылась, иначе 0: команда сама решает,
+    хвастаться ли этим в ответе.
     """
     closed = 1 if state.gaps.resolve(phrase) else 0
-    note_closed(state, closed)
-    return closed
-
-
-def close_answered(state: AppState) -> int:
-    """Закрывает слепые зоны, которые теперь отвечаются: сколько закрыто.
-
-    Кирпичик этапа 13 docs/ROADMAP.md (знание закрывает зоны): новое
-    знание — факт («запомни») или пара синонимов («синоним») — может
-    закрыть фразы, которые раньше были слепыми зонами. Правило закрытия
-    одно на все источники: фраза закрыта, если у мышления есть теперь
-    полный ответ (mind.answered — то же правило, что у самих зон).
-    Команда честно сообщит число (closed_zones рядом).
-
-    Тот же кирпичик работает при старте программы (main.run) — гигиена
-    зон: данные могли поменяться вне диалога (файлы правили вручную,
-    принесли из старой версии), и зона может уже отвечаться — тогда
-    она закрывается сама, а баннер сообщает число вычищенного.
-    Закрытое честно считается прогрессом встречи (note_closed, этап 14).
-    Этап 45: заодно сбрасывается анти-повтор кандидата (Insights.
-    erase_unknown) — наученное слово больше не кандидат, «уже
-    звучало» честно стирается; сброс — интерфейс одного места, здесь
-    (закрытие зон знанием), как и сам анти-повтор.
-    """
-    closed = state.gaps.resolve_if(lambda phrase: mind.answered(phrase, state))
-    state.insights.erase_unknown(state.memory)
-    note_closed(state, closed)
+    remind.note_closed(state, closed)
     return closed
 
 

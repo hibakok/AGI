@@ -144,7 +144,7 @@ def check_summary_empty() -> None:
 
 def check_summary_lifecycle() -> None:
     """Сводка — настоящий ответ: не зона; старая зона закрывается сама."""
-    from agi.console import learn
+    from agi.console import remind
     from agi.core import mind
     from agi.core.state import AppState
 
@@ -155,7 +155,7 @@ def check_summary_lifecycle() -> None:
     # Зона из данных до этапа 15: тогда вопрос-сводка был без ответа.
     # Теперь фраза отвечает сводкой — гигиена закрывает зону сама.
     state.gaps.note("что ты знаешь про венера")
-    closed = learn.close_answered(state)
+    closed = remind.close_answered(state)
     expect("сводка: старая зона с вопросом-сводкой закрывается",
            closed == 1, str(closed))
     # Составной вопрос: две карты в одном ответе (как «что такое X и Y»).
