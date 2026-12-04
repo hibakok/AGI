@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerkind, cinemind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerkind, cinemind, composite, facts, factkind, lessonreply, numbers, passage, recap, reflexes, roles, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
 from .state import AppState
 
@@ -400,6 +400,13 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # выслушивания: назвали картинку («кот1 это кот») — знание уже
     # написано, вопрос о ней видит его; до обратной цепочки —
     # увиденный класс точнее оглядки по встречаемости слов.
+    # Этап 89 (R8 — шаг 5а): ЗВУК идёт РАНЬШЕ зрения — фраза с формой
+    # слова «звук» («что происходит в звуке пение») или оборотом
+    # «что ты слышал …» называет намерение слуха явно: не угадывать
+    # по имени картинку, когда человек спросил про звук.
+    heard = soundmind.reply(phrase, state)
+    if heard is not None:
+        return heard[0], heard[1], heard[2], "факт"
     seen = visionmind.reply(phrase, state)
     if seen is not None:
         return seen[0], seen[1], seen[2], "факт"

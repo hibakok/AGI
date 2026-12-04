@@ -212,6 +212,55 @@ def _list_reply(state: AppState) -> Tuple[str, str, str]:
             "скорее уверен")
 
 
+def _one_line(state: AppState, name: str) -> str:
+    """Одно видео одной строкой: ««течение» (8 кадров, 2 сцены)».
+
+    Кирпичик формата видео (этап 90, R8 — шаг 5б): им собираются
+    и seen_part («что ты видел»), и about (карта знания о слове) —
+    честные числа видеотеки в одном месте.
+    """
+    record = state.videolib.record(name)
+    scenes = state.videolib.scenes(name)
+    return "«{}» ({} {}, {} {})".format(
+        name, record[1], plural(record[1], "кадр", "кадра", "кадров"),
+        len(scenes), plural(len(scenes), "сцена", "сцены", "сцен"))
+
+
+def seen_part(state: AppState) -> Optional[str]:
+    """Видео одним куском для ответа «что ты видел»: «1 видео:
+    «явление» (8 кадров, 2 сцены)» / None (видео не видел).
+
+    Публичный кирпичик ветви (этап 89, R8 — шаг 5а): видео — тоже
+    увиденное, и «что ты видел» (visionmind) называет его рядом
+    с картинками — единый взгляд на опыт глаз без дублирования
+    форматирования. Внутри — те же честные числа видеотеки, что
+    в списке «что происходит в видео».
+    """
+    names = state.videolib.names()
+    if not names:
+        return None
+    return "{} {}: {}".format(
+        len(names), plural(len(names), "видео", "видео", "видео"),
+        ", ".join(_one_line(state, name) for name in names))
+
+
+def about(state: AppState, word: str) -> Optional[str]:
+    """Видео о слове для карты знания: «видео: «море» (8 кадров,
+    2 сцены)» / None (видео о слове нет).
+
+    Публичный кирпичик ветви (этап 90, R8 — шаг 5б): карта знания
+    о слове («что ты знаешь про море», wordsummary) показывает
+    и опыт восприятия — видео, чьё имя есть названное слово (устные
+    формы имени, как у вопросов о видео). Многословное слово именем
+    не бывает (имена файлов — одно-два слова без пробелов) —
+    честный предел, выдумывать совпадение нельзя.
+    """
+    for name in state.videolib.names():
+        if word in visionmind.spoken_forms(name):
+            return "видео: {}".format(_one_line(state, name))
+    return None
+
+
 def _unknown_reply(name: str, state: AppState) -> Tuple[str, str, str]:
     """Честный ответ о видео, которого не видел: известные названы."""
     names = state.videolib.names()

@@ -23,7 +23,9 @@
   пока человек не назовёт сам);
 - «что ты видел про кот» — опыт глазами: картинки названного класса
   с источником «из изображений»;
-- «что ты видел» — сколько всего видел и какие классы знает.
+- «что ты видел» — сколько всего видел и какие классы знает; видео —
+  тоже увиденное, называются рядом (этап 89, R8 — шаг 5а: единый
+  взгляд на опыт глаз — картинки и время).
 
 Правила честности:
 
@@ -126,6 +128,28 @@ def classes(state: AppState) -> Dict[str, List[str]]:
         if kind is not None:
             result.setdefault(kind, []).append(name)
     return result
+
+
+def about(state: AppState, word: str) -> Optional[str]:
+    """Картинки о слове для карты знания: «картинки: «море1.ppm»,
+    «море2.ppm» (2)» / None (картинок о слове нет).
+
+    Публичный кирпичик ветви (этап 90, R8 — шаг 5б): карта знания
+    о слове («что ты знаешь про море», wordsummary) показывает
+    и опыт глазами — картинки, чей класс — названное слово
+    (то же узнавание класса, что у «что ты видел про кот»:
+    точное имя или форма одного слова). Класс не назван — пусто:
+    неназванные картинки — дело классификации, а не карты.
+    """
+    known = classes(state)
+    if not known:
+        return None
+    found = _class_word_match(word, known)
+    if found is None:
+        return None
+    members = known[found]
+    return "картинки: {} ({})".format(
+        ", ".join("«{}»".format(one) for one in members), len(members))
 
 
 def _referenced(words: List[str], state: AppState) -> Optional[str]:
@@ -373,24 +397,41 @@ def _seen_reply(state: AppState, word: Optional[str]) -> Tuple[str, str, str]:
                 "{}.".format(word, known_names),
                 "изображения: класс «{}» не назван".format(word),
                 "не уверен")
-    # Голое «что ты видел»: всё зрение одним списком.
+    # Голое «что ты видел»: всё зрение одним списком. Этап 89 (R8 —
+    # шаг 5а): видео — тоже увиденное, «что ты видел» называет и его.
+    # Кирпичик ветви видео (cinemind.seen_part) зовётся импортом
+    # в момент вызова: cinemind сам зовёт visionmind (классы одни
+    # на всё зрение), верхний импорт закольцевал бы ветви.
+    from . import cinemind
+    video = cinemind.seen_part(state)
     if total == 0:
+        if video is not None:
+            return ("Картинок я ещё не видел, но видел {} (из видео)."
+                    .format(video),
+                    "из видео: альбом пуст, видеотека есть",
+                    "скорее уверен")
         return ("Картинок я ещё не видел — положите их в папку "
                 "опыта (data/опыт), и я посмотрю.",
                 "изображения: альбом пуст", "скорее уверен")
+    tail = ""
+    mark = "из изображений"
+    if video is not None:
+        tail = "; и {}".format(video)
+        mark = "из изображений и видео"
     if not known:
-        return ("Я видел {} {}, но классы мне ещё не назвали.".format(
+        return ("Я видел {} {}, но классы мне ещё не назвали.{}".format(
                     total, plural(total, "картинку", "картинки",
-                                  "картинок")),
+                                  "картинок"), tail),
                 "изображения без классов: альбом есть, знаний нет",
                 "не уверен")
     parts = ["{} — {}".format(kind, len(members))
              for kind, members in known.items()]
-    return ("Я видел {} {}: {} (из изображений).".format(
+    return ("Я видел {} {}: {}{} ({}).".format(
                 total, plural(total, "картинку", "картинки", "картинок"),
-                ", ".join(parts)),
-            "из изображений: {} классов, {} {}".format(
-                len(known), total,
+                ", ".join(parts), tail, mark),
+            "{}: {} {}, {} {}".format(
+                mark, len(known),
+                plural(len(known), "класс", "класса", "классов"), total,
                 plural(total, "картинка", "картинки", "картинок")),
             "скорее уверен")
 

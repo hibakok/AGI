@@ -27,6 +27,9 @@ _single_answer; позже уроков и правил — наученное �
   запроса (тот же смысл, что у фильтра зон Gaps.with_words);
 - уроки: выученные фразы, в которых есть все слова запроса («утро»
   увидит урок «доброе утро» — уроки тоже знание о слове);
+- опыт восприятия (этап 90, R8 — шаг 5б): одна карта знания
+  о предмете — картинки класса (visionmind.about), видео и звук
+  с именем-словом (cinemind/soundmind.about — устные формы имён);
 - упоминания: без прямого факта — где слово встречается в чужих
   значениях (chain.referenced_by), не больше REVERSE_SHOWN;
 - слепые зоны: фразы без ответа со словом (Gaps.with_words — тот же
@@ -60,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, facts, text
+from . import chain, cinemind, facts, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -218,6 +221,26 @@ def _zone_lines(word: str, state: AppState) -> List[str]:
     return lines
 
 
+def _experience_lines(word: str, state: AppState) -> List[str]:
+    """Строки раздела опыта восприятия (без заголовка) — этап 90, R8.
+
+    Одна карта знания о предмете (сценарий R8: смешанный опыт): слово —
+    не только факт из памяти, но и предмет опыта — картинки класса
+    (visionmind.about — то же узнавание класса, что у «что ты видел
+    про кот»), видео и звук с именем-словом (cinemind/soundmind.about —
+    устные формы имён, как у вопросов о видео и звуке). Пусто — опыта
+    о слове нет: выдумывать совпадение нельзя. Заголовок добавляет
+    вызывающий (как у остальных разделов).
+    """
+    lines = []
+    for one, source in ((visionmind.about(state, word), "из изображений"),
+                        (cinemind.about(state, word), "из видео"),
+                        (soundmind.about(state, word), "из звука")):
+        if one is not None:
+            lines.append("— {} ({}).".format(one, source))
+    return lines
+
+
 def _remember_hint(word: str) -> str:
     """Подсказка «запомни»: как научить слову, которого нет."""
     return "Запомните: «запомни {} = значение» — и я буду знать.".format(word)
@@ -255,13 +278,18 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     synonym = _synonym_lines(word, state)
     rule = _rule_lines(word, state)
     lesson = _lesson_lines(word, state)
+    # Опыт восприятия (этап 90, R8 — шаг 5б): одна карта знания
+    # о предмете — картинки класса, видео и звук с именем-словом;
+    # опыт тоже знание, пустая карта при опыте не пуста.
+    experience = _experience_lines(word, state)
     # Упоминания дублируют то, что fact_reply уже дописал для прямого
     # факта («На «X» ссылаются»): раздел нужен только без факта —
     # точного или по форме (ответ формы строится на том же fact_reply).
     mention = [] if (fact or by_form) else _mention_lines(word, state)
     zone = _zone_lines(word, state)
     reason = "сводка о слове «{}»".format(word)
-    if not (fact or by_form or synonym or rule or lesson or mention):
+    if not (fact or by_form or synonym or rule or lesson
+            or experience or mention):
         if not zone:
             lines = ["Про «{}» я пока ничего не знаю.".format(word)]
             lines.append(_remember_hint(word))
@@ -274,8 +302,8 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     sources = [name for name, lines in (
         ("факты", fact), ("факты по форме слова", by_form),
         ("синонимы", synonym), ("правила", rule),
-        ("уроки", lesson), ("упоминания", mention),
-        ("зоны", zone)) if lines]
+        ("уроки", lesson), ("опыт восприятия", experience),
+        ("упоминания", mention), ("зоны", zone)) if lines]
     lines = ["Всё, что я знаю про «{}»:".format(word)]
     if fact:
         lines.append("Факты:")
@@ -292,6 +320,9 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if lesson:
         lines.append("Уроки:")
         lines += lesson
+    if experience:
+        lines.append("Опыт восприятия:")
+        lines += experience
     if mention:
         lines.append("Слово встречается в значениях:")
         lines += mention
