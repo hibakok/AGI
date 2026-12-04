@@ -60,8 +60,9 @@ def read_image(path: Path, stamp: Tuple[int, float],
     picture = image.load(path)
     if picture is None:
         return ("— «{}»: не смог посмотреть картинку — понимаю PPM "
-                "(P3/P6), BMP (24 бита) и PNG (8 бит, до 0.5 Мп); "
-                "чужие форматы и большие файлы не тяну.".format(path.name)), []
+                "(P3/P6), BMP (24 бита) и PNG (8 бит: RGB, палитра, "
+                "серый, с альфой; до 0.5 Мп); чужие форматы и большие "
+                "файлы не тяну.".format(path.name)), []
     vector = features.of_record(picture)  # цвет + форма (этап 76)
     state.album.note(path.name,
                      (path.name, picture.width, picture.height,

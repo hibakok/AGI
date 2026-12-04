@@ -1,27 +1,33 @@
 # -*- coding: utf-8 -*-
-"""Декодер PNG: 8-битные RGB/RGBA/серые, фильтры 0–4 — этап 75, R7 — шаг 2.
+"""Декодер PNG: 8-битные RGB/RGBA/серые/палитра, фильтры 0–4 — этапы 75+78, R7.
 
 PNG — самый ходовой реальный формат картинок: палитра, прозрачность,
 сжатие. Чистый Python справляется со всем сжатием сам — zlib входит
 в стандартную библиотеку (требование цели 12 выполняется: сторонних
-зависимостей нет). Этап 75 понимает честную основную массу PNG:
+зависимостей нет). Этап 75 понял честную основную массу PNG, этап 78
+достроил палитру и серое с альфой:
 
-- цвет: RGB (тип 2), RGBA (тип 6), серый (тип 0) — 8 бит на канал;
+- цвет: RGB (тип 2), RGBA (тип 6), серый (тип 0), серый с альфой
+  (тип 4) и ПАЛИТРА (тип 3 — индексы в таблице PLTE; чанк tRNS
+  задаёт прозрачность записей палитры: запись с альфой < 255 честно
+  не видна); 8 бит на канал;
   альфа честно не отбрасывается молча: пиксель с прозрачностью
   (альфа < 255) НЕ виден (визуально его нет) — доля прозрачных
   пикселей уходит из пробы, число просмотра это честно отражает;
 - фильтры строк 0–4 (None, Sub, Up, Average, Paeth) — распаковка
   по спецификации: каждая строка сжималась с опорой на соседей,
   восстановить можно только по порядку сверху вниз;
-- чересстрочность (Adam7), палитра (тип 3), 16 бит, серое с альфой
-  (тип 4) — честный отказ (None): следующие шаги ступени;
+- чересстрочность (Adam7), 16 бит — честный отказ (None): следующие
+  шаги ступени;
 - потолок MAX_PNG_PIXELS: распаковка фильтров идёт по каждому байту,
   гигантские PNG честно не тянет средний ПК — отказ с честной строкой
   «не смог посмотреть» (имена потолков называет imagefeed).
 
 Проверки честности: подпись файла, CRC каждого чанка (zlib.crc32 —
 битый файл не притворяется картинкой), порядок чанков (IHDR первый,
-IDAT подряд, IEND последний), длина данных совпадает с размерами.
+PLTE/tRNS до данных, IDAT подряд, IEND последний), длина данных
+совпадает с размерами; у палитры — длина PLTE кратна трём и не
+пуста, индекс за пределами таблицы — файл не по форме (None).
 
 Ошибки — None: декодер никогда не падает. Модуль — чистая ветвь
 восприятия: frame + стандартная библиотека (zlib, struct).
@@ -39,9 +45,10 @@ _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _CHUNK_HEAD = 8   # длина (4) + тип (4)
 _CHUNK_TAIL = 4   # CRC (4)
 
-# Цветовые типы, которые понимает этап: 0 — серый, 2 — RGB, 6 — RGBA.
-_GRAY, _RGB, _RGBA = 0, 2, 6
-_CHANNELS = {_GRAY: 1, _RGB: 3, _RGBA: 4}
+# Цветовые типы, которые понимает ветвь: 0 — серый, 2 — RGB, 3 —
+# палитра (индекс в PLTE), 4 — серый с альфой, 6 — RGBA.
+_GRAY, _RGB, _PALETTE, _GRAY_ALPHA, _RGBA = 0, 2, 3, 4, 6
+_CHANNELS = {_GRAY: 1, _RGB: 3, _PALETTE: 1, _GRAY_ALPHA: 2, _RGBA: 4}
 
 # Потолок пикселей: распаковка фильтров — цикл по байтам чистым
 # Python, миллионы пикселей заняли бы секунды; 500 000 (мелкие фото,
@@ -74,8 +81,9 @@ def header(data: bytes) -> Optional[Tuple[int, int]]:
     """Заголовок PNG: (ширина, высота) / None.
 
     Подпись, IHDR с поддерживаемыми параметрами (8 бит, цвет серый/
-    RGB/RGBA, сжатие и фильтр 0, без чересстрочности), потолки сторон
-    и пикселей. Палитра, 16 бит, Adam7 — честный None (не понимаю).
+    RGB/палитра/серый с альфой/RGBA, сжатие и фильтр 0, без
+    чересстрочности), потолки сторон и пикселей. 16 бит, Adam7 —
+    честный None (не понимаю).
     """
     if not data.startswith(_SIGNATURE):
         return None
@@ -99,34 +107,55 @@ def decode(data: bytes, row_step: int = 1, col_step: int = 1
            ) -> Optional[Image]:
     """Байты PNG -> кадр (пиксели сетки) / None (не понял).
 
-    Порядок: заголовок -> все IDAT (склеить) -> zlib.decompress ->
+    Порядок: заголовок -> чанки до данных (PLTE — таблица палитры,
+    tRNS — прозрачность записей палитры; оба обязаны стоять до IDAT,
+    по спецификации) -> все IDAT (склеить) -> zlib.decompress ->
     распаковка фильтров строк по порядку (каждая строка: байт фильтра
-    + пиксели) -> сетка. Прозрачные пиксели (альфа < 255) в кадр
-    не попадают: их честно не видно (числа просмотра это отражают);
-    серый канал — тройкой (я, я, я). IEND обязателен: обрезанный
-    файл — None.
+    + пиксели) -> сетка. Прозрачные пиксели (альфа < 255, у палитры —
+    запись tRNS) в кадр не попадают: их честно не видно (числа
+    просмотра это отражают); серый канал — тройкой (я, я, я).
+    IEND обязателен: обрезанный файл — None.
     """
     size = header(data)
     if size is None:
         return None
     width, height = size
-    channels = _CHANNELS[data[25]]  # цветовой тип из IHDR
+    color = data[25]  # цветовой тип из IHDR
+    channels = _CHANNELS[color]
+    palette = []   # [(r, g, b, a), …] — тип 3, записи PLTE + tRNS
     compressed: List[bytes] = []
+    seen_data = False
+    seen_end = False
     pos = len(_SIGNATURE)
-    seen_iend = False
     while pos < len(data):
         found = _chunk(data, pos)
         if found is None:
             return None
         kind, body, pos = found
         if kind == b"IDAT":
-            if seen_iend:
+            if seen_end:
                 return None  # данные после конца — файл не по форме
+            seen_data = True
             compressed.append(body)
+        elif kind == b"PLTE":
+            if seen_data or seen_end or color != _PALETTE:
+                return None  # таблица после данных / не палитровый файл
+            if not body or len(body) % 3 != 0:
+                return None  # длина PLTE обязана быть кратна трём
+            palette = [(body[i], body[i + 1], body[i + 2], 255)
+                       for i in range(0, len(body), 3)]
+        elif kind == b"tRNS":
+            if seen_data or seen_end or color != _PALETTE:
+                return None
+            for i in range(min(len(body), len(palette))):
+                palette[i] = (palette[i][0], palette[i][1],
+                              palette[i][2], body[i])
         elif kind == b"IEND":
-            seen_iend = True
-    if not compressed or not seen_iend:
-        return None
+            seen_end = True
+    if not compressed or not seen_end:
+        return None  # без данных / обрезан (IEND обязателен)
+    if color == _PALETTE and not palette:
+        return None  # палитровый файл без PLTE — не по форме
     try:
         raw = zlib.decompress(b"".join(compressed))
     except zlib.error:
@@ -134,7 +163,11 @@ def decode(data: bytes, row_step: int = 1, col_step: int = 1
     rows = _unfilter(raw, width, height, channels)
     if rows is None:
         return None
-    pixels = _grid(rows, width, height, channels, row_step, col_step)
+    try:
+        pixels = _grid(rows, width, height, color, palette,
+                       row_step, col_step)
+    except ValueError:
+        return None  # индекс вне палитры — файл не по форме
     total = width * height
     return Image(width, height, pixels, total, len(pixels))
 
@@ -196,24 +229,42 @@ def _unfilter(raw: bytes, width: int, height: int, channels: int
     return rows
 
 
-def _grid(rows: List[bytes], width: int, height: int, channels: int,
+def _grid(rows: List[bytes], width: int, height: int, color: int,
+          palette: List[Tuple[int, int, int, int]],
           row_step: int, col_step: int) -> List[Tuple[int, int, int]]:
     """Пиксели сетки из распакованных строк: прозрачные не видны.
 
-    Серое (1 канал) — тройкой (я, я, я); RGB — как есть; RGBA —
+    Серое (1 канал) — тройкой (я, я, я); серое с альфой (2 канала) —
+    тройкой с честной прозрачностью; RGB — как есть; RGBA —
     прозрачный пиксель (альфа < 255) в кадр не попадает: его честно
-    не видно, и число просмотренных пикселей это отражает.
+    не видно, и число просмотренных пикселей это отражает. Палитра
+    (тип 3): байт строки — ИНДЕКС записи PLTE (с альфой tRNS);
+    прозрачная запись не видна. Индекс за пределами таблицы —
+    ValueError (файл не по форме, decode вернёт None).
     """
     pixels: List[Tuple[int, int, int]] = []
+    channels = _CHANNELS[color]
     for row in range(0, height, row_step):
         line = rows[row]
         for col in range(0, width, col_step):
             at = col * channels
-            if channels == 1:
+            if color == _GRAY:
                 pixels.append((line[at], line[at], line[at]))
-            elif channels == 3:
+            elif color == _RGB:
                 pixels.append((line[at], line[at + 1], line[at + 2]))
-            else:
+            elif color == _GRAY_ALPHA:
+                if line[at + 1] < 255:
+                    continue  # прозрачный — не виден
+                pixels.append((line[at], line[at], line[at]))
+            elif color == _PALETTE:
+                index = line[at]
+                if index >= len(palette):
+                    raise ValueError("индекс вне палитры")
+                red, green, blue, alpha = palette[index]
+                if alpha < 255:
+                    continue  # прозрачная запись — не видна
+                pixels.append((red, green, blue))
+            else:  # RGBA
                 if line[at + 3] < 255:
                     continue  # прозрачный — не виден
                 pixels.append((line[at], line[at + 1], line[at + 2]))
@@ -221,25 +272,55 @@ def _grid(rows: List[bytes], width: int, height: int, channels: int,
 
 
 def build(width: int, height: int, pixels: List[Tuple[int, int, int]],
-          color: int = _RGB, filt: int = 0) -> bytes:
+          color: int = _RGB, filt: int = 0,
+          palette: Optional[List[Tuple[int, int, int, int]]] = None,
+          transparencies: Optional[List[int]] = None) -> bytes:
     """Собирает PNG из пикселей — кирпичик проверки (мастерская).
 
-    Пиксели RGB (row-major); color задаёт тип (2 — RGB, 0 — серый
-    из красного канала), filt — фильтр всех строк (0–4): проверка
-    смотрит распаковку каждого. Прозрачности и палитры строитель
-    не пишет (это честные границы декодера, не строителя).
+    Пиксели RGB (row-major); color задаёт тип: 2 — RGB, 0 — серый
+    из красного канала, 4 — серый с альфой (пиксель (я, а):
+    прозрачные пишутся альфой 0), 3 — палитра (palette — записи
+    (r, g, b, а), пиксель — индекс своей записи: мастерская
+    собирает таблицу сама по встречаемости; transparencies — альфы
+    записей для чанка tRNS). filt — фильтр всех строк (0–4):
+    проверка смотрит распаковку каждого.
     """
     channels = _CHANNELS[color]
     stride = width * channels
+    if color == _PALETTE:
+        # Таблица — по встречаемости цветов пикселей (стабильный
+        # порядок: первый встреченный — индекс 0); альфа записи —
+        # из transparencies (по индексу) или полная.
+        table: List[Tuple[int, int, int]] = []
+        seen: dict = {}
+        if palette is None:
+            for pixel in pixels:
+                if pixel[:3] not in seen:
+                    seen[pixel[:3]] = len(table)
+                    table.append(pixel[:3])
+        else:
+            table = [(r, g, b) for r, g, b, _a in palette]
+            seen = {c: i for i, c in enumerate(table)}
+        indexes = [seen.get(p[:3], 0) for p in pixels]
+        raw_pixels = bytes(indexes)
+        plte = b"".join(bytes(c) for c in table)
+        trns = (b"".join(bytes([a]) for a in transparencies)
+                if transparencies is not None else b"")
     raw = bytearray()
     previous = bytes(stride)
     for row in range(height):
         line = bytearray()
-        for pixel in pixels[row * width:(row + 1) * width]:
-            if color == _GRAY:
-                line.append(pixel[0])
-            else:
-                line += bytes(pixel)
+        if color == _PALETTE:
+            line += raw_pixels[row * width:(row + 1) * width]
+        else:
+            for pixel in pixels[row * width:(row + 1) * width]:
+                if color == _GRAY:
+                    line.append(pixel[0])
+                elif color == _GRAY_ALPHA:
+                    line.append(pixel[0])
+                    line.append(255 if len(pixel) < 4 else pixel[3])
+                else:
+                    line += bytes(pixel)
         out = bytearray(line)
         if filt == 1:
             for i in range(channels, stride):
@@ -265,6 +346,11 @@ def build(width: int, height: int, pixels: List[Tuple[int, int, int]],
         return head + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, color, 0, 0, 0)
-    return (_SIGNATURE + _chunk(b"IHDR", ihdr)
-            + _chunk(b"IDAT", zlib.compress(bytes(raw)))
-            + _chunk(b"IEND", b""))
+    out = _SIGNATURE + _chunk(b"IHDR", ihdr)
+    if color == _PALETTE:
+        out += _chunk(b"PLTE", plte)
+        if trns:
+            out += _chunk(b"tRNS", trns)
+    out += _chunk(b"IDAT", zlib.compress(bytes(raw)))
+    out += _chunk(b"IEND", b"")
+    return out
