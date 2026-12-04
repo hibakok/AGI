@@ -154,9 +154,34 @@ def _class_word_match(word: str, classes: Dict[str, List[str]]) -> Optional[str]
     return None
 
 
-def _alike_line(vector, other: List[float]) -> float:
-    """Близость признаков двух картинок (0 — одинаковы, 1 — чужие)."""
-    return features.distance(vector, other)
+def _pair(state: AppState, name: str) -> Optional[Tuple[List[float], Optional[List[float]]]]:
+    """Признаки картинки из альбома: (цвет, форма | None) / None.
+
+    Этап 76 (признаки формы): альбом хранит плоский вектор «цвет
+    + форма»; СТАРАЯ запись этапов 74–75 — только цвет — форма
+    честно None (выдумывать её по цвету нельзя). Пикселей картинка
+    в альбоме не хранит — признаки уже посчитаны при просмотре.
+    """
+    full = state.album.features(name)
+    if full is None:
+        return None
+    color = full[:features.SIZE]
+    form = full[features.SIZE:] if len(full) > features.SIZE else None
+    return color, form
+
+
+def _alike_line(one: Tuple[List[float], Optional[List[float]]],
+                other: Tuple[List[float], Optional[List[float]]]) -> float:
+    """Близость двух картинок по признакам (0 — одинаковы, 1 — чужие).
+
+    Цвет и форма весят поровну (features.distance): красный круг
+    и красный квадрат различаются только формой, красный круг
+    и синий круг — только цветом. Формы нет у старой записи (None) —
+    честная мера одного цвета, не выдуманная форма.
+    """
+    one_color, one_form = one
+    other_color, other_form = other
+    return features.distance(one_color, other_color, one_form, other_form)
 
 
 def _nearest(state: AppState, name: str, classes: Dict[str, List[str]]
@@ -164,16 +189,17 @@ def _nearest(state: AppState, name: str, classes: Dict[str, List[str]]
     """Ближайший класс картинки: (близость, класс, имя соседа) / None.
 
     Перебирает названные картинки всех классов и выбирает самую
-    близкую по признакам; класс этой картинки и есть ответ. Двух
-    классов нет — None (одного мало: он узнает что угодно).
+    близкую по признакам (цвет + форма, этап 76); класс этой картинки
+    и есть ответ. Двух классов нет — None (одного мало: он узнает
+    что угодно).
     """
     if len(classes) < 2:
         return None
-    vector = state.album.features(name)
+    vector = _pair(state, name)
     best: Optional[Tuple[float, str, str]] = None
     for kind, members in classes.items():
         for member in members:
-            other = state.album.features(member)
+            other = _pair(state, member)
             if other is None:
                 continue  # признаков нет — не сосед (потолок альбома)
             alike = _alike_line(vector, other)
