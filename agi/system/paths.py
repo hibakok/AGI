@@ -78,6 +78,16 @@ def markers_path() -> Path:
     return data_dir() / "markers.json"
 
 
+def methodstats_path() -> Path:
+    """Файл статистики методов: data/methodstats.json (см. agi/core/methodstats.py, этап 96)."""
+    return data_dir() / "methodstats.json"
+
+
+def owngoals_path() -> Path:
+    """Файл собственных целей: data/owngoals.json (см. agi/core/owngoals.py, этап 98)."""
+    return data_dir() / "owngoals.json"
+
+
 def experience_dir() -> Path:
     """Папка опыта: data/опыт (этап 70, ступень R6 — «Любые файлы как опыт»).
 

@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from ..core import factkind, text, triples
+from ..core import answerkind, factkind, text, triples
 from ..core.state import AppState
 from . import learn
 
@@ -75,6 +75,11 @@ def cmd_remember(args: str, state: AppState) -> str:
     if was_inference and old_value is not None and old_value != value:
         state.counterexamples.note(text.normalize(key), old_value)
         state.counters.bump("откаты выводов")
+        # Этап 96 (ступень R10 — статистика методов): «запомни» поверх
+        # вывода — поправка вида; систематические поправки остужают
+        # вид (methodstats.cooled — Агни сам перестаёт вписывать
+        # такие выводы, «статус» честно называет числа).
+        state.stats.note_correction(answerkind.SELF_DERIVED)
     # Факт закрывает слепые зоны, которые теперь отвечаются им (этап 13):
     # подсказка «чему научиться» советует закрывать зоны фактами — теперь
     # они правда закрываются. Факт по одному слову зону не закрывает:

@@ -51,7 +51,24 @@ def run() -> None:
     # запоминается (анти-повтор внутри unknownvalue.line): следующая
     # встреча поднимает другой пробел. Идёт после кандидата-факта:
     # гипотезы закономерностей тише вопроса по делу.
-    valuable = unknownvalue.line(state, skip=state.insights.words())
+    # Этап 98 (ступень R11 — шаг 1: собственные цели): пробел со спросом
+    # (не меньше GOAL_DEMAND — «дважды не получил ответ», сценарий R11)
+    # становится ЦЕЛЬЮ — не показом на одну встречу, а обязательством
+    # до закрытия: цель переживает встречи и напоминает о себе в баннере.
+    # Сначала гигиена: цель, чьё слово получило факт (файл опыта,
+    # разговор прошлой встречи), закрывается — баннер честно благодарит;
+    # затем новая цель из карты незнания (открытая не меняется: цель —
+    # обязательство, не показ). Цель открыта — баннер зовёт узнать её
+    # словом точного вопроса, а ценный пробел не дублирует её.
+    closed_goals = state.owngoals.close_learned(state.memory)
+    state.owngoals.set_from_map(state)
+    goal = state.owngoals.line(state)
+    if closed_goals:
+        thanks = "Моя цель выполнена: {} — спасибо!".format(
+            ", ".join("«{}»".format(word) for word in closed_goals))
+        goal = thanks + "\n" + goal if goal else thanks
+    valuable = "" if goal else unknownvalue.line(
+        state, skip=state.insights.words())
     ui.print_banner(identity.intro(
         facts=state.memory.count(),
         lessons=state.lessons.count(),
@@ -64,6 +81,7 @@ def run() -> None:
         insight=insight,
         experience=experience,
         valuable=valuable,
+        goal=goal,
     ))
     repl.run(state)
     # Этап 28 (динамика развития во времени): итог встречи — в историю

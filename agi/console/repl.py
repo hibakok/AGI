@@ -45,7 +45,7 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import filefeed, mind, review
+from ..core import answerkind, filefeed, mind, review
 from ..core.state import AppState
 from . import commands, learn, reader, ui
 
@@ -119,6 +119,11 @@ def note_answer(reason: str, confidence: str, state: AppState) -> None:
     state.last_reason = reason
     state.last_confidence = confidence
     state.counters.bump(confidence)
+    # Этап 96 (ступень R10 — шаг 1: система учится учиться): тот же
+    # единственный момент — статистика методов (data/methodstats.json):
+    # какой источник отвечал и насколько уверенно, переживает
+    # перезапуск; вид ответа распознаёт answerkind.kind по причине.
+    state.stats.note_answer(answerkind.kind(reason), confidence)
 
 
 def close_gained(before: int, reply: str, state: AppState) -> str:
@@ -139,10 +144,21 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     if state.memory.version == before:
         return reply
     closed = learn.close_answered(state)
-    if not closed:
+    # Этап 98 (ступень R11 — шаг 1: собственные цели): наученное закрывает
+    # не только зоны, но и ЦЕЛИ Агни — слово цели получило факт, цель
+    # закрыта событием с благодарностью (одно правило закрытия на все
+    # источники знания, прецедент — close_answered).
+    closed_goals = state.owngoals.close_learned(state.memory)
+    if not closed and not closed_goals:
         return reply
-    return reply + "\nНовое знание закрыло {}.".format(
-        learn.closed_zones(closed))
+    parts = []
+    if closed:
+        parts.append("Новое знание закрыло {}.".format(
+            learn.closed_zones(closed)))
+    if closed_goals:
+        parts.append("Моя цель выполнена: {} — спасибо!".format(
+            ", ".join("«{}»".format(word) for word in closed_goals)))
+    return reply + "\n" + " ".join(parts)
 
 
 def reflect_line(state: AppState, opener: str) -> str:

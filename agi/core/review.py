@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, factkind
+from . import analogy, answerkind, factkind
 from .memory import Memory
 
 
@@ -115,9 +115,24 @@ def reconsider(state, skip: Optional[set] = None) -> str:
         return ""
     word = found[0]
     state.insights.note(word)
+    # Этап 96 (ступень R10 — самоулучшение методов): первое применение
+    # статистики в приоритетах. Вид «мой вывод по аналогии» остыл
+    # (поправки систематические: не меньше трёх И не меньше трети
+    # вписанных, methodstats.cooled) — Агни сам понижает вид
+    # в приоритете: кандидата показывает, но вывод сам не вписывает
+    # (прецедент — остывание признака, этап 51, на уровень выше:
+    # не признак, а вид ответа). Этап 97: кандидат честно объясняет,
+    # почему кандидат, а не вписывание — с числом поправок из опыта.
+    if state.stats.cooled(answerkind.SELF_DERIVED):
+        note = (" (Мои такие выводы поправляли {} раз — поэтому показываю "
+                "кандидата, а сам не вписываю: мой опыт, не настройка.)"
+                .format(state.stats.count(answerkind.SELF_DERIVED,
+                                          "поправок")))
+        return candidate_text(found) + note
     committed = analogy.commit(state.memory, word,
                                exclude=state.counterexamples.words(),
                                rejected=state.counterexamples.feature_count)
     if committed is not None:
+        state.stats.note_commit(answerkind.SELF_DERIVED)
         return commit_text(committed)
     return candidate_text(found)

@@ -34,6 +34,8 @@
   первыми (это уже умеет «чему научиться» — карта ссылается на него);
 - слова без фактов — осмысленные слова фраз зон, про которых в памяти
   нет знания: ядро R9 («какие слова без фактов» из сценария ступени);
+- тройки без продолжения — «X — это — Y», про чей Y нет факта:
+  знание есть, продолжения нет (вторая половина ядра R9, этап 95);
 - картинки без класса — увиденные, но не названные (альбом минус
   классы, visionmind.classes);
 - видео без имён сцен — воспринятые, но без названных картинок;
@@ -77,6 +79,10 @@ SHOWN_WORDS = 5
 # Сколько неназванных картинок и видео показывать (для полноты взгляда
 # достаточно короткого списка с числом).
 SHOWN_ITEMS = 3
+
+# Сколько троек-примеров показывать в группе продолжений: сами группы
+# считаются числом (потолок показа, не данных).
+SHOWN_TRIPLES = 2
 
 # Максимальная длина фразы зоны для карты: длинные фразы целиком
 # не читаются, но слово из них — честный пробел (сбор слов не
@@ -185,6 +191,60 @@ def _word_lines(state: AppState) -> List[str]:
     return lines
 
 
+def dead_ends(state: AppState, limit: int = 0
+             ) -> List[Tuple[str, int, List[str]]]:
+    """Тройки без продолжения: [(Y, сколько троек, примеры-тройки)].
+
+    Вторая половина ядра R9 («какие тройки без продолжения»,
+    docs/Лестница AGI.md): тройка «X — это — Y» честно обрывается,
+    если ни одно осмысленное слово Y не имеет факта — знание есть
+    («москва это город»), а продолжения знания нет (про «город» —
+    ничего). Продолжение — тот же смысл, что у цепочек (chain.follow
+    по словам значения): любое слово Y со фактом продолжает тройку,
+    и пробелом она быть перестаёт. Пробелы не дублируются: группы —
+    по значению Y (одно значение — одна строка), сколько троек ведут
+    к нему — честным числом. Порядок устойчив: от многотройных
+    к одиночным, при равенстве — алфавит. limit > 0 — потолок списка;
+    0 — все группы (так пользуются проверки). Форма примеров —
+    «X это Y» (как линия факта в сводке о слове).
+    """
+    groups: dict = {}
+    for x, y, _value, _kind in triples.items(state.memory):
+        words = _key_words(y)
+        if not words:
+            continue  # в Y нет осмысленного слова — учить нечему
+        if any(triples.word_fact(state.memory, word) is not None
+               for word in words):
+            continue  # слово Y со фактом — продолжение есть
+        count, examples = groups.get(y, (0, []))
+        examples.append("{} это {}".format(x, y))
+        groups[y] = (count + 1, examples)
+    ordered = sorted(groups.items(),
+                     key=lambda item: (-item[1][0], item[0]))
+    found = [(y, count, examples) for y, (count, examples) in ordered]
+    if limit > 0:
+        return found[:limit]
+    return found
+
+
+def _dead_end_lines(state: AppState) -> List[str]:
+    """Строки раздела троек без продолжения: примеры с честным числом."""
+    found = dead_ends(state, SHOWN_ITEMS)
+    lines: List[str] = []
+    for y, count, examples in found:
+        shown = examples[:SHOWN_TRIPLES]
+        parts = ["«{}»".format(line) for line in shown]
+        if len(examples) > len(shown):
+            parts.append("и ещё {}".format(len(examples) - len(shown)))
+        word = "тройка" if count == 1 else "тройки"
+        lines.append("— «{}» ({} {}: {})".format(y, count, word,
+                                                 ", ".join(parts)))
+    rest = len(dead_ends(state)) - len(found)
+    if rest > 0:
+        lines.append("…и ещё {}.".format(rest))
+    return lines
+
+
 def _unnamed_images(state: AppState) -> List[str]:
     """Имена неназванных картинок: увидены, но класс не назван."""
     named = set()
@@ -250,8 +310,9 @@ def map_lines(state: AppState) -> List[str]:
     """Строки карты незнания по разделам (без заголовка).
 
     Разделы идут от спрашиваемого к периферийному: зоны (о них
-    спрашивали прямо), слова без фактов (ядро R9), картинки без
-    класса, видео, звук. Пустые разделы не печатаются — карта
+    спрашивали прямо), слова без фактов (ядро R9), тройки без
+    продолжения (знание без продолжения знания, этап 95), картинки
+    без класса, видео, звук. Пустые разделы не печатаются — карта
     честная: пустой раздел = знания нет и пробела нет. Этап 94
     (R9 — шаг 2): над разделами — самый ценный пробел с мерой
     (unknownvalue.top_lines: незнание ранжировано, а не только
@@ -270,6 +331,11 @@ def map_lines(state: AppState) -> List[str]:
     if words:
         lines.append("Слова, про которых у меня нет фактов:")
         lines += words
+    dead = _dead_end_lines(state)
+    if dead:
+        lines.append("Тройки без продолжения (знаю «X — это — Y», "
+                     "а про Y — ничего):")
+        lines += dead
     images = _image_lines(state)
     if images:
         lines.append("Картинки без класса (увидел, но не назван):")
@@ -312,6 +378,8 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         sources.append("зоны")
     if unknown_words(state):
         sources.append("слова без фактов")
+    if dead_ends(state):
+        sources.append("тройки без продолжения")
     if _unnamed_images(state):
         sources.append("картинки без класса")
     if _video_lines(state):

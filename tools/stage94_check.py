@@ -128,7 +128,7 @@ def check_line_and_antirepeat() -> None:
     line = unknownvalue.line(state, skip=set())
     expect("строка: пробел с мерой и вопросом",
            line.startswith("Самый важный мой пробел: «берлин»")
-           and "спрос: 2 зон" in line and "связи: 1" in line, line)
+           and "спрос: 2 зоны" in line and "связи: 1" in line, line)
     expect("строка: поднятое слово запомнено",
            state.insights.known("берлин"), str(state.insights.words()))
     # Анти-повтор: следующая строка поднимает другой пробел
@@ -158,7 +158,7 @@ def check_banner_and_map() -> None:
     lines = "\n".join(unknownmap.map_lines(state))
     expect("карта: самый ценный показан с мерой",
            "самый ценный: «берлин»" in lines
-           and "спрос: 2 зон" in lines, lines)
+           and "спрос: 2 зоны" in lines, lines)
     reply, reason, _confidence = unknownmap.reply("чего ты не знаешь", state)
     expect("карта: причина называет и ценность",
            "самый ценный" in reason, reason)

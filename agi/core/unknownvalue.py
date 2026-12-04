@@ -64,6 +64,22 @@ _DEMAND_WEIGHT = 2
 _TOP_SHOWN = 1
 
 
+def _zones_word(count: int) -> str:
+    """Слово «зона» в нужной форме после числа: 1 зона, 2 зоны, 5 зон.
+
+    Кирпичик русской грамматики (та же арифметика, что у _times_word
+    в unknownmap и _zones_count_word в console/learn: ядро не импортирует
+    консоль — правило слоёв). Этап 95: починена вёрстка «спрос: 1 зон».
+    """
+    if count % 100 in (11, 12, 13, 14):
+        return "зон"
+    if count % 10 == 1:
+        return "зона"
+    if 2 <= count % 10 <= 4:
+        return "зоны"
+    return "зон"
+
+
 def _word_connections(state: AppState, word: str) -> int:
     """Связи слова с известным: списки и значения, где оно стоит.
 
@@ -192,7 +208,7 @@ def line(state: AppState, skip: Optional[set] = None) -> str:
         return ""
     word, value, demand, connections = found
     state.insights.note(word)
-    parts = ["спрос: {} зон".format(demand)]
+    parts = ["спрос: {} {}".format(demand, _zones_word(demand))]
     if connections:
         parts.append("связи: {}".format(connections))
     head = ("Самый важный мой пробел: «{}» ({}).".format(
@@ -212,7 +228,7 @@ def top_lines(state: AppState, limit: int = _TOP_SHOWN) -> List[str]:
     if found is None or limit <= 0:
         return []
     word, value, demand, connections = found
-    parts = ["спрос: {} зон".format(demand)]
+    parts = ["спрос: {} {}".format(demand, _zones_word(demand))]
     if connections:
         parts.append("связи: {}".format(connections))
     return ["— самый ценный: «{}» ({})".format(word, ", ".join(parts))]

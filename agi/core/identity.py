@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 NAME = "Агни"
-VERSION = "0.87.0"
+VERSION = "0.92.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 
@@ -346,7 +346,7 @@ def skills_text() -> str:
 def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
           synonyms: int = 0, closed_gaps: int = 0, hot_zone: str = "",
           last_meet: str = "", insight: str = "",
-          experience: str = "", valuable: str = "") -> str:
+          experience: str = "", valuable: str = "", goal: str = "") -> str:
     """Приветствие при запуске (текст для баннера).
 
     facts — сколько фактов память принесла из прошлых встреч,
@@ -381,7 +381,12 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
     (этап 94, ступень R9 — шаг 2: мера ценности из спроса зон, связей
     и вопросов + ОДИН вопрос по делу — подтверждение гипотезы соседей
     или прямой вопрос; собирает unknownvalue.line — мера и тексты
-    живут там; "" — строка не печатается: пробелов нет).
+    живут там; "" — строка не печатается: пробелов нет),
+    goal — готовый блок об открытой СОБСТВЕННОЙ цели Агни с точным
+    вопросом (этап 98, ступень R11 — шаг 1: пробел со спросом стал
+    целью — обязательством до закрытия, не показом на одну встречу;
+    собирает owngoals.line, включая благодарность за цель, закрытую
+    между встречами; "" — строка не печатается: открытых целей нет).
     """
     lines = ["{} — {}".format(full_name(), KIND)]
     parts = []
@@ -406,6 +411,8 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
         lines.append(hot_zone)
     if insight:
         lines.append(insight)
+    if goal:
+        lines.append(goal)
     if valuable:
         lines.append(valuable)
     if last_meet:

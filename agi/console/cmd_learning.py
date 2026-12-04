@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from ..core import answerkind
 from ..core.state import AppState
 from . import learn
 
@@ -148,6 +149,11 @@ def cmd_notruth(args: str, state: AppState) -> str:
     state.memory.forget(word)
     state.counterexamples.note(word, feature or "")
     state.counters.bump("откаты выводов")
+    # Этап 96 (ступень R10 — статистика методов): поправка вида —
+    # событие «этот вид знания не оправдался»; систематические
+    # поправки остужают вид (methodstats.cooled — Агни сам перестаёт
+    # вписывать такие выводы, «статус» честно называет числа).
+    state.stats.note_correction(answerkind.SELF_DERIVED)
     return ("Вы правы, откатываю: «{} = {}» был моим выводом, а не фактом. "
             "Я запомнил контрпример и больше не сделаю этот вывод. "
             "Научите меня верному: просто скажите «{} это …» — я запомню "

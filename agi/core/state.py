@@ -24,6 +24,8 @@ from .lessons import Lessons
 from .markers import Markers
 from .meets import Meets
 from .memory import Memory
+from .methodstats import MethodStats
+from .owngoals import OwnGoals
 from .scripts import Scripts
 from .synonyms import Synonyms
 
@@ -76,6 +78,18 @@ class AppState:
         # без правки кода; ступень R4 — последний шаг).
         self.markers = (Markers() if ram
                         else Markers(path=paths.markers_path()))
+        # Статистика методов ответа: какой источник как отвечал
+        # и где пользователь поправлял, в data/methodstats.json (этап 96
+        # docs/ROADMAP.md, ступень R10 — шаг 1: система учится учиться;
+        # остывший вид Агни сам понижает в приоритете — без правки кода).
+        self.stats = (MethodStats() if ram
+                      else MethodStats(path=paths.methodstats_path()))
+        # Собственные цели Агни: пробел со спросом становится целью,
+        # в data/owngoals.json (этап 98 docs/ROADMAP.md, ступень R11 —
+        # шаг 1: сама ставит цель, напоминает в баннере, наученное
+        # закрывает цель событием).
+        self.owngoals = (OwnGoals() if ram
+                         else OwnGoals(path=paths.owngoals_path()))
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам
