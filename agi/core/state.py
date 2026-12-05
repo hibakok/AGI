@@ -30,6 +30,7 @@ from .memory import Memory
 from .methodstats import MethodStats
 from .opinion import Views
 from .owngoals import OwnGoals
+from .sandbox import Sandbox
 from .scripts import Scripts
 from .synonyms import Synonyms
 
@@ -141,6 +142,13 @@ class AppState:
         # признаётся пробелом с точным названием, спрос копится —
         # из просьб вырастают кандидаты на новые кирпичики).
         self.cantdo = CantDo() if ram else CantDo(path=paths.cantdo_path())
+        # Песочница новичка: кирпичики новых способностей в
+        # data/кирпичики (этап 123 docs/ROADMAP.md, ступень R18 —
+        # шаг 2: система сама пишет способность по чертежу, сама
+        # проверяет её таблицей мастерской и сама принимает в себя —
+        # петля «пробел → пишу кирпичик → проверяю → принимаю»;
+        # монтаж ленивый — старт программы не тяжелее).
+        self.sandbox = Sandbox() if ram else Sandbox(path=paths.bricks_dir())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

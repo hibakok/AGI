@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, facts, factkind, gameplay, growth, lessonreply, numbers, passage, recap, reflexes, roles, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, factanswer, facts, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 # Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
 # («почему» называет проигравшие источники) переехало в core/answerwhy.py;
 # старый код и проверки зовут mind._also_matched / mind._priority_note —
@@ -98,7 +98,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     -> прямой факт (с цепочками в обе стороны) -> простые количества
     (этап 56, «сколько будет 2+2» — вычислить, а не выдумать; после
     факта: наученное главнее вычисленного, до форм: вычисление
-    точнее догадки) -> факт по форме слова
+    точнее догадки) -> новые способности — кирпичики песочницы
+    (этап 123, R18: «сколько будет XIV + VI» — вычисляет принятый
+    или только что написанный самой системой кирпичик; после родной
+    арифметики: врождённые вычисления главнее новых) -> факт по форме слова
     (этап 36: «что такое столицу» найдёт «столица» по общему корню —
     до урока с опечаткой: форма — законный язык, опечатка — случайность)
     -> факт по форме слов (этап 42: многословный ключ спросили в других
@@ -197,46 +200,13 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
                           exclude=state.counterexamples.words(),
                           rejected=state.counterexamples.feature_count,
                           bio=state.bio)
-    fact = facts.fact_lookup(phrase, state)
-    if fact is not None:
-        key, value, via = fact
-        # Этап 61 (ступень R3 — шаг 3): спрашивали ли о самом субъекте
-        # («что такое кит»), а не о конкретном утверждении («кит это
-        # животное»)? Спорным фактом отвечает спор (facts.fact_reply /
-        # inference_reply с subject_question), утверждению — сам факт.
-        about_subject = facts.subject_asked(phrase, key, value)
-        # Этап 49: слово, вписанное самим Агни (вид знания «вывод»),
-        # отвечает фактом с честной пометкой и уверенностью «не уверен»
-        # — вывод честно слабее факта пользователя, «почему» называет
-        # источник «мой вывод по аналогии». Факт пользователя — как
-        # раньше (fact_reply).
-        if via is None and state.memory.kind(key) == factkind.INFERENCE:
-            reply, reason, confidence = facts.inference_reply(
-                key, value, state, subject_question=about_subject)
-            return reply, reason, confidence, "факт"
-        # Этап 106 (ступень R14 — шаг 3: концепция в общем знании):
-        # концепция, вписанная самой системой из опыта своих партий
-        # (gamemind.commit, вид «мой вывод из игры»), отвечает тем же
-        # фактом — но честно помеченным «мой вывод из игры (проверяю
-        # ещё)» и уверенностью «не уверен»: концепция — кандидат,
-        # который зовёт проверку, а не подменяет факт (прецедент —
-        # вывод по аналогии, этап 49).
-        if via is None and factkind.is_game(state.memory.kind(key) or ""):
-            from . import gamemind
-
-            reply, reason, confidence = gamemind.concept_reply(
-                key, value, state, subject_question=about_subject)
-            return reply, reason, confidence, "факт"
-        reply, reason, confidence = facts.fact_reply(
-            key, value, state, via, subject_question=about_subject)
-        # Этап 110 (ступень R15 — шаг 3: ссылка на свой рост в диалоге):
-        # отвечаемый факт младше вопроса о нём — вопрос звучал в прошлой
-        # встрече, знание появилось в этой; обе опоры из своих данных
-        # (журнал + летопись), нет хоть одной — честное молчание.
-        note = growth.reference(key, value, state)
-        if note:
-            reply += "\n" + note
-        return reply, reason, confidence, "факт"
+    # Прямой факт (с цепочками в обе стороны; варианты ответа — вывод,
+    # концепция игры, спор о субъекте, ссылка на рост — выбирает
+    # factanswer.reply: гигиена лимита строк этапа 123, блок переехал
+    # целиком без изменений порядка — прецедент lessonreply этапа 55).
+    answered_fact = factanswer.reply(phrase, state)
+    if answered_fact is not None:
+        return answered_fact
     # Простые количества (этап 56, ступень R3 — шаг 2): «сколько будет
     # 2+2» — вычислить, а не выдумать (источник «вычислено», уверенность
     # «уверен», фраза закрывается — не слепая зона). Идёт сразу после
@@ -245,6 +215,20 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     counted = numbers.reply(phrase)
     if counted is not None:
         return counted[0], counted[1], counted[2], "факт"
+    # Новые способности (этап 123, ступень R18 — шаг 2: песочница
+    # новичка): способность, которой не было, пишется самой системой —
+    # кирпичик по чертежу (blueprints.py), файл в data/кирпичики,
+    # таблица проверок на живом модуле, и только зелёные принимаются
+    # в мышление. Вопрос «сколько будет XIV + VI» вычисляется
+    # принятым кирпичиком (или рождает его сейчас — петля «пробел →
+    # пишу → проверяю → принимаю» проходит целиком), просьба «считай
+    # римские числа» пишет кирпичик сама. Идёт сразу после родной
+    # арифметики (врождённые вычисления главнее новых) и до форм
+    # слов: вычисление точнее догадки; темы без чертежей проходят
+    # дальше к честному «не умею» (cantdo) — спрос копится, как раньше.
+    crafted = sandbox.reply(phrase, state)
+    if crafted is not None:
+        return crafted[0], crafted[1], crafted[2], "кирпичик"
     # Факт по форме слова (этап 36, морфология — шаг 1): прямой факт
     # не нашёлся, а спрашивали одно слово — в памяти ищется ключ
     # с тем же корнем: «что такое столицу» найдёт факт «столица"

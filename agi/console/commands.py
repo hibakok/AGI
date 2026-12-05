@@ -131,6 +131,14 @@ def cmd_status(args: str, state: AppState) -> str:
                 state.cantdo.count(), state.cantdo.total())]
             if state.cantdo.count() else []
         ),
+        # Этап 123 (ступень R18 — шаг 2: кирпичики): способности,
+        # написанные самой системой в песочнице новичка, — самопринятие
+        # видно и в «статусе» (пусто — тишина, как у целей).
+        *(
+            ["— моих кирпичиков (написала сама): {}".format(
+                state.sandbox.mounted_count())]
+            if state.sandbox.mounted_count() else []
+        ),
         "— в этой сессии: моих ответов {}, команд {}, фраз {} (без ответа: {})".format(
             agent_lines,
             state.counters.value("команды"),

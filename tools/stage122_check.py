@@ -39,6 +39,15 @@ tools/stage121_check.py. Ступень R18 «Программирование: 
 6. Статистика методов: ответ «не-умение» считается отдельным видом
    (answerkind.kind) — остывание видов (этап 96) работает и для него.
 
+Эволюция (этап 123, песочница новичка): тема диалогов здесь — «считай
+фрустум» (чертежа нет). Просьба «считай римские числа» с этапа 123
+закрывает петлю — система сама пишет кирпичик римских чисел и снимает
+не-умение из реестра (это проверяют tools/stage123_check.py и проверка
+«песочница новичка» в checks_bricks.py): реестр честен только про то,
+чего ДЕЙСТВИТЕЛЬНО нет. Разбор просьбы (check_subject_unit) остаётся
+на теме «римские числа»: cantdo.asking — чистая функция разбора,
+чертежей она не знает.
+
 Запускается всё вместе:  python tools/selfcheck.py
 """
 from __future__ import annotations
@@ -127,10 +136,10 @@ def check_dialog() -> None:
     """Диалог (ОЗУ): честное «не умею», вычислимое вычисляется."""
     state = AppState(ram=True)
     reply, reason, confidence = mind.think_with_source(
-        "считай римские числа", state)
+        "считай фрустум", state)
     flat_reply = flat(reply)
     expect("диалог: точное название пробела",
-           "римские числа" in flat_reply and "не умею" in flat_reply)
+           "фрустум" in flat_reply and "не умею" in flat_reply)
     expect("диалог: спрос записан",
            "спрос: 1" in flat_reply)
     expect("диалог: причина «не-умение»",
@@ -140,9 +149,9 @@ def check_dialog() -> None:
     expect("диалог: статистика методов видит вид",
            kind(reason) == "не-умение")
     # Повторная просьба удваивает спрос.
-    mind.think("считай римские числа", state)
+    mind.think("считай фрустум", state)
     expect("диалог: повтор удваивает спрос",
-           state.cantdo.top(1) == [("римские числа", 2)])
+           state.cantdo.top(1) == [("фрустум", 2)])
     # Вычислимая просьба — уже способность: вычисляется, не копится.
     counted = mind.think("считай 2+2", state)
     expect("диалог: «считай 2+2» вычисляется",
@@ -163,25 +172,25 @@ def check_dialog() -> None:
     # Пределы честности называют накопленное.
     limits_reply = mind.think("что ты не умеешь", state)
     expect("диалог: пределы называют не-умение с числом просьб",
-           "римские числа (просили 2)" in flat(limits_reply))
+           "фрустум (просили 2)" in flat(limits_reply))
 
 
 def check_gaps() -> None:
     """Зоны: пробел умения — не слепая зона знания."""
     state = AppState(ram=True)
-    mind.think("считай римские числа", state)
+    mind.think("считай фрустум", state)
     expect("зоны: просьба не становится слепой зоной",
            state.gaps.count() == 0)
     # Старая зона от версии до этапа закрывается живой гигиеной.
     stale = AppState(ram=True)
-    stale.gaps.note("считай римские числа")
-    mind.think("считай римские числа", stale)
+    stale.gaps.note("считай фрустум")
+    mind.think("считай фрустум", stale)
     expect("зоны: старая зона просьбы закрыта гигиеной",
            stale.gaps.count() == 0)
     # Пустая фраза-зона не трогается: пробелы знания живут своей жизнью.
     knower = AppState(ram=True)
     knower.gaps.note("что такое облако")
-    mind.think("считай римские числа", knower)
+    mind.think("считай фрустум", knower)
     expect("зоны: зоны знания не тронуты",
            knower.gaps.count() == 1)
 
@@ -193,20 +202,20 @@ def check_live() -> None:
     os.environ["AGI_DATA"] = str(folder)
     try:
         first = run_program(
-            "считай римские числа\n"
+            "считай фрустум\n"
             "почему\n"
             "выход\n")
         expect("живой: встреча прошла",
                first.returncode == 0, first.stderr.strip()[:200])
         flat_first = flat(first.stdout)
         expect("живой: честное «не умею» с названием пробела",
-               "римские числа" in flat_first
+               "фрустум" in flat_first
                and "не умею" in flat_first)
         expect("живой: «почему» называет не-умение",
                "не-умение" in flat_first)
         # Перезапуск: реестр пережил, спрос накопился.
         second = run_program(
-            "считай римские числа\n"
+            "считай фрустум\n"
             "статус\n"
             "выход\n")
         expect("живой: перезапуск прошёл",
