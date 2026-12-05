@@ -109,39 +109,16 @@ class Player:
 
     # ---- выбор действия ----
 
-    def choose(self, state: str, tried: List[str],
-               explore: bool = False) -> str:
-        """Действие игрока в состоянии: что попробовать дальше.
+    def choose(self, state: str, tried: List[str]) -> str:
+        """Действие игрока в состоянии: что сделать.
 
         Порядок честен: улучшенное действие прошлого опыта —
         повторить (что вело к победе, то и вести должно); иначе —
         первое ещё не пробованное здесь действие (порядок world.
         ACTIONS); всё отвергнуто — снова первое (безвыходное
         состояние не должно остановить партию).
-
-        explore=True — разведка по ЛЮБОПЫТСТВУ: пробуется наименее
-        испробованное в этом состоянии действие (счётчики _tries
-        по всем партиям). Так разведка не блуждает кругами по
-        порядку действий, а честно проверяет каждое направление
-        мира — короткие пути находятся. Счётчик растёт на каждое
-        пробование; победа разведки короче — обновляет путь
-        (note_game), проигрыш разведки никого не отвергает
-        (разведённый шаг — не вина действия).
         """
         good = self._good.get(state)
-        if explore:
-            counts = self._tries.setdefault(state, {})
-            best_action: Optional[str] = None
-            best_count = -1
-            for action in world.ACTIONS:
-                if action in tried:
-                    continue
-                count = counts.get(action, 0)
-                if best_action is None or count < best_count:
-                    best_action, best_count = action, count
-            if best_action is not None:
-                counts[best_action] = counts.get(best_action, 0) + 1
-                return best_action
         if good is not None and good not in tried:
             return good
         for action in world.ACTIONS:
@@ -151,6 +128,35 @@ class Player:
             if action not in tried:
                 return action
         return world.ACTIONS[0]
+
+    def _deviation(self, state: str, tried: List[str]) -> Optional[str]:
+        """Уклонение разведки от лучшего пути: первое непробованное альтернативное действие / None (этап 105).
+
+        Любопытство ОТ ЛУЧШЕГО ПУТИ: разведка идёт по улучшенному
+        опыту и уклоняется ОДИН раз за партию — на первое действие,
+        которое ещё никогда не пробовалось в этом состоянии (счётчик
+        _tries). Так разведка не блуждает от старта (замер этапа 104:
+        блуждающая разведка за 180 партий не собрала ни одной пары
+        предметов), а честно проверяет каждое направление НАДЁЖНОГО
+        пути — многодетальные находки (ягода ДО ключа) досягаемы.
+        Уклонение — не отвержение: счётчик растёт, но _bad не трогается
+        (проигрыш разведки никого не винит — note_game). None —
+        состояние без улучшенного хода (путь не заведён) или все
+        альтернативы уже пробованы (сметаны — партия играет по опыту).
+        """
+        good = self._good.get(state)
+        if good is None:
+            return None  # уклоняться не от чего: путь не заведён
+        counts = self._tries.setdefault(state, {})
+        for action in world.ACTIONS:
+            if action in tried or action == good:
+                continue
+            if self._is_bad(state, action):
+                continue
+            if counts.get(action, 0) == 0:
+                counts[action] = 1
+                return action
+        return None
 
     def _has_other(self, state: str, good: str) -> bool:
         """Есть ли в состоянии действие, кроме улучшенного и отвергнутых."""
@@ -213,9 +219,11 @@ class Player:
         (choose) и действие (world.act), потолок MAX_STEPS честно
         останавливает блуждание. Опыт — пары «состояние -> действие»:
         записи того же единого вида, что и факты диалога.
-        explore=True — партия-разведка (choose ищет другое даже при
-        улучшенном опыте): разведка в серии идёт первой партией,
-        пока не найден путь короче лучшего.
+        explore=True — партия-разведка: любопытство ОТ ЛУЧШЕГО ПУТИ
+        (этап 105): партия идёт по улучшенному опыту и уклоняется
+        ОДИН раз (_deviation — первое непробованное направление
+        на пути), дальше играет по опыту: находки рядом с надёжным
+        путём досягаемы, разведка не блуждает от старта.
 
         Внутрипартийная память честна: действие, на которое мир
         ответил «не могу» (край, пусто), в этом же состоянии больше
@@ -225,12 +233,19 @@ class Player:
         """
         game = world.World()
         moves: List[Tuple[str, str]] = []
+        deviated = False  # уклонение разведки — одно на партию
         while not game.finished() and game.steps < MAX_STEPS:
             state = game.state()
             tried = [action for one_state, action in moves
                      if one_state == state]
             tried += self._blocked_for(state)  # «не могу» этой партии
-            action = self.choose(state, tried, explore=explore)
+            action = None
+            if explore and not deviated:
+                action = self._deviation(state, tried)
+                if action is not None:
+                    deviated = True
+            if action is None:
+                action = self.choose(state, tried)
             moves.append((state, action))
             answer = game.act(action)
             if answer.startswith("не могу"):
@@ -268,18 +283,27 @@ class Player:
         рядом с числами — вывод игрока из опыта (insights_game.
         lessons — «что ведёт к победе, вывод из N попыток»), чтобы
         «статус» рассказывал о научении, а не только о количестве.
+        Этап 104 (ступень R14): последней строкой — кандидат-концепция,
+        если закономерность мира нашлась в опыте (concepts.
+        candidate_line — «мой вывод из игры, проверяю ещё»).
         """
         if self.games == 0:
             return []
         from . import insights_game
         best = "побед ещё не было" if self.best is None \
             else "лучший путь — {} ходов".format(self.best)
-        return [
+        lines = [
             "Играла в мире-испытателе: {} партий, {}.".format(
                 self.games, best),
             "Опыт действия: {} состояний с улучшенными ходами.".format(
                 len(self._good)),
         ] + insights_game.lessons(self)[:2]
+        from . import concepts
+
+        concept = concepts.candidate_line(self)
+        if concept:
+            lines.append(concept)
+        return lines
 
     # ---- хранение ----
 
