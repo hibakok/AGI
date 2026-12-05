@@ -199,14 +199,16 @@ class Sandbox:
         if fresh:
             text = ("Такой способности у меня не было — и я написала "
                     "её сама: кирпичик «{}», проверки зелёные: {} из {}. "
-                    "Теперь спросите «сколько будет XIV + VI» — вычислю "
-                    "своим кирпичиком.".format(
-                        blueprint.subject, green, len(blueprint.checks)))
+                    "Теперь спросите «{}» — вычислю своим кирпичиком."
+                    .format(blueprint.subject, green,
+                            len(blueprint.checks),
+                            self._example(blueprint)))
         else:
             text = ("«{}» — моя способность: кирпичик я написала сама, "
-                    "проверки зелёные ({} из {}). Спросите «сколько "
-                    "будет XIV + VI» — вычислю.".format(
-                        blueprint.subject, green, len(blueprint.checks)))
+                    "проверки зелёные ({} из {}). Спросите «{}» — "
+                    "вычислю.".format(blueprint.subject, green,
+                                      len(blueprint.checks),
+                                      self._example(blueprint)))
         return text, self._reason(blueprint.subject, green), "уверен"
 
     def mounted_count(self) -> int:
@@ -223,6 +225,20 @@ class Sandbox:
         """Источник ответа кирпичика: живое число зелёных проверок."""
         return "мой новый кирпичик «{}», проверен {} {}".format(
             subject, green, _checks_word(green))
+
+    @staticmethod
+    def _example(blueprint: "Blueprint") -> str:
+        """Предметный пример-подсказка после принятия кирпичика.
+
+        Этап 124 (каталог растёт): «Теперь спросите …» — пример
+        ОБЯЗАН быть про предмет чертежа (римским — «сколько будет
+        XIV + VI», двоичным — «переведи из двоичной 101»), иначе
+        подсказка двоичной способности зовёт спросить римские —
+        подсказка лжёт. Пример — данные чертежа (пример вопроса,
+        который кирпичик узнает): у римского и двоичного задан
+        в модуле чертежа константой EXAMPLE.
+        """
+        return getattr(blueprint, "example", "") or "сколько будет XIV + VI"
 
     def _refused(self, blueprint: "Blueprint") -> Tuple[str, str, str]:
         """Честный отказ: проверки не зелёные — не принимаю."""
