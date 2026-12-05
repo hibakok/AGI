@@ -183,10 +183,47 @@ def check_bio() -> Check:
                  "автобиография научения без потолка выжимки")
 
 
+def check_growth() -> Check:
+    """Разница себя между встречами (R15, этап 109).
+
+    Ступень R15 «Целостность»: система знает, какой была и чем стала.
+    Проверка ядра: пустая летопись честно «не с чем сравнивать»
+    (с подсказкой пути потока), одна встреча — честное «разница пока
+    не выросла» с событием той встречи. Проверка быстрая: ОЗУ, без
+    файлов и консоли (разница многих встреч — в проверке этапа
+    tools/stage109_check.py).
+    """
+    from . import growth, mind
+
+    state = AppState(ram=True)
+    empty = mind.think("какой ты была", state)
+    ok = "не с чем себя сравнивать" in empty \
+        and "без всякой команды" in empty
+    # Одно знание — одна встреча в летописи: разницы ещё нет.
+    mind.think("трал это сетка для ловли рыбы", state)
+    one = mind.think("какой ты была", state)
+    ok = ok and "разница" in one and "трал" in one
+    ok = ok and "не выросла" in one
+    # Разбор вопроса: обороты и точка в прошлом.
+    ok = ok and growth.asking("как ты изменилась") == 0 \
+        and growth.asking("какой ты была 3 встречи назад") == 3 \
+        and growth.asking("какой ты была в школе") is None
+    # Ссылка на рост (этап 110): былой вопрос + новое знание — строка
+    # в ответе (журнал прошлой встречи + летопись текущей).
+    state.journal.write_user("что такое трал")
+    state.journal.write_note("=== сессия 01.01.2026 10:00:00 ===")
+    mind.think("трал это сетка для ловли рыбы", state)
+    asked = mind.think("что такое трал", state)
+    ok = ok and "тогда я этого не знал" in asked \
+        and "теперь знаю" in asked
+    return Check("разница себя", ok,
+                 "какой была и чем стала; ссылка на рост в диалоге")
+
+
 def run_self_checks() -> List[Check]:
     """Проверки самопознания и статистики для «статуса» (R9–R10, R15)."""
     return [check_unknownmap(), check_unknownvalue(), check_methodstats(),
-            check_bio()]
+            check_bio(), check_growth()]
 
 
 def check_world_playing() -> Check:

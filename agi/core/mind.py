@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, bio, cinemind, composite, facts, factkind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, soundmind, stated, text, topics, triples, unknownmap, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cinemind, composite, facts, factkind, gameplay, growth, lessonreply, numbers, passage, recap, reflexes, roles, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 # Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
 # («почему» называет проигравшие источники) переехало в core/answerwhy.py;
 # старый код и проверки зовут mind._also_matched / mind._priority_note —
@@ -169,26 +169,16 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
                           for one, word in forms))
             confidence = "скорее уверен"
         return reply, reason, confidence, "правило"
-    # Карта незнания (этап 92, ступень R9 — шаг 1: действующее
-    # самопознание): «чего ты не знаешь» — вопрос О СЕБЕ, как «что ты
-    # умеешь»; собирает незнание одним взглядом из всех ветвей (зоны,
-    # слова без фактов, неназванные картинки, видео и звук) с честными
-    # источниками и потолками. Идёт раньше сводки о слове: это вопрос
-    # о всём незнании, а не об одном слове — сводка его не поглотит;
-    # позже уроков и правил: наученное пользователем главнее.
-    unknown = unknownmap.reply(phrase, state)
-    if unknown is not None:
-        return unknown[0], unknown[1], unknown[2], "сводка"
-    # Автобиография научения (этап 108, ступень R15 — шаг 1:
-    # непрерывная модель себя): «чему ты научился [за последние N
-    # встреч]» — вопрос О СЕБЕ, как карта незнания; отвечает точным
-    # списком событий по летописи роста (bio.json), без потолка
-    # выжимки. Идёт сразу после карты незнания (незнание и рост —
-    # две стороны одного взгляда на себя) и раньше сводки о слове:
-    # вопрос обо всём научении, а не об одном слове.
-    learned = bio.reply(phrase, state)
-    if learned is not None:
-        return learned[0], learned[1], learned[2], "сводка"
+    # Вопросы о себе (карта незнания — этап 92, автобиография научения —
+    # этап 108, разница себя между встречами — этап 109): «чего ты не
+    # знаешь», «чему ты научился», «какой ты была» — один взгляд на себя
+    # одним кирпичиком (порядок и обоснование — selfask). Идут раньше
+    # сводки о слове: вопрос о себе целом, а не об одном слове — сводка
+    # его не поглотит; позже уроков и правил: наученное пользователем
+    # главнее.
+    self_answer = selfask.reply(phrase, state)
+    if self_answer is not None:
+        return self_answer
     # Сводка о слове (этап 15): «что ты знаешь про …» отвечает картой
     # знания целиком — прямые факты, синонимы, правила и слепые зоны.
     # Идёт раньше факта (карта богаче: прямой факт — лишь её часть),
@@ -252,6 +242,13 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
             return reply, reason, confidence, "факт"
         reply, reason, confidence = facts.fact_reply(
             key, value, state, via, subject_question=about_subject)
+        # Этап 110 (ступень R15 — шаг 3: ссылка на свой рост в диалоге):
+        # отвечаемый факт младше вопроса о нём — вопрос звучал в прошлой
+        # встрече, знание появилось в этой; обе опоры из своих данных
+        # (журнал + летопись), нет хоть одной — честное молчание.
+        note = growth.reference(key, value, state)
+        if note:
+            reply += "\n" + note
         return reply, reason, confidence, "факт"
     # Простые количества (этап 56, ступень R3 — шаг 2): «сколько будет
     # 2+2» — вычислить, а не выдумать (источник «вычислено», уверенность
