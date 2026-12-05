@@ -112,8 +112,13 @@ def check_help_deprecation() -> None:
     memory_topic = commands.help_text("память")
     expect("справка: чужая тема без объявления",
            "Учить можно и без команд" not in memory_topic, "")
-    expect("справка: все команды по-прежнему перечислены",
-           all(command.names[0] in full for command in commands.COMMANDS), "")
+    expect("справка: все видимые команды по-прежнему перечислены",
+           all(command.names[0] in full for command in commands.COMMANDS
+               if not command.deprecated), "")
+    # Этап 125 (уровень 7, шаг 3 — из справки): устаревшие псевдонимы
+    # обучения скрыты, но команда остаётся рабочей (привычка не ломается).
+    expect("справка: устаревшие псевдонимы обучения скрыты (этап 125)",
+           "— запомни" not in full and "— научи" not in full, "")
 
 
 def check_e2e() -> None:

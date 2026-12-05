@@ -60,11 +60,19 @@ def _match_group(topic: str):
 
 
 def _group_lines(group: str) -> List[str]:
-    """Строки справки для одной группы команд (в порядке реестра)."""
+    """Строки справки для одной группы команд (в порядке реестра).
+
+    Этап 125 (параллельная ветвь уровня 7, шаг 3): устаревшие
+    псевдонимы обучения (deprecated, «запомни»/«научи») в справку
+    не попадают — путь знания поток (R5), справка честно не зовёт
+    командами учить; сами команды остаются рабочими, чтобы старая
+    привычка не ломалась.
+    """
     from . import commands  # реестр — лениво: у модулей нет цикла импорта
 
     return ["— {} — {}".format(" / ".join(command.names), command.description)
-            for command in commands.COMMANDS if command.group == group]
+            for command in commands.COMMANDS
+            if command.group == group and not command.deprecated]
 
 
 def help_text(topic: str = "") -> str:

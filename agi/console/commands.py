@@ -23,10 +23,11 @@ from .help import help_text  # переэкспорт (гигиена этапа
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
 
-# Команда: варианты имён, описание для «помощь», группа (тема справки),
-# функция-обработчик. Группа задаётся рядом с командой — добавление новой
-# команды по-прежнему одно изменение в одном месте.
-Command = namedtuple("Command", ["names", "description", "group", "handler"])
+# Команда: имена, описание для «помощь», группа (тема справки), обработчик;
+# deprecated=True (этап 125, уровень 7 — шаг 3а) — устаревший псевдоним
+# обучения: команда рабочая, но справка её не показывает (путь знания — поток).
+Command = namedtuple("Command", ["names", "description", "group", "handler",
+                                 "deprecated"], defaults=[False])
 
 # Порядок групп в справке: сверху вниз.
 GROUP_ORDER = (
@@ -429,14 +430,14 @@ COMMANDS: List[Command] = [
             "Самонаблюдение", cmd_why),
     Command(("время", "time"), "текущие дата и время", "Диалог", cmd_time),
     Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение (или X это Y — тройка)",
-            "Память", cmd_memory.cmd_remember),
+            "Память", cmd_memory.cmd_remember, deprecated=True),
     Command(("вспомни", "recall"), "вспомнить факт по ключу", "Память", cmd_memory.cmd_recall),
     Command(("забудь", "forget"), "удалить факт по ключу", "Память", cmd_memory.cmd_forget),
     Command(("память", "memory"), "список всех фактов", "Память", cmd_memory.cmd_memory),
     Command(("тройки", "triples"), "список троек «X — это — Y» (этап 53)",
             "Память", cmd_memory.cmd_triples),
     Command(("научи", "teach"), "обучить: научи фраза = ответ",
-            "Обучение", cmd_learning.cmd_teach),
+            "Обучение", cmd_learning.cmd_teach, deprecated=True),
     Command(("уроки", "lessons"), "список выученных фраз и ответов",
             "Обучение", cmd_learning.cmd_lessons),
     Command(("разучи", "unlearn"), "удалить урок: разучи фраза",

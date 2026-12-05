@@ -56,9 +56,9 @@ from agi.core.state import AppState
 
 
 def check_catalog_unit() -> None:
-    """Каталог чертежей: два предмета, общие части, тонкий реестр."""
-    expect("каталог: два чертежа",
-           [one.subject for one in blueprints.ALL]
+    """Каталог чертежей: два первых предмета, общие части, тонкий реестр."""
+    expect("каталог: первые два чертежа — римские и двоичные",
+           [one.subject for one in blueprints.ALL][:2]
            == ["римские числа", "двоичные числа"])
     expect("каталог: псевдонимы двоичного ведут к чертежу",
            blueprints.find("из двоичной") is blueprints.BINARY

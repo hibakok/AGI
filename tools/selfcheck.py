@@ -42,7 +42,14 @@ def check_console() -> None:
     expect("консоль: у каждой команды есть описание",
            all(command.description for command in commands.COMMANDS))
     expect("консоль: справка перечисляет все команды",
-           all(command.names[0] in commands.help_text() for command in commands.COMMANDS))
+           all(command.names[0] in commands.help_text()
+               for command in commands.COMMANDS
+               if not command.deprecated))
+    expect("консоль: устаревшие псевдонимы обучения скрыты из справки"
+           " (этап 125, уровень 7)",
+           "— запомни" not in commands.help_text()
+           and "— научи" not in commands.help_text()
+           and any(command.deprecated for command in commands.COMMANDS))
     expect("консоль: неизвестное слово — не команда",
            commands.try_handle("абракадабра", state) is None)
     expect("консоль: «выход» даёт сигнал завершения",
@@ -83,17 +90,20 @@ def check_interface() -> None:
                for group in commands.GROUP_ORDER))
     full = commands.help_text()
     expect("интерфейс: полная справка перечисляет все команды",
-           all(command.names[0] in full for command in commands.COMMANDS))
+           all(command.names[0] in full for command in commands.COMMANDS
+               if not command.deprecated))
     memory_help = commands.help_text("память")
     expect("интерфейс: тема показывает свои команды",
-           "запомни" in memory_help and "вспомни" in memory_help)
+           "вспомни" in memory_help and "забудь" in memory_help)
+    expect("интерфейс: устаревший «запомни» из темы скрыт (этап 125)",
+           "запомни" not in memory_help)
     expect("интерфейс: тема не показывает чужие команды",
            "отмени" not in memory_help and "дневник" not in memory_help)
     unknown = commands.help_text("нетакая")
     expect("интерфейс: незнакомая тема называет доступные",
            "Память" in unknown and "Диалог" in unknown)
     expect("интерфейс: «помощь память» работает через реестр",
-           "запомни" in commands.try_handle("помощь память", state))
+           "вспомни" in commands.try_handle("помощь память", state))
     # Сквозной запуск: статус на экране, а журнал — без цветовых пометок.
     run = run_program("статус\nвыход\n")
     journal_file = Path(paths.journal_path())
