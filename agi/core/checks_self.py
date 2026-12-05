@@ -15,10 +15,11 @@ R15 — целостность (летопись роста, разница се
 останавливалась на ранних этапах (память, мышление, цепочки).
 
 core/selfcheck.py держит лимит 500 строк — новые проверки живут здесь
-(прецедент — checks_think.py этапа 11). Подключение — одна строка
-в run_checks core/selfcheck.py: команда «статус» и tools/selfcheck.py
-подхватывают их автоматически (проверки быстрые: AppState(ram=True),
-без файлов и консоли).
+(прецедент — checks_think.py этапа 11; этап 114 продолжил деление:
+проверки ветви мнений R16 переехали в checks_views.py). Подключение —
+одна строка в run_checks core/selfcheck.py: команда «статус» и
+tools/selfcheck.py подхватывают их автоматически (проверки быстрые:
+AppState(ram=True), без файлов и консоли).
 """
 from __future__ import annotations
 
@@ -263,65 +264,6 @@ def check_limits() -> Check:
                  "граница возможностей из констант, счётчиков и реестров")
 
 
-def check_opinion() -> Check:
-    """Собственное мнение: различение и перемена (R16, этапы 112–113).
-
-    Первый шаг личности: мнение пользователя слышится («мёд вкусный»
-    без команды) и живёт отдельно от знания, вопрос о мнении отвечает
-    различением «вы считаете — я думаю». Второй шаг: мнение ЖИВЁТ —
-    «передумал» меняет его по названной причине, прежнее честно
-    названо и помнится историей. Проверка ядра: слух оценок (формы
-    слов и отрицание), склад (новая/повтор), различение в ответе
-    (ваше названо, моё — интерес из реплик, не оценки), мнение не
-    притворяется знанием, перемена с историей.
-    """
-    from . import mind, opinion
-
-    state = AppState(ram=True)
-    # Слух: оценочное слово в конце (форма ловится корнем),
-    # отрицание входит в оценку, чужое — None.
-    ok = opinion.hearing("мёд вкусный") == ("мёд", "вкусный") \
-        and opinion.hearing("дюна красивая") == ("дюна", "красивая") \
-        and opinion.hearing("мне не нравится пихта") == ("пихта",
-                                                          "не нравится") \
-        and opinion.hearing("что такое мёд") is None
-    # Склад: новая оценка пишется, повтор — не новость (свой предмет,
-    # чтобы не задеть диалоговую часть ниже).
-    ok = ok and state.views.note("дюна", "красивая") \
-        and not state.views.note("дюна", "красивая") \
-        and state.views.items("дюна") == ["красивая"]
-    # Перемена (этап 113): «передумал» слышится, прежнее названо,
-    # история помнится, на то же — честное «менять было нечего».
-    ok = ok and opinion.rethink("передумал: мёд скучный") \
-        == ("мёд", "скучный") \
-        and opinion.rethink("мёд вкусный") is None
-    change = mind.think("передумал: дюна страшная", state)
-    ok = ok and "передумали" in change and "красивая" in change \
-        and "страшная" in change \
-        and state.views.items("дюна") == ["страшная"] \
-        and state.views.past("дюна") == ["красивая"]
-    same = mind.think("передумал: дюна страшная", state)
-    ok = ok and "менять было нечего" in same
-    # Диалог: подтверждение различает, чьё мнение.
-    confirm = mind.think("мёд вкусный", state)
-    ok = ok and "Услышал ваше мнение" in confirm \
-        and "не поддакиваю" in confirm
-    # Вопрос о мнении: ваше названо, моё — интерес, не оценка.
-    state.journal.write_user("что такое мёд")
-    answer = mind.think("что ты думаешь про мёд", state)
-    flat_answer = " ".join(answer.split())
-    ok = ok and "Ваше мнение" in answer and "вкусный" in flat_answer \
-        and "мнение, не факт" in flat_answer \
-        and "без поддакивания" in flat_answer \
-        and "интерес" in flat_answer \
-        and "вы говорили 1 раз" in flat_answer
-    # Мнение — не знание: «что такое X» мнением не отвечает.
-    unknown = mind.think("что такое пихта", state)
-    ok = ok and "не нравится" not in unknown
-    return Check("собственное мнение", ok,
-                 "мнение слышится, различается, живёт переменой")
-
-
 def check_world_playing() -> Check:
     """Проверка самопознания R13: игра в мире-испытателе (этапы 101–103).
 
@@ -482,7 +424,9 @@ def run_self_checks() -> List[Check]:
     структурная проверка мастерской (tools/selfcheck.py ищет
     переопределения имён по всем модулям программы).
     """
+    from .checks_views import run_self_checks_views
+
     return [check_unknownmap(), check_unknownvalue(),
             check_methodstats(), check_bio(), check_growth(),
-            check_limits(), check_opinion(), check_world_playing(),
-            check_game_concept()]
+            check_limits(), *run_self_checks_views(),
+            check_world_playing(), check_game_concept()]
