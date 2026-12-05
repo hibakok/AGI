@@ -70,7 +70,6 @@ import re
 from typing import Tuple
 
 from . import brickparts
-from .blueprints import Blueprint
 
 # Шаблон кода позиционного кирпичика: {subject}, {base}, {digits},
 # {canonical}, {word}, {stem}, {prefix}, {back} подставляются
@@ -347,4 +346,10 @@ def positional(subject: str, aliases: Tuple[str, ...], base: int,
     if doc:
         for key, value in doc.items():
             text = text.replace("{" + key + "}", str(value))
+    # Класс Blueprint берётся в момент вызова, не при импорте
+    # модуля (гигиена этапа 128): прямой импорт модуля конструктора
+    # был циклическим через реестр blueprints — падал, хотя штатный
+    # путь через пакет работал. Тот же фикс, что в blueprint_text.
+    from .blueprints import Blueprint
+
     return Blueprint(subject, aliases, text, checks, example)

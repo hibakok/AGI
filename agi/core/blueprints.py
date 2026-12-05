@@ -106,8 +106,9 @@ from .blueprint_hex import HEX  # noqa: E402 (этап 125: третья спо�
 from .blueprint_octal import OCTAL  # noqa: E402 (этап 126: строка данных — прецедент делом)
 from .blueprint_caps import CAPS  # noqa: E402 (этап 127: текстовое семейство — конструктор)
 from .blueprint_flip import FLIP  # noqa: E402 (этап 127: второй предмет — только данные)
+from .blueprint_caesar import CAESAR  # noqa: E402 (этап 128: параметрическая просьба — способ N)
 
-ALL = (ROMAN, BINARY, HEX, OCTAL, CAPS, FLIP)
+ALL = (ROMAN, BINARY, HEX, OCTAL, CAPS, FLIP, CAESAR)
 
 
 def find(subject: str) -> Optional[Blueprint]:

@@ -33,6 +33,16 @@
 - ПРЕОБРАЗОВАНИЕ предметное (make): переворот — задом наперёд,
   регистр — вверх/вниз; функция меняется данными семейства, а не
   новой ветвью кода;
+- ПАРАМЕТРИЧЕСКАЯ просьба (этап 128, R18 — шаг 7): шифр Цезаря
+  называет сдвиг числом в самой просьбе («зашифруй цезарем 3 слово
+  мир») — у семейства появился ПАРАМЕТР. Разбор «способ N» — общий
+  кирпичик brickparts.PARAM_ASK_CODE (целое 1..32 сразу за словом
+  способа, вне диапазона — честный отказ), протокол ask/make/render
+  получает второй аргумент param: ask -> (предмет, число),
+  make(предмет, число) -> шифр, render(предмет, число) показывает
+  сдвиг рядом. Просьба без параметра (caps/flip) прежняя:
+  ask -> предмет-строку, параметр None — протоколы живут в одном
+  шаблоне, пустое _PARAM включает прежний путь;
 - НЕИЗВЕСТНЫЙ способ — честный None: «напиши зелёными мир» не узнаётся
   регистровым кирпичиком (у него слово способа «заглавными»);
 - проверка стемов: чужой способ не узнаётся («переверни заглавными
@@ -49,8 +59,10 @@
 Кирпичик модуля (по методике: вход, выход, функция):
 
 - text_transform(subject, aliases, way_word, way_stem, doers,
-  checks, example, carrier, doc) — данные способности -> Blueprint:
-  код собирается подстановками в _TEMPLATE.
+  make_body, ask_body, render_head, carrier, checks, example, doc,
+  param_word) — данные способности -> Blueprint: код собирается
+  подстановками в _TEMPLATE (param_word — слово параметра просьбы,
+  этап 128; пустое — просьба без параметра, прежний протокол).
 
 Модуль — склад чертежей (как blueprint_base): знает только данные
 и тексты; ни про консоль, ни про хранилище путей он не знает.
@@ -59,13 +71,15 @@ from __future__ import annotations
 
 from typing import Tuple
 
-from .blueprints import Blueprint
-
 # Шаблон кода текстового кирпичика: {subject}, {way_word}, {way_stem},
 # {doers}, {carrier}, {sample}, {sample_done} и ключи doc
 # подставляются .replace-ами в text_transform(). Двойные бэкслеши
 # в регексах — экранирование внутри шаблонной строки (в коде
 # кирпичика станут одинарными, прецедент — blueprint_base).
+# Протокол двойной (этап 128): _PARAM пуста — просьба без параметра
+# (caps/flip: ask -> предмет-строку), непуста — параметрическая
+# просьба «способ N» (шифр Цезаря: ask -> (предмет, число)),
+# разбор числа — общий кирпичик brickparts.PARAM_ASK_CODE.
 _TEMPLATE = '''# -*- coding: utf-8 -*-
 # мой кирпичик: {subject} (написала сама — песочница новичка, этап 127)
 """{subject}: преобразование текста — {way_word}.
@@ -89,10 +103,11 @@ None. Кириллица и латиница преобразуются один
 Кирпичики модуля (по методике: вход, выход, функция):
 
 - SUBJECT — маркер файла: предмет способности («{subject}»);
-- make(subject) — предмет -> преобразованный предмет / None
-  (пустой предмет — None: преобразовывать нечего);
-- ask(phrase) — просьба со своим способом -> предмет / None;
-- render(subject) — честный текст ответа: «{example_render}»
+- make(subject{param_hint}) — предмет -> преобразованный предмет
+  / None (пустой предмет — None: преобразовывать нечего);
+- ask(phrase) — просьба со своим способом -> предмет
+  / None{param_ask_hint};
+- render(subject{param_hint}) — честный текст ответа: «{example_render}»
 """
 from __future__ import annotations
 
@@ -105,27 +120,38 @@ SUBJECT = "{subject}"
 _WAY = "{way_word}"
 _STEM = "{way_stem}"
 
-# Глаголы просьбы этогоспособа (повелительное наклонение,
+# Глаголы просьбы этого способа (повелительное наклонение,
 # через запятую — для честного ответа о себе).
 _DOERS = {doers_set}
 
 # Носитель предмета: «{carrier} мир» -> предмет «мир».
 _CARRIER = "{carrier}"
 
-# Шапка ответа с одним слотом {0} — предмет подставляет render.
+# Шапка ответа с одним слотом {0} — предмет подставляет render
+# (параметрическая шапка несёт и слот {param} — число способа).
 _HEAD = "{render_head}"
 
+# Слово параметра просьбы (этап 128): пусто — просьба без
+# параметра; непусто — способ обязан нести целое 1..32 сразу
+# за словом («способ N»), ask возвращает (предмет, число).
+_PARAM = ""
 
-def make(subject: str) -> Optional[str]:
+# Глаголы обратного действия (этап 128, данные семейства): пусто —
+# все глаголы прямые; непусто — глагол из списка переворачивает
+# знак параметра («расшифруй цезарем 3» -> сдвиг -3: направление
+# задал сам глагол просьбы, отдельного предмета не нужно).
+_DECODE = {decode_set}
+{data_code}
+def make(subject: str, param: Optional[int] = None) -> Optional[str]:
     """Предмет -> преобразованный предмет / None.
 
-    «{sample}» -> «{sample_done}»; пустой предмет -> None
+    «{sample}»{param_ex} -> «{sample_done}»; пустой предмет -> None
     (преобразовывать нечего — честный отказ, не пустая выдумка).
     """
 {make_body}
 
 
-def ask(phrase: str) -> Optional[str]:
+def ask(phrase: str):
     """Просьба со своим способом: предмет / None.
 
     «{example_ask}» -> «{sample}» (носитель «{carrier}» снят);
@@ -144,7 +170,8 @@ def ask(phrase: str) -> Optional[str]:
         if not lowered.startswith(doer + " "):
             continue
         rest = lowered[len(doer):].strip()
-{ask_body}
+        param = None
+{ask_body}{param_ask}
         # Способ без предмета или голый носитель («{carrier}» один)
         # — преобразовывать нечего: честный None.
         if not rest or rest == _CARRIER:
@@ -153,27 +180,47 @@ def ask(phrase: str) -> Optional[str]:
         # Носитель предмета снимается: «{carrier} мир» -> «мир».
         if subject.startswith(_CARRIER + " "):
             subject = subject[len(_CARRIER) + 1:].strip()
-        return subject or None
+        if not subject:
+            return None
+        # Параметрическая просьба (этап 128): предмет + число
+        # способа; число не разобрано — параметрический способ
+        # честно не узнаётся (параметр — часть просьбы, без него
+        # «зашифруй цезарем мир» не называет сдвиг). Глагол
+        # обратного действия переворачивает знак: «расшифруй
+        # цезарем 3» -> сдвиг -3 (направление задал глагол).
+        if _PARAM:
+            if param is None:
+                return None
+            if doer in _DECODE:
+                param = -param
+            return subject, param
+        return subject
     return None
 
 
-def render(subject: str) -> str:
+def render(subject: str, param: Optional[int] = None) -> str:
     """Честный текст ответа: преобразование показано рядом.
 
     «{sample}» -> «{example_render}» — исходный предмет виден,
     результат рядом; преобразование без показа было бы голословным.
-    Шапка данных подставляет предмет сама (.format): в ней один
-    слот «{0}».
+    Шапка данных подставляет предмет сама (.format): в ней слот
+    «{0}» (и слот {param} у параметрических шапок — этап 128).
     """
-    return _HEAD.format(subject[:1].upper() + subject[1:]) \
-        + " " + make(subject) + "."
+    return _HEAD.format(subject[:1].upper() + subject[1:],
+                        param=abs(param) if param is not None
+                        else 0) \\
+        + " " + make(subject, param) + "."
 '''
 
 
 def text_transform(subject: str, aliases: Tuple[str, ...], way_word: str,
                    way_stem: str, doers: Tuple[str, ...], make_body: str,
                    ask_body: str, render_head: str, carrier: str,
-                   checks: tuple, example: str, doc: dict = None) -> Blueprint:
+                   checks: tuple, example: str, doc: dict = None,
+                   param_word: str = "",
+                   decode_doers: Tuple[str, ...] = (),
+                   data_code: str = "",
+                   param_ask: str = "") -> Blueprint:
     """Данные текстовой способности -> чертёж Blueprint.
 
     subject — главный предмет («заглавные буквы»); aliases —
@@ -185,14 +232,52 @@ def text_transform(subject: str, aliases: Tuple[str, ...], way_word: str,
     предмет — None); ask_body — ТЕКСТ проверки способа внутри ask
     (снимает слово способа после глагола; для глагольного способа —
     пустая строка: проверять нечего); render_head — шапка ответа
-    с ОДНИМ слотом {0} («{0} заглавными —»); carrier — носитель
+    со слотом {0} («{0} заглавными —»), у параметрических — ещё
+    слот {param} («{0} цезарем {param} —»); carrier — носитель
     предмета в речи («слово»); checks — мастер-копия таблицы
     проверок; example — пример-подсказка; doc — предметные примеры
     докстринга (sample, sample_done, example_ask, example_ask2,
-    example_carrier, example_render, other_ask, way_word2).
+    example_carrier, example_render, other_ask, way_word2);
+    param_word — слово параметра просьбы («цезарем N», этап 128):
+    непустое — способ обязан нести целое 1..32 сразу за словом,
+    ask возвращает (предмет, параметр), make/render берут вторым
+    аргументом параметр; пустое — просьба без параметра (caps/flip,
+    прежний протокол); decode_doers — глаголы обратного действия
+    («расшифруй»): переворачивают знак параметра, семейство одно;
+    data_code — предметные константы и кирпичики кода (азбуки
+    шифра), вставляются до функций; param_ask — ТЕКСТ разбора
+    параметра «способ N» (общий кирпичик brickparts.PARAM_ASK_CODE
+    передаёт модуль предмета: сам конструктор brickparts не
+    импортирует — цикл импортов через blueprints).
     """
     text = _TEMPLATE
+    # Параметрическая просьба (этап 128): разбор «способ N» —
+    # общий кирпичик brickparts.PARAM_ASK_CODE (целое 1..32 сразу
+    # за словом способа), ask возвращает (предмет, число).
+    if param_word:
+        text = text.replace(
+            "_PARAM = \"\"", "_PARAM = \"{}\"".format(param_word))
+        text = text.replace("{param_ask}", param_ask)
+        text = text.replace("{param_hint}", ", param")
+        text = text.replace("{param_ex}", ", сдвиг 3")
+        text = text.replace(
+            "{param_ask_hint}",
+            ", параметрическая — (предмет, число)")
+    else:
+        # Просьба без параметра (caps/flip): путь прежний, пустой
+        # ask-слот и пустая строка параметра в предмете.
+        text = text.replace("{param_ask}", "")
+        text = text.replace("{param_ask_hint}", "")
+        text = text.replace("{param_ex}", "")
     pairs = (
+        # Глаголы обратного действия (этап 128): пустой кортеж —
+        # все прямые; шифр переворачивает знак параметра глаголом
+        # «расшифруй», отдельного предмета не нужно. Одноэлементный
+        # кортеж обязан нести запятую («x»,) — иначе это строка.
+        ("{decode_set}", "(" + "".join(
+            '"{}",'.format(one) for one in decode_doers) + ")"),
+        # Предметные данные (азбуки шифра) — до функций.
+        ("{data_code}", data_code),
         ("{subject}", subject), ("{way_word}", way_word),
         ("{way_stem}", way_stem), ("{way_word2}", way_word),
         ("{doers_list}", "«" + "», «".join(doers) + "»"),
@@ -202,8 +287,8 @@ def text_transform(subject: str, aliases: Tuple[str, ...], way_word: str,
         ("{ask_body}", ask_body.replace("{stem}", way_stem)),
         # Шапка ответа живёт в коде константой _HEAD со слотом {0}
         # (как есть: .replace не трогает чужие фигурные скобки —
-        # прецедент этапа 123), .format(subject) в render
-        # подставляет предмет.
+        # прецедент этапа 123), .format(subject, param=...) в render
+        # подставляет предмет и число способа.
         ("{render_head}", render_head),
         ("{doers_set}", "(" + ", ".join(
             '"' + one + '"' for one in doers) + ",)"),
@@ -214,4 +299,12 @@ def text_transform(subject: str, aliases: Tuple[str, ...], way_word: str,
     if doc:
         for key, value in doc.items():
             text = text.replace("{" + key + "}", str(value))
+    # Класс Blueprint берётся в момент вызова, не при импорте
+    # модуля (гигиена этапа 128): конструкторы чертежей и реестр
+    # blueprints ссылаются друг на друга, и импорт класса сверху
+    # делал прямой импорт модуля чертежа циклическим — первый
+    # заход через пакет работал, отдельный импорт падал (живой
+    # дефект со стадии каталога, этап 124).
+    from .blueprints import Blueprint
+
     return Blueprint(subject, aliases, text, checks, example)
