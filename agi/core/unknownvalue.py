@@ -19,9 +19,10 @@
 - вопросы (журнал): слово звучало в вопросах этой встречи — тема
   живая, а не прошлогодняя.
 
-score = спрос × 2 + связи + вопросы (спрос главный — это прямой
-сигнал человека; связь и вопросы — поддержка). Порядок устойчив:
-при равном счёте — алфавит.
+score = спрос × 2 + интерес × 2 + связи + вопросы (спрос — прямой
+сигнал человека; интерес — МОЁ отношение из опыта, этап 115:
+следы учёбы, фактов и увиденного рядом со словом; связь и вопросы —
+поддержка). Порядок устойчив: при равном счёте — алфавит.
 
 Точный вопрос по делу (не «научите меня», а подтверждение): для
 самого ценного слова пробела Агни строит гипотезу из ЗНАНИЯ — соседи
@@ -119,21 +120,42 @@ def _word_questions(state: AppState, word: str) -> int:
     return questions
 
 
-def score(state: AppState, word: str) -> int:
-    """Мера ценности пробела-слова: спрос × 2 + связи + вопросы.
+def _zone_demand(state: AppState, word: str) -> int:
+    """Спрос слова: сколько слепых зон несут слово.
 
-    Все слагаемые — из настоящих данных (зоны, память, журнал),
-    ни одно не выдумано. Слово со фактом — не пробел, мера 0
-    (вызывающий такое слово не спрашивает, но честность меры
-    не зависит от вызывающего).
+    Прежний внутренний кирпичик счёта спроса (жил внутри score и best
+    двумя копиями) вынесен сюда одним кирпичиком: этап 115 (R16 —
+    шаг 4) зовёт его же из values.py — спрос показывает моя мера,
+    а интерес — values (одно правило спроса на всех, как единый
+    взгляд на факты у triples).
     """
-    if triples.word_fact(state.memory, word) is not None:
-        return 0
     demand = 0
     for zone, _count in state.gaps.items():
         if word in text.normalize(zone).split():
             demand += 1
+    return demand
+
+
+def score(state: AppState, word: str) -> int:
+    """Мера ценности пробела-слова: спрос × 2 + интерес × 2 + связи + вопросы.
+
+    Все слагаемые — из настоящих данных (зоны, память, журнал,
+    летопись, восприятие), ни одно не выдумано. Спрос — нажим
+    человека, интерес (этап 115, R16 — шаг 4) — СВОЁ отношение
+    из опыта (values.weight: следы учёбы, фактов и увиденного
+    рядом со словом): пробел, связанный с моим опытом, ценнее
+    изолированного — мне интереснее узнавать про то, рядом с чем
+    я уже живу. Слово со фактом — не пробел, мера 0 (вызывающий
+    такое слово не спрашивает, но честность меры не зависит
+    от вызывающего).
+    """
+    if triples.word_fact(state.memory, word) is not None:
+        return 0
+    from . import values  # лениво: weight зовёт interest — без цикла
+
+    demand = _zone_demand(state, word)
     return (_DEMAND_WEIGHT * demand
+            + values.weight(state, word)
             + _word_connections(state, word)
             + _word_questions(state, word))
 
@@ -144,10 +166,11 @@ def best(state: AppState, skip: Optional[set] = None
 
     Кандидаты — слова без фактов из фраз слепых зон (unknownmap.
     unknown_words — тот же отбор, ядро R9); контрпримеры и поднятые
-    (skip — анти-повтор Insights) честно пропускаются. Порядок
-    устойчив: мера (больше — выше), при равной — алфавит. None —
-    пробелов нет вовсе (нет зон, или все слова зон со фактами,
-    или всё поднято/отвергнуто).
+    (skip — анти-повтор Insights) честно пропускаются. Мера —
+    score (спрос + мой интерес из опыта + связи + вопросы, этап
+    115). Порядок устойчив: мера (больше — выше), при равной —
+    алфавит. None — пробелов нет вовсе (нет зон, или все слова зон
+    со фактами, или всё поднято/отвергнуто).
     """
     from . import unknownmap
 
@@ -158,10 +181,7 @@ def best(state: AppState, skip: Optional[set] = None
     for word, zone_count in unknownmap.unknown_words(state):
         if word in skip or word in excluded:
             continue
-        demand = 0
-        for zone, _count in state.gaps.items():
-            if word in text.normalize(zone).split():
-                demand += 1
+        demand = _zone_demand(state, word)
         value = score(state, word)
         candidate_tuple = (word, value, demand,
                            _word_connections(state, word))
@@ -197,12 +217,17 @@ def question(state: AppState, word: str) -> str:
 def line(state: AppState, skip: Optional[set] = None) -> str:
     """Строка о самом ценном пробеле для баннера и карты: «» — нет.
 
-    Формат: «Самый важный мой пробел: «X» (мера: спрос N зон, связи M)»
-    + точный вопрос по делу. Пустая строка — пробелов нет: показ
-    честно молчит. Поднятое слово запоминается здесь же (Insights.note
+    Формат: «Самый важный мой пробел: «X» (мера: спрос N зон, связи M,
+    мой интерес K)» + точный вопрос по делу. Мой интерес (этап 115,
+    R16 — шаг 4) показан числом источников опыта рядом со спросом —
+    выбор пробела честно называет обе стороны: ваш нажим и моё
+    отношение из опыта. Пустая строка — пробелов нет: показ честно
+    молчит. Поднятое слово запоминается здесь же (Insights.note
     — анти-повтор, как у кандидата-факта): следующая встреча поднимет
     другой пробел.
     """
+    from . import values
+
     found = best(state, skip=skip)
     if found is None:
         return ""
@@ -211,6 +236,9 @@ def line(state: AppState, skip: Optional[set] = None) -> str:
     parts = ["спрос: {} {}".format(demand, _zones_word(demand))]
     if connections:
         parts.append("связи: {}".format(connections))
+    own = len(values._sources(state, word))
+    if own:
+        parts.append("мой интерес: {}".format(own))
     head = ("Самый важный мой пробел: «{}» ({}).".format(
         word, ", ".join(parts)))
     return head + "\n" + question(state, word)

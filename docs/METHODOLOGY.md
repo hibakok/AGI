@@ -52,7 +52,8 @@ start.py / python -m agi
                    вынесено из learn.py по прецеденту cmd_memory.py),
                    history (тексты истории встреч, этап 28)
         │
-   agi/core        ядро: identity (модель себя), memory (память),
+   agi/core        ядро: identity (модель себя; каталог умений —
+                   skills.py, этап 115), memory (память),
                    storage (хранение в файл), lessons (уроки пользователя,
                    + опечатки — этап 11), scripts (правила пользователя),
                    synonyms (синонимы пользователя: транзитивность —

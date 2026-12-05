@@ -22,16 +22,29 @@ R9), автобиография научения (этап 108, R15 — шаг 1
 последним во взгляде на себя: сначала цельное «я», потом взгляд
 по теме.
 
+Этап 115 (R16 — шаг 4) добавил вопрос о собственном интересе:
+«что тебе самому интересно узнать» — что в моём незнании близко
+к моему опыту (следы учёбы, фактов, увиденного). Идёт последним:
+сначала «я» целиком (незнание, рост, разница, пределы), потом
+взгляд по теме (мнение), потом моё отношение к незнанию (интерес).
+
+Этап 116 (R16 — шаг 5) добавил календарную точку в автобиографии:
+«кем ты была полгода назад» (и «какой ты была месяц назад») —
+разница себя ПО КАЛЕНДАРЮ (selftime.time_reply — календарные
+кирпичики вынесены из growth.py по методике «файл растёт — делим»),
+раньше разницы по встречам: время в вопросе главнее счёта встреч.
+
 Модуль — чистый маршрут: разбор каждого вопроса живёт в своей ветви
-(unknownmap, bio, growth, limits, opinion), здесь — только порядок
-и вид ответа «сводка». Ни про консоль, ни про хранение модуль не
-знает (данные — через AppState, как у всех ветвей мышления).
+(unknownmap, bio, growth, limits, opinion, values), здесь — только
+порядок и вид ответа «сводка». Ни про консоль, ни про хранение
+модуль не знает (данные — через AppState, как у всех ветвей
+мышления).
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, growth, limits, opinion, unknownmap
+from . import bio, growth, limits, opinion, selftime, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -48,9 +61,11 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     встречами — честное сравнение «тогда — теперь» по летописи роста
     и истории встреч), затем «что ты не умеешь» (пределы честности —
     граница возможностей из констант мышления, счётчиков памяти
-    и реестров форматов) и наконец «что ты думаешь про X» (мнение —
-    различение вашего мнения и своего, без поддакивания). None —
-    фраза не вопрос о себе: мышление идёт дальше по порядку.
+    и реестров форматов), затем «что ты думаешь про X» (мнение —
+    различение вашего мнения и своего, без поддакивания) и наконец
+    «что тебе самому интересно узнать» (интерес из опыта — что
+    в незнании близко к моему, этап 115). None — фраза не вопрос
+    о себе: мышление идёт дальше по порядку.
     """
     unknown = unknownmap.reply(phrase, state)
     if unknown is not None:
@@ -58,6 +73,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     learned = bio.reply(phrase, state)
     if learned is not None:
         return learned[0], learned[1], learned[2], "сводка"
+    time_answer = selftime.time_reply(phrase, state)
+    if time_answer is not None:
+        return (time_answer[0], time_answer[1], time_answer[2],
+                "сводка")
     growth_answer = growth.reply(phrase, state)
     if growth_answer is not None:
         return (growth_answer[0], growth_answer[1], growth_answer[2],
@@ -69,5 +88,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     opinion_answer = opinion.reply(phrase, state)
     if opinion_answer is not None:
         return (opinion_answer[0], opinion_answer[1], opinion_answer[2],
+                "сводка")
+    values_answer = values.reply(phrase, state)
+    if values_answer is not None:
+        return (values_answer[0], values_answer[1], values_answer[2],
                 "сводка")
     return None
