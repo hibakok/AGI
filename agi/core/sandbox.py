@@ -149,43 +149,42 @@ class Sandbox:
         честно скажет «не умею» о темах без чертежей). Иначе три пути:
         1) вопрос-вычисление принятого кирпичика («сколько будет
         XIV + VI» — вычисляет с источником «мой новый кирпичик,
-        проверен N проверками»); 2) вопрос, который узнаёт
-        несмонтированный чертёж, — петля проходит ЦЕЛИКОМ сейчас
-        и вычисляет только что принятым кирпичиком; 3) просьба
-        способности с чертежом («считай римские числа») — петля
-        проходит сейчас, ответ честно рассказывает, что способности
-        не было и она написана самой.
+        проверен N проверками»; текстовые кирпичики этапа 127 узнают
+        просьбу своего способа — «напиши заглавными мир»); 2) фраза,
+        которую узнаёт несмонтированный чертёж, — петля проходит
+        ЦЕЛИКОМ сейчас и отвечает только что принятым кирпичиком;
+        3) просьба способности с чертежом («считай римские числа»)
+        — петля проходит сейчас, ответ честно рассказывает, что
+        способности не было и она написана самой.
         """
         self._ensure()
-        # 1. Принятые кирпичики: вопрос-вычисление их предмета.
+        # 1. Принятые кирпичики: фраза их предмета.
         for subject, (module, green) in list(self._mounted.items()):
-            found = module.expression(phrase)
+            found = self._phrase(module, phrase)
             if found is None:
                 continue
-            a, op, b = found
-            return ("Мой кирпичик «{}» вычислил: {}".format(
-                        subject, module.render(a, op, b)),
+            return (self._answer(module, subject, green, found),
                     self._reason(subject, green), "уверен")
-        # 2. Проба чертежей: вопрос, который чертёж узнаёт сам.
+        # 2. Проба чертежей: фраза, которую чертёж узнаёт сам.
         for blueprint in blueprints.ALL:
             if blueprint.subject in self._mounted:
                 continue
             probe = self._probe(blueprint)
             if probe is None:
                 continue
-            found = probe.expression(phrase)
+            found = self._phrase(probe, phrase)
             if found is None:
                 continue
             made = self.make(blueprint, state)
             if made is None:
                 return self._refused(blueprint)
             module, green, _fresh = made
-            a, op, b = found
             return ("Такой способности у меня не было — написала "
                     "кирпичик сама: «{}», проверки зелёные: {} из {}. "
                     "{}".format(blueprint.subject, green,
                                 len(blueprint.checks),
-                                module.render(a, op, b)),
+                                self._answer(module, blueprint.subject,
+                                             green, found)),
                     self._reason(blueprint.subject, green), "уверен")
         # 3. Просьба способности, у которой есть чертёж.
         subject = cantdo.ask_subject(phrase)
@@ -225,6 +224,46 @@ class Sandbox:
         """Источник ответа кирпичика: живое число зелёных проверок."""
         return "мой новый кирпичик «{}», проверен {} {}".format(
             subject, green, _checks_word(green))
+
+    @staticmethod
+    def _phrase(module: types.ModuleType,
+                phrase: str) -> Optional[Tuple[str, str, str]]:
+        """Фраза глазами кирпичика: (вид, разбор, текст ответа) / None.
+
+        Два протокола семейств кирпичиков (этап 127: каталог вырос
+        за пределы чисел, у каждого семейства свой честный разбор):
+        - числа (римские, позиционные): expression(phrase) ->
+          (a, op, b), ответ render(a, op, b) с переводом сторон;
+        - текст (регистр, переворот): ask(phrase) -> предмет,
+          ответ render(предмет) с преобразованием рядом.
+        None — фраза не про этот предмет: кирпичик не перехватывает
+        чужие просьбы и вопросы (изоляция семейств).
+        """
+        if hasattr(module, "expression"):
+            found = module.expression(phrase)
+            if found is None:
+                return None
+            a, op, b = found
+            return ("число", found, module.render(a, op, b))
+        subject = module.ask(phrase)
+        if subject is None:
+            return None
+        return ("текст", subject, module.render(subject))
+
+    @staticmethod
+    def _answer(module: types.ModuleType, subject: str, green: int,
+                found: Tuple[str, str, str]) -> str:
+        """Текст ответа кирпичика по виду фразы (число / текст).
+
+        Числа честно показывают перевод сторон («XIV это 14, VI
+        это 6 — …»), текст — преобразование рядом («Мир заглавными —
+        МИР»); заголовок называет кирпичик и живое число проверок.
+        """
+        kind, _parsed, rendered = found
+        if kind == "число":
+            return "Мой кирпичик «{}» вычислил: {}".format(
+                subject, rendered)
+        return rendered
 
     @staticmethod
     def _example(blueprint: "Blueprint") -> str:
