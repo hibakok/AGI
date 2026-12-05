@@ -141,11 +141,57 @@ def check_sandbox() -> Check:
                  "пишу кирпичик сама, проверки зелёные, принимаю в себя")
 
 
+def check_catalog_growth() -> Check:
+    """Каталог растёт строкой данных: конструктор — не копия (R18, этап 126).
+
+    Проверка прецедента этапа 125 ДЕЛОМ (этап 126): восьмеричная
+    способность добавлена ТОЛЬКО данными (таблица проверок + один
+    вызов blueprint_base.positional) — без нового кода. Если это
+    правда, ядро видит её той же петлёй: чертёж находится в каталоге,
+    кирпичик пишется и принимается, все проверки зелёные, слово
+    системы обязательно (родная арифметика не тронута), а рядом
+    живут прежние предметы. Проверка ядра живая: монтирует все
+    чертежи каталога разом — каталог и конструктор честны вместе,
+    «статус» показывает рост числа предметов.
+    """
+    from . import blueprints, sandbox
+
+    box = sandbox.Sandbox()
+    ok = len(blueprints.ALL) >= 4  # римские, двоичные, hex, восьмеричная
+    subjects = []
+    for blueprint in blueprints.ALL:
+        made = box.make(blueprint)
+        if made is None:
+            ok = False
+            break
+        module, green, _fresh = made
+        if green != len(blueprint.checks):
+            ok = False
+            break
+        subjects.append(blueprint.subject)
+    ok = ok and box.mounted_count() == len(blueprints.ALL) \
+        and "восьмеричные числа" in subjects
+    # Восьмеричная способность жива: перевод и вычисление принятым
+    # кирпичиком, родная арифметика — без слова системы не тронута.
+    if "восьмеричные числа" in subjects:
+        module = dict(zip(subjects, [pair[0] for pair in
+                                     box._mounted.values()]))[
+            "восьмеричные числа"]
+        ok = ok and module.expression(
+            "переведи из восьмеричной 17") == (15, None, None) \
+            and module.expression(
+                "сколько будет 17 восьмеричное + 11") == (15, "+", 9) \
+            and module.expression("сколько будет 17 + 11") is None
+    return Check("каталог чертежей", ok,
+                 "новая позиционная система — строка данных, петля её принимает")
+
+
 def run_self_checks_bricks() -> List[Check]:
     """Проверки ветви кирпичиков для «статуса»: не-умения и песочница.
 
     Этап 123 (гигиена лимита строк): пара «точка отсчёта — петля»
     (cantdo + sandbox) живёт одним модулем — как ветвь мнений
     в checks_views.py; подключение — одной строкой в checks_self.
+    Этап 126: третья проверка — рост каталога строкой данных.
     """
-    return [check_cantdo(), check_sandbox()]
+    return [check_cantdo(), check_sandbox(), check_catalog_growth()]
