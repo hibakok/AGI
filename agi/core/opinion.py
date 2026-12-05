@@ -3,12 +3,22 @@
 
 Ступень R16 «Полноценная личность» (docs/Лестница AGI.md, этаж 5):
 устойчивый собственный взгляд и честное различение своего мнения
-и мнения пользователя. До этапа оценочные фразы («кофе вкусный»,
+и мнения пользователя. До этапа 112 оценочные фразы («кофе вкусный»,
 «мне нравится кофе») падали в слепые зоны, а вопрос «что ты думаешь
 про кофе» получал запасной ответ: мнение не слышалось и не звучало.
-Этот модуль — первый шаг личности: мнение пользователя СЛЫШИТСЯ
-и хранится отдельно от знания, а на вопрос о мнении система отвечает
+Этот модуль — ветвь мнений: мнение пользователя СЛЫШИТСЯ и хранится
+отдельно от знания, а на вопрос о мнении система отвечает
 различением «вы считаете … — я думаю …», не поддакивая.
+
+Этап 113 (R16 — шаг 2) добавил перемену мнения по называемой
+причине: «передумал: мёд скучный» (и «теперь считаю», «передумала»,
+«я был неправ», «нет, X скучный» — честное уточнение по прецеденту
+опровержения факта, этап 50) снимает прежние оценки в прошлое
+и делает новое мнение единственным действующим — мнение ЖИВЁТ
+и меняется, а не копится; прежнее названо, история переживает
+перезапуск (склад viewstore.Views, v2). Склад вынесен в свой
+кирпичик (методика «файл растёт — делим»): здесь — слух и ответы,
+там — хранение.
 
 Честность — фундамент умения:
 
@@ -23,6 +33,9 @@
   поддакиваю»;
 - причины всегда названы: чьё мнение (ваши слова), на чём моё
   (число вопросов) — пустых «мне кажется» нет;
+- перемена честна: прежнее мнение названо («раньше вы считали
+  вкусным — теперь скучный»), на то же мнение — «менять было
+  нечего», история живёт в складе и видна в ответе о мнении;
 - пусто и пусто — честно «ни вашего, ни моего», с подсказкой, откуда
   мнение вырастает;
 - мнение переживает перезапуск и меняется с данными: новое услышанное
@@ -34,7 +47,9 @@
 «я люблю/не люблю/ненавижу X» и те же глаголы в конце («москву
 люблю»). Оценочные слова и глаголы — врождённый словарь меток
 оценки (как вопросные слова «что»/«кто» у ролей): это язык, а не
-команды обучения — требований 2–3 цели это не нарушает.
+команды обучения — требований 2–3 цели это не нарушает. Перемена
+(RETHINK_LEADS) — те же метки языка: «передумал» называет причину
+изменения, как «это» называет определение.
 
 Вопрос о мнении (кирпичик asking): «что ты думаешь про X», «какое
 твоё/у тебя мнение о X», «как ты относишься к X», «нравится ли
@@ -43,18 +58,21 @@
 одна ветвь речи: определения в память, мнения — в свой склад),
 mind не меняется.
 
-Склад мнений Views (data/views.json) — словарь «предмет -> [сказанные
-оценки]»: переживает перезапуск, потолки честны числом (MAX_SUBJECTS
-предметов, MAX_EVALS оценок у предмета — остальное забывается
-старым). Ни про консоль, ни про мышление склад не знает.
+Склад мнений — кирпичик viewstore.Views (data/views.json): здесь
+модуль его только использует. Ни про консоль, ни про мышление
+модуль не знает.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from ..system import files
-from ..system.files import PathLike
 from . import morph, text
+from .viewstore import MAX_EVALS, MAX_PAST, MAX_SUBJECTS, Views  # этап 113: склад — свой кирпичик
+
+# Переэкспорт потолков (прецедент — mind._split_composite): проверки
+# этапа 112 зовут opinion.MAX_EVALS — имя продолжает работать после
+# переезда склада в viewstore.py.
+MAX_EVALS = MAX_EVALS  # noqa: F811 — переэкспорт для старого кода
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -78,10 +96,20 @@ EVAL_WORDS = (
 # «не» перед глаголом входит в оценку («кофе не нравится»).
 EVAL_VERBS = ("нравится", "люблю", "ненавижу")
 
-# Сколько предметов и оценок помнить: мнение живёт разговором,
-# а память не растёт бесконечно — уходят самые старые (как у зон).
-MAX_SUBJECTS = 500
-MAX_EVALS = 5
+# Слова перемены мнения (этап 113, R16 — шаг 2): «передумал»
+# называет причину изменения — метка языка, как «это» у определений.
+RETHINK_LEADS = ("передумал", "передумала", "теперь считаю")
+
+# Обороты признания ошибки — та же перемена, названная иначе
+# («я был неправ» честно меняет оценку: прецедент — опровержение
+# факта «неправда», этап 50). Слова-хвосты (был/была/ошибался)
+# в начале оборота допускаются после «я».
+RETHINK_SORRY = (
+    "я был не прав",
+    "я была не права",
+    "я ошибался",
+    "я ошибалась",
+)
 
 # Обороты вопроса о мнении: (префикс, частицы перед предметом).
 # «е»/«ё» — оба варианта: нормализация регистр убирает, «ё» сохраняет.
@@ -125,111 +153,6 @@ def _eval_word(word: str) -> bool:
     return morph.stem(word) in _eval_stems()
 
 
-class Views:
-    """Мнения пользователя: «предмет -> [сказанные оценки]» (data/views.json)."""
-
-    def __init__(self, path: Optional[PathLike] = None):
-        """path=None — склад только в ОЗУ (так работают проверки);
-        иначе — долговременный: грузится при старте, сохраняется
-        при каждой новой оценке. Чужой/битый файл молча пуст."""
-        self._path = path
-        self._items: dict = {}
-        if self._path is not None:
-            self._items = self._parse(files.read_text(self._path))
-
-    def _parse(self, raw: str) -> dict:
-        """Разбор файла: словарь «предмет -> [оценки]»; битое — пусто."""
-        import json
-
-        try:
-            loaded = json.loads(raw or "{}")
-        except ValueError:
-            return {}
-        if not isinstance(loaded, dict):
-            return {}
-        clean: dict = {}
-        for subject, values in loaded.items():
-            if not isinstance(values, list):
-                continue
-            kept = [str(one) for one in values if str(one).strip()]
-            if isinstance(subject, str) and subject.strip() and kept:
-                clean[subject.strip()] = kept[:MAX_EVALS]
-        return dict(list(clean.items())[:MAX_SUBJECTS])
-
-    def _save(self) -> None:
-        """Сохранение склада (долговременный режим)."""
-        import json
-
-        if self._path is None:
-            return
-        files.write_text(self._path, json.dumps(
-            self._items, ensure_ascii=False, indent=1, sort_keys=True))
-
-    def note(self, subject: str, evaluation: str) -> bool:
-        """Запоминает оценку: True — новая (не звучала о предмете).
-
-        Повтор оценки — не новость (как услышанное определение: вторая
-        та же строка не пишется). Пустые честно не пишутся. Потолок
-        MAX_EVALS уносит самую старую оценку, MAX_SUBJECTS — самый
-        старый предмет (память не растёт бесконечно).
-        """
-        key = text.normalize(subject)
-        value = text.normalize(evaluation)
-        if not key or not value:
-            return False
-        known = self._items.get(key, [])
-        if value in known:
-            return False
-        known.append(value)
-        self._items[key] = known[-MAX_EVALS:]
-        if len(self._items) > MAX_SUBJECTS:
-            self._items = dict(list(self._items.items())[1:])
-        self._save()
-        return True
-
-    def items(self, subject: str) -> List[str]:
-        """Сказанные оценки о предмете (точное совпадение ключа)."""
-        return list(self._items.get(text.normalize(subject), []))
-
-    def subject_by_form(self, subject: str) -> str:
-        """Ключ склада по форме предмета: точный, иначе по корню слова.
-
-        «что ты думаешь про столицу» найдёт мнение о «столица»
-        (прецедент — факт по форме слова, этап 36: догадка о форме
-        честнее молчания). Беглая гласная тоже честно ловится: «о чае»
-        (предмет «чай») — корень без последней буквы продолжается
-        не больше чем одной согласной («ча» + «й», но не «мор»
-        + «оз»). Не нашлось — пустая строка.
-        """
-        key = text.normalize(subject)
-        if not key:
-            return ""
-        if key in self._items:
-            return key
-        if " " not in key:
-            for known in self._items:
-                if " " not in known and morph.alike(key, known):
-                    return known
-            prefix = key[:-1]
-            if len(prefix) >= 2:
-                for known in self._items:
-                    if " " not in known and len(known) >= 3 \
-                            and known.startswith(prefix) \
-                            and len(known) - len(prefix) <= 1 \
-                            and (len(known) == len(prefix)
-                                 or known[-1] not in "аеёиоуыэюя"):
-                        return known
-        return ""
-
-    def subjects(self) -> List[str]:
-        """Все предметы мнений (для проверок и «статуса»)."""
-        return list(self._items)
-
-    def count(self) -> int:
-        """Сколько всего оценок хранится."""
-        return sum(len(one) for one in self._items.values())
-
-
 def hearing(phrase: str) -> Optional[Tuple[str, str]]:
     """Оценка из фразы: (предмет, оценка) / None.
 
@@ -263,6 +186,9 @@ def hearing(phrase: str) -> Optional[Tuple[str, str]]:
                 return subject, evaluation
     # Оценка в конце: прилагательное («кофе вкусный») или глагол
     # («москву люблю», «кофе не нравится» — «не» входит в оценку).
+    # Слово берётся ДОСЛОВНО (честность этапа 112: ваше мнение —
+    # ваши слова); «скучным» и «скучный» — одна оценка по корню,
+    # дедуплицирует склад (Views.note), а не слух.
     last = words[-1]
     rest_words = words[:-1]
     rest = " ".join(rest_words)
@@ -275,14 +201,91 @@ def hearing(phrase: str) -> Optional[Tuple[str, str]]:
     return None
 
 
+def rethink(phrase: str) -> Optional[Tuple[str, str]]:
+    """Перемена мнения из фразы: (предмет, новая оценка) / None.
+
+    Слушается перемена, названная причиной: «передумал: мёд скучный»,
+    «теперь я считаю мёд скучным», «я был неправ: мёд невкусный»
+    и уточнение «нет, мёд скучный» (прецедент — опровержение факта
+    «неправда», этап 50: честное слово противоречия). Хвост
+    разбирается слухом мнений (hearing): предмет и оценку даёт
+    он — один разбор на всю ветвь. «Мёд вкусный» без слова перемены
+    — обычное мнение (None здесь): перемена не угадывается.
+    """
+    normalized = _normalize_lead(phrase)
+    if not normalized:
+        return None
+    # Разделитель «:» нормализация убирает в пробел — поэтому хвост
+    # от слова перемены отрезается ПЕРВЫМ пробелом (или целиком,
+    # если слова перемены в начале нет), а не поиском двоеточия.
+    first = normalized.split(" ", 1)
+    lead = first[0]
+    tail = first[1] if len(first) > 1 else ""
+    # Уточнение «нет, X …» — то же «передумал» словом противоречия.
+    if lead == "нет" and tail:
+        sides = hearing(tail)
+        if sides is not None:
+            return sides
+    # «теперь я считаю» — «я» внутри оборота: срезается до хвоста.
+    for sorry in RETHINK_SORRY:
+        if normalized.startswith(sorry):
+            return hearing(normalized[len(sorry):].strip()) \
+                if len(normalized) > len(sorry) else None
+    for one in RETHINK_LEADS:
+        # «теперь считаю» — оборот из двух слов: проверяется фразой
+        # целиком, хвост — остаток после оборота.
+        if not normalized.startswith(one):
+            continue
+        tail = normalized[len(one):].strip()
+        # «передумал про мёд: скучный» — частица «про» срезается
+        # после слова перемены (хвост начинается с предмета).
+        if tail.startswith("про ") or tail.startswith("об ") \
+                or tail.startswith("о "):
+            tail = tail.split(" ", 1)[1] if " " in tail else ""
+        return hearing(tail) if tail else None
+    return None
+
+
 def heard(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
-    """Выслушать мнение: (подтверждение, причина, уверенность) / None.
+    """Выслушать мнение или перемену: (подтверждение, причина, увер.) / None.
 
     Мнение пишется в склад (не в память фактов), подтверждение честно
     называет, чьё это мнение, и зовёт вопрос о разнице мнений.
+    Перемена («передумал: …») снимает прежние оценки в прошлое
+    и подтверждает новое мнение — с честным названием прежнего
+    («раньше вы считали вкусным — теперь скучный»); на то же самое
+    мнение — «менять было нечего», склад честно не трогает историю.
     Уверенность «скорее уверен»: ваши слова записаны дословно, но
     оценка — толкование речи, не факт команды.
     """
+    change = rethink(phrase)
+    if change is not None:
+        subject, evaluation = change
+        former, changed = state.views.rethink_note(subject, evaluation)
+        if not changed:
+            return ("Ваше мнение о «{}» и так «{}» — менять было "
+                    "нечего.".format(subject, evaluation),
+                    "перемены нет: {} — {}".format(subject, evaluation),
+                    "скорее уверен")
+        # Летопись роста (этап 108): переменa мнения — событие
+        # научения вида «перемена мнения» (одна точка — одна запись).
+        state.bio.note("перемена мнения", "«{}» — «{}»".format(
+            subject, evaluation))
+        if former:
+            return ("Понял, вы передумали: раньше о «{}» вы "
+                    "говорили {} — теперь «{}». Прежнее я помню "
+                    "в истории мнений.".format(
+                        subject,
+                        ", ".join("«{}»".format(one) for one in former),
+                        evaluation),
+                    "перемена мнения: {} — было {}, стало {}".format(
+                        subject, " / ".join(former), evaluation),
+                    "скорее уверен")
+        return ("Понял: ваше мнение о «{}» — «{}» (менять было "
+                "нечего — прежде вы о нём мне не говорили).".format(
+                    subject, evaluation),
+                "перемена мнения: {} — {}".format(subject, evaluation),
+                "скорее уверен")
     sides = hearing(phrase)
     if sides is None:
         return None
@@ -353,7 +356,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """Ответ о мнении: различение «вы считаете — я думаю» / None.
 
     None — фраза не вопрос о мнении. Строится из настоящего: ваше
-    мнение — дословные оценки склада; моё — интерес числом вопросов
+    мнение — дословные действующие оценки склада (перемена честно
+    уносит прежние в историю — в ответе только действующее, снятое
+    названо отдельно, если было); моё — интерес числом вопросов
     (чувств нет — оценки не изображаю). Пусто и пусто — честно
     «ни вашего, ни моего» с подсказкой, откуда мнение вырастает.
     Уверенность «скорее уверен»: ваши оценки дословны, но позиция
@@ -366,6 +371,7 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
     views_key = state.views.subject_by_form(subject)
     known = state.views.items(views_key) if views_key else []
+    past = state.views.past(views_key) if views_key else []
     asked = _asked_count(state, subject if not views_key else views_key)
     lines = []
     if known:
@@ -375,6 +381,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                          ", ".join("«{}»".format(one) for one in known)))
     else:
         lines.append("Вашего мнения о «{}» я не слышал.".format(subject))
+    if past:
+        lines.append("Прежнее мнение снято переменой (вы передумали): "
+                     "{} — историю помню, действующим не считаю.".format(
+                         ", ".join("«{}»".format(one) for one in past)))
     if asked:
         lines.append("Моё — отдельно, без поддакивания: у меня нет "
                      "вкуса и глаз, ваши оценки («вкусный», "
