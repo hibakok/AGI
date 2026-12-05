@@ -123,6 +123,14 @@ def cmd_status(args: str, state: AppState) -> str:
                 state.owngoals.count())]
             if state.owngoals.count() else []
         ),
+        # Этап 122 (ступень R18 — шаг 1: не-умения): способности,
+        # которых нет, и спрос на них из самого разговора — «статус»
+        # честно называет накопленное (пусто — тишина, как у целей).
+        *(
+            ["— не-умений в реестре: {} (просьб: {})".format(
+                state.cantdo.count(), state.cantdo.total())]
+            if state.cantdo.count() else []
+        ),
         "— в этой сессии: моих ответов {}, команд {}, фраз {} (без ответа: {})".format(
             agent_lines,
             state.counters.value("команды"),

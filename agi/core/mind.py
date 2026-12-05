@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cinemind, composite, facts, factkind, gameplay, growth, lessonreply, numbers, passage, recap, reflexes, roles, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, facts, factkind, gameplay, growth, lessonreply, numbers, passage, recap, reflexes, roles, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 # Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
 # («почему» называет проигравшие источники) переехало в core/answerwhy.py;
 # старый код и проверки зовут mind._also_matched / mind._priority_note —
@@ -44,25 +44,11 @@ _split_composite = composite.split
 # Переэкспорт (гигиена этапа 55, лимит строк): ответы по урокам переехали
 # в core/lessonreply.py, старый код и проверки зовут mind._lesson_reply
 # и mind._form_lesson_reply — имена продолжают работать (прецедент —
-# _split_composite = composite.split этапа 42).
+# _split_composite = composite.split этапа 42). Этап 122: рядом ответы
+# частей составного вопроса (composite.answers_for) — mind._answers_for.
 _lesson_reply = lessonreply.lesson_reply
 _form_lesson_reply = lessonreply.form_reply
-
-
-def _answers_for(parts: List[str], state: AppState) -> List[str]:
-    """Ответы на каждую часть составного вопроса (пустых частей нет).
-
-    Часть, на которую не нашлось ответа, честно говорит об этом —
-    соседние части не мешают друг другу.
-    """
-    replies: List[str] = []
-    for part in parts:
-        reply, reason, _ = think_with_source(part, state)
-        if reason.startswith("ничего не подошло"):
-            replies.append("Про «{}» мне пока нечего сказать.".format(part))
-        else:
-            replies.append(reply)
-    return replies
+_answers_for = composite.answers_for
 
 
 # Переэкспорт (гигиена этапа 55, лимит строк): запасной ответ и правила
@@ -397,6 +383,19 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     played = gameplay.reply(phrase, state)
     if played is not None:
         return played[0], played[1], played[2], "факт"
+    # Не-умение (этап 122, ступень R18 — шаг 1: честное «не умею»
+    # перед кирпичиком): просьба СПОСОБНОСТИ («считай римские числа»),
+    # которой у системы нет, отвечает точным названием пробела —
+    # не безликим запасным отказом; спрос копится в реестре
+    # не-умений (data/cantdo.json), из просьб вырастают кандидаты
+    # на новые кирпичики (петля «пробел → сама пишу → сама проверяю
+    # → сама принимаю», этап 123). Идёт после игры (живая ветвь
+    # действия уже ответила бы — поиграй не пробел) и до оглядки:
+    # честный пробел умения точнее встречаемости слов; фраза-зона
+    # закрывается (пробел умения — не слепая зона знания).
+    cant = cantdo.reply(phrase, state)
+    if cant is not None:
+        return cant[0], cant[1], cant[2], "не-умение"
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)

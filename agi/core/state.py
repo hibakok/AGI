@@ -15,6 +15,7 @@ from ..perception.videolib import VideoLib
 from ..system import paths
 from ..worlds.player import Player
 from .bio import Bio
+from .cantdo import CantDo
 from .counters import Counters
 from .counterexamples import Counterexamples
 from .feed import Feed
@@ -134,6 +135,12 @@ class AppState:
         # живут отдельно от знания и отвечают различением «вы
         # считаете — я думаю», без поддакивания).
         self.views = Views() if ram else Views(path=paths.views_path())
+        # Реестр не-умений: «предмет -> счётчик просьб» в
+        # data/cantdo.json (этап 122 docs/ROADMAP.md, ступень R18 —
+        # шаг 1: просьба способности («считай римские числа») честно
+        # признаётся пробелом с точным названием, спрос копится —
+        # из просьб вырастают кандидаты на новые кирпичики).
+        self.cantdo = CantDo() if ram else CantDo(path=paths.cantdo_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

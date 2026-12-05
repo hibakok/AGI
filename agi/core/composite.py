@@ -75,3 +75,24 @@ def split(phrase: str) -> List[str]:
                 part = first_prefix + part
         cleaned.append(part)
     return cleaned
+
+
+def answers_for(parts: List[str], state: "object") -> List[str]:
+    """Ответы на каждую часть составного вопроса (пустых частей нет).
+
+    Вынесено из mind.py гигиеной лимита строк (этап 122, прецедент —
+    split здесь же): часть, на которую не нашлось ответа, честно
+    говорит об этом — соседние части не мешают друг другу. Вызывает
+    мышление целиком (think_with_source) через поздний импорт —
+    цикла импортов нет.
+    """
+    from . import mind
+
+    replies: List[str] = []
+    for part in parts:
+        reply, reason, _ = mind.think_with_source(part, state)
+        if reason.startswith("ничего не подошло"):
+            replies.append("Про «{}» мне пока нечего сказать.".format(part))
+        else:
+            replies.append(reply)
+    return replies

@@ -412,6 +412,70 @@ def check_game_concept() -> Check:
                  "закономерность игры становится знанием и отвечает в диалоге")
 
 
+def check_cantdo() -> Check:
+    """Не-умения: просьба способности — свой вид пробела (R18, этап 122).
+
+    Первый шаг ступени R18 «Программирование: новые способности»:
+    система сама распознаёт просьбу способности, которой нет («считай
+    римские числа»), и отвечает честным «не умею» С ТОЧНЫМ названием
+    пробела — спрос копится в реестре не-умений, из просьб вырастают
+    кандидаты на новые кирпичики. Проверка ядра: просьба узнаётся
+    (глаголы повелительного наклонения), вычислимая просьба («считай
+    2+2») вычисляется, а не копится, живая способность («поиграй»)
+    не притворяется пробелом, реестр переживает запись, фраза-зона
+    закрывается (пробел умения — не слепая зона знания).
+    """
+    from . import cantdo, mind, numbers
+
+    state = AppState(ram=True)
+    # Разбор просьбы: глаголы зовут способность, предмет — хвост.
+    ok = cantdo.asking("считай римские числа") \
+        and cantdo.ask_subject("считай римские числа") == "римские числа" \
+        and cantdo.asking("переведи из двоичной") \
+        and not cantdo.asking("поиграй") \
+        and not cantdo.asking("что такое москва") \
+        and not cantdo.asking("считай")  # без предмета — не просьба
+    # Вычислимая просьба — уже способность (этап 122): числа
+    # вычисляются, а не копятся пробелом.
+    ok = ok and numbers.expression("считай 2+2") == (2, "+", 2) \
+        and numbers.expression("посчитай пять плюс три") == (5, "+", 3) \
+        and numbers.expression("сколько будет 2+2") == (2, "+", 2)
+    counted = mind.think("считай 2+2", state)
+    ok = ok and "2 + 2 = 4" in counted \
+        and state.cantdo.count() == 0
+    # Честное «не умею»: точное название пробела, спрос записан,
+    # уверенность «уверен» (честность о себе — не догадка).
+    answer, reason, confidence = mind.think_with_source(
+        "считай римские числа", state)
+    flat_answer = " ".join(answer.split())
+    ok = ok and "римские числа" in flat_answer \
+        and "не умею" in flat_answer \
+        and reason.startswith("не-умение") \
+        and confidence == "уверен"
+    # Спрос копится и удваивается повторной просьбой.
+    ok = ok and state.cantdo.count() == 1 \
+        and state.cantdo.total() == 1
+    mind.think("считай римские числа", state)
+    ok = ok and state.cantdo.total() == 2 \
+        and state.cantdo.top(1)[0] == ("римские числа", 2)
+    # Зона не дублируется: просьба способности — не слепая зона знания
+    # (включая старую зону от версии до этапа — гигиена честности).
+    ok = ok and state.gaps.count() == 0
+    stale = AppState(ram=True)
+    stale.gaps.note("считай римские числа")
+    mind.think("считай римские числа", stale)
+    ok = ok and stale.gaps.count() == 0
+    # Живая способность не пробел: игра отвечает своей ветвью.
+    played = mind.think_with_source("поиграй", state)
+    ok = ok and not played[1].startswith("не-умение")
+    # Появление способности убирает не-умение (resolve — honesty
+    # реестра: он живёт только про то, чего действительно нет).
+    ok = ok and state.cantdo.resolve("римские числа") \
+        and state.cantdo.count() == 0
+    return Check("не-умения", ok,
+                 "просьба способности — свой вид пробела, спрос копится")
+
+
 def run_self_checks() -> List[Check]:
     """Проверки самопознания, статистики и игры для «статуса».
 
@@ -422,11 +486,15 @@ def run_self_checks() -> List[Check]:
     статистика методов, летопись, разница себя, пределы честности,
     игра и концепции. Страховка от повторения класса дефекта —
     структурная проверка мастерской (tools/selfcheck.py ищет
-    переопределения имён по всем модулям программы).
+    переопределения имён по всем модулям программы). Этап 122 (R18 —
+    шаг 1): не-умения — новый вид пробела, проверка рядом с игрой
+    (этаж 6 открывается; порядок: взгляд на себя, затем действие,
+    затем пробелы способностей).
     """
     from .checks_views import run_self_checks_views
 
     return [check_unknownmap(), check_unknownvalue(),
             check_methodstats(), check_bio(), check_growth(),
             check_limits(), *run_self_checks_views(),
-            check_world_playing(), check_game_concept()]
+            check_world_playing(), check_game_concept(),
+            check_cantdo()]

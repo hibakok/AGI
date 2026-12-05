@@ -123,7 +123,7 @@ def asking(phrase: str) -> bool:
     return False
 
 
-def _thinking_lines() -> List[str]:
+def _thinking_lines(state: AppState) -> List[str]:
     """Пределы вывода: из констант самого мышления, без выдумки.
 
     Числа — дословные константы модулей (analogy.MIN_PEERS,
@@ -131,9 +131,15 @@ def _thinking_lines() -> List[str]:
     с ним. Формулировки про вывод из 2 фактов и одну операцию —
     устройство кирпичиков triples.derive и numbers (ровно два
     факта, ровно одна операция — больше не принимается).
+    Этап 122 (R18 — шаг 1): рядом — не-умения из реестра
+    (state.cantdo): способности, которых нет, с числом просьб
+    из настоящего опыта («римские числа» просили дважды) —
+    предел, подкреплённый живым спросом, а не общая фраза.
+    Реестр пуст — строка молчит: пределы без спроса называет
+    строка про операции (выше).
     """
     peers = plural(analogy.MIN_PEERS, "сосед", "соседа", "соседов")
-    return [
+    lines = [
         "— вывод соединяет ровно два факта («X это M» + «M это Y» "
         "отвечают на третий вопрос); цепочку вывода длиннее — "
         "не строю;",
@@ -145,6 +151,18 @@ def _thinking_lines() -> List[str]:
         "«дважды два»); две операции, дроби и буквы — честно "
         "не вычисляю.",
     ]
+    missing = state.cantdo.top()
+    if missing:
+        shown = "; ".join(
+            "{} (просили {})".format(subject, count)
+            for subject, count in missing)
+        rest = state.cantdo.count() - len(missing)
+        if rest > 0:
+            shown += "; и ещё {}".format(rest)
+        lines.append("— способов, которых у меня нет, просили: {} — "
+                     "честно «не умею», пока не напишу кирпичик "
+                     "сама.".format(shown))
+    return lines
 
 
 def _knowledge_lines(state: AppState) -> List[str]:
@@ -207,7 +225,7 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     lines = ["Мои пределы — честно, без выдумки: вот до куда могу, "
              "дальше — не знаю."]
     lines.append("Вывод (моё мышление):")
-    lines.extend(_thinking_lines())
+    lines.extend(_thinking_lines(state))
     lines.append("Знание (моя память):")
     lines.extend(_knowledge_lines(state))
     lines.append("Восприятие (папка опыта):")
