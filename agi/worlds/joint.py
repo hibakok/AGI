@@ -47,6 +47,7 @@ from typing import List, Optional, Tuple
 
 from . import world
 from .player import Player
+from .world import Layout
 
 # Максимальная длина совместной партии — тот же честный потолок
 # блуждания, что и у серии (MAX_STEPS игрока).
@@ -131,28 +132,36 @@ def advice(player: Player) -> str:
     return "Мой опыт: отсюда — {}.".format(action)
 
 
-def start(player: Player) -> str:
+def start(player: Player, layout: Optional[Layout] = None) -> str:
     """Начать совместную партию: правила и стартовое состояние.
 
     «поиграем вместе» — партия открывается: Агни объясняет правила
     одной строкой (человек ходит, Агни смотрит и учится, «подскажи» —
     ход из опыта, «стоп» — конец) и называет стартовое состояние.
     Активная партия и её ходы живут в игроке (player.game,
-    player.game_moves) между репликами.
+    player.game_moves) между репликами. Этап 107 (перенос в другие
+    миры): layout — устройство мира (None — «поляна»); правила
+    партии одни, «поиграем вместе в пещере» открывает партию
+    в пещере теми же словами и кирпичиками.
     """
-    player.game = world.World()
+    game_layout = layout if layout is not None else world.POLYANA
+    player.game = world.World(layout=game_layout)
     player.game_moves = []
+    item_cell = dict(game_layout.items).get(game_layout.exit_item)
     return "\n".join([
-        "Совместная партия в «поляне»: вы ходите фразами «вперёд», "
+        "Совместная партия в «{}»: вы ходите фразами «вперёд», "
         "«назад», «влево», «вправо», «возьми» («стоп» — закончить). "
         "Я смотрю и учусь из ваших ходов; скажите «подскажи» — "
-        "назову ход из своего опыта. Победа — встать на выход (3, 0) "
-        "с ключом (3, 3).",
+        "назову ход из своего опыта. Победа — встать на выход {} "
+        "с {} ({}).".format(game_layout.prepositional,
+                            game_layout.exit_cell,
+                            game_layout.exit_item, item_cell),
         "Партия началась. {}".format(player.game.state()),
     ])
 
 
-def _finish(player: Player, score: int, won: bool) -> str:
+def _finish(player: Player, score: int, won: bool,
+            layout: Optional[Layout] = None) -> str:
     """Итог совместной партии: победа/останов, счёт роста, вывод.
 
     Победа — победа человека в общей партии: важен путь человека
@@ -180,7 +189,10 @@ def _finish(player: Player, score: int, won: bool) -> str:
         lines.append("Партия остановлена ({}, без победы). "
                      "Опыт записан: что не вело к победе — больше не "
                      "делаю.".format(steps_word(score)))
-    lines.extend(insights_game.lessons(player))
+    # Этап 107: вывод о пути строится по миру сыгранной партии —
+    # улучшенные ходы пещеры собираются в путь пещеры (layout=None —
+    # поляна, мир по умолчанию).
+    lines.extend(insights_game.lessons(player, layout=layout))
     return "\n".join(lines)
 
 
@@ -202,10 +214,11 @@ def drop_active(player: Player) -> None:
     player.game_moves = []
 
 
-def _close(player: Player, won: bool, score: int) -> str:
+def _close(player: Player, won: bool, score: int,
+          layout: Optional[Layout] = None) -> str:
     """Записать опыт и закрыть партию: вернуть текст итога (_finish)."""
     player.note_game(list(player.game_moves), won, score)
-    text = _finish(player, score, won)
+    text = _finish(player, score, won, layout=layout)
     player.game = None
     player.game_moves = []
     return text
@@ -231,7 +244,8 @@ def human_move(player: Player, phrase: str) -> Optional[str]:
         return advice(player)
     if is_stop(phrase):
         score = game.score()
-        return _close(player, won=False, score=score)
+        return _close(player, won=False, score=score,
+                      layout=game.layout)
     action = world_action(phrase)
     if action is None:
         return None
@@ -242,8 +256,10 @@ def human_move(player: Player, phrase: str) -> Optional[str]:
     player.game_moves.append((state_now, action))
     lines = ["Вы: {} — {}".format(action, answer)]
     if game.finished():
-        lines.append(_close(player, won=True, score=game.score()))
+        lines.append(_close(player, won=True, score=game.score(),
+                            layout=game.layout))
         return "\n".join(lines)
     if game.steps >= MAX_JOINT_STEPS:
-        lines.append(_close(player, won=False, score=game.score()))
+        lines.append(_close(player, won=False, score=game.score(),
+                            layout=game.layout))
     return "\n".join(lines)

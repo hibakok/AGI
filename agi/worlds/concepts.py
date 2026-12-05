@@ -64,6 +64,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from .player import Player
+from .world import World
 
 # Сколько свидетельств достаточно для закономерности: прецедент —
 # analogy.MIN_PEERS (один сосед — совпадение, два — закономерность).
@@ -119,7 +120,9 @@ def _states(player: Player) -> List[str]:
     return sorted(seen)[:MAX_SCAN]
 
 
-def regularity(player: Player) -> Optional[Tuple[str, str, str, int, int]]:
+def regularity(player: Player,
+               fresh: Optional[World] = None
+               ) -> Optional[Tuple[str, str, str, int, int]]:
     """Закономерность мира из опыта: (эффект, условие A, условие B, свидетельств, состояний) / None.
 
     Сценарий R14: «предметы вместе дают новый эффект». Ищется честно,
@@ -140,22 +143,38 @@ def regularity(player: Player) -> Optional[Tuple[str, str, str, int, int]]:
       не проходит, потому что состояния «лаз без ключа» не бывает,
       и «лаз» как условие не набирает свидетельств одиночества.
 
+    Этап 107 (ступень R14 — шаг 4: перенос в другие миры): fresh —
+    мир, в котором ищется закономерность (объект с state(), по
+    умолчанию — «поляна»): эффект — свойство, которого нет
+    в СВЕЖЕМ состоянии этого мира, а состояния опыта могут быть
+    и из других миров — их свойства («факел», «кристалл») в поляне
+    не бывают, честности добычи это не мешает: язык свойств один,
+    условия из чужого мира пар не набирают. Так кирпичик находит
+    «дар пары ключ и ягода» в поляне и «дар пары кристалл и факел»
+    в пещере — тем же кодом, без правки добычи.
+
     Порядок перебора устойчив (алфавит): найденная закономерность
     одна и та же от запуска к запуску. None — опыта мало (меньше
     MIN_SEEN свидетельств с любой стороны) или закономерности нет.
     """
-    from . import world
-
+    if fresh is None:
+        fresh = World()
     states = _states(player)
     if len(states) < MIN_SEEN:
         return None
-    fresh = props(world.World().state())
+    fresh_props = props(fresh.state())
     seen = [props(one) for one in states]
     # свойства, которые бывают в опыте «есть»
     ever = sorted({name for one in seen for name, value in one.items()
                    if value})
-    # эффект — новое свойство: в свежем мире его нет, в опыте есть
-    effects = [name for name in ever if not fresh.get(name, False)]
+    # эффект — новое свойство СВОЕГО мира: он есть в языке свойств
+    # свежего мира («X есть / X нет»), но в свежем мире его нет,
+    # а в опыте он появлялся. Чужие свойства (лаз в пещере) эффектом
+    # не бывают вовсе: мир не умеет их производить — так смешанный
+    # опыт двух миров честно даёт каждому миру его закономерность
+    # (этап 107).
+    effects = [name for name in ever
+               if name in fresh_props and not fresh_props[name]]
     for effect in effects:
         for a_index in range(len(ever)):
             for b_index in range(a_index + 1, len(ever)):
@@ -223,7 +242,8 @@ def definition(found: Tuple[str, str, str, int, int]) -> str:
         effect, first, second)
 
 
-def candidate_line(player: Player) -> str:
+def candidate_line(player: Player,
+                   fresh: Optional[World] = None) -> str:
     """Строка кандидата-концепции для показа: «» — закономерности нет.
 
     Один текст на все места показа (прецедент — dispute_note): итог
@@ -231,9 +251,11 @@ def candidate_line(player: Player) -> str:
     (player.lines) и «статус». Кандидат честен: источник «мой вывод
     из игры» назван, число свидетельств и состояний — настоящие,
     «проверяю ещё» — концепция не выдаёт себя за факт (прецедент —
-    кандидат-факт analogy: гипотеза зовёт проверку).
+    кандидат-факт analogy: гипотеза зовёт проверку). Этап 107:
+    fresh — мир, в котором ищется закономерность (по умолчанию
+    «поляна»); показ концепции пещеры зовётся с миром пещеры.
     """
-    found = regularity(player)
+    found = regularity(player, fresh=fresh)
     if found is None:
         return ""
     effect, first, second, both, states_count = found

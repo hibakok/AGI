@@ -60,14 +60,14 @@ def check_world_rules() -> None:
         straight.act(action)
     expect("мир: выход без ключа — не победа",
            straight.position == world.EXIT_CELL and not straight.finished(),
-           "позиция {}, ключ {}".format(straight.position, straight.key))
+           "позиция {}, ключ {}".format(straight.position, straight.held["ключ"]))
     # с ключом на выходе — победа: честный путь победы
     game4 = world.World()
     for action in ("вперёд",) * 3 + ("вправо",) * 3 + ("возьми",) \
             + ("влево",) * 3:
         game4.act(action)
     expect("мир: ключ и выход — победа", game4.finished(),
-           "позиция {}, ключ {}".format(game4.position, game4.key))
+           "позиция {}, ключ {}".format(game4.position, game4.held["ключ"]))
 
 
 def check_player_learns() -> None:

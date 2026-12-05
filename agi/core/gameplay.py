@@ -25,6 +25,13 @@
 цели, и здесь оно настоящее: человек — партнёр по партии, а Агни
 учится из самой игры.
 
+Этап 106 (ступень R14 — шаг 3: концепция в общем знании): моменты,
+когда опыт игры становится темой разговора (серия «поиграй»
+и вопрос «как ты играешь»), — момент вписывания концепции в общее
+знание (gamemind.commit): закономерность, найденная в опыте партий,
+становится тройкой памяти с видом «мой вывод из игры» и честно
+зовёт спросить себя в диалоге.
+
 Никаких особых команд и ключевых слов обучения нет (требование
 цели 3): «поиграй» и «поиграем вместе» — просьбы действия, как
 «расскажи про москва» — просьба знания; обучение игрока происходит
@@ -163,17 +170,28 @@ def _is_played_question(phrase: str) -> bool:
                for prefix in PLAYED_PREFIXES)
 
 
-def _series(state: AppState) -> str:
+def _series(state: AppState, layout=None) -> str:
     """Серия партий в мире-испытателе: готовый ответ с итогом.
 
     Кирпичик просьбы «поиграй»: серия живёт в insights_game.
     series_report (этап 102 — вывод из опыта рядом с числами:
     сценарий R13 «чему научилась»), здесь — только вызов: мышление
-    о игре не растёт, кирпичики мира собираются в мире.
+    о игре не растёт, кирпичики мира собираются в мире. Этап 106
+    (ступень R14 — шаг 3): рядом с итогом — вписывание концепции
+    в общее знание (gamemind.commit): серия сыграна, закономерность
+    найдена — момент, когда опыт игры становится знанием; строка
+    commit_text честно зовёт спросить концепцию в диалоге. Этап 107
+    (перенос в другие миры): layout — мир серии (None — «поляна»);
+    «поиграй в пещере» играет серию в пещере теми же кирпичиками.
     """
     from ..worlds import insights_game
+    from . import gamemind
 
-    return insights_game.series_report(state.player)
+    reply = insights_game.series_report(state.player, layout=layout)
+    note = gamemind.commit_text(gamemind.commit(state))
+    if note:
+        reply += "\n" + note
+    return reply
 
 
 def _is_joint_request(phrase: str) -> bool:
@@ -231,21 +249,36 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if move is not None:
         return move
     if _is_joint_request(phrase):
-        from ..worlds import joint
+        from ..worlds import joint, registry
 
         joint.drop_active(state.player)  # живая партия честно записана
-        return joint.start(state.player), \
+        # Этап 107 (перенос в другие миры): речь называет мир корнем
+        # («поиграем вместе в пещере»); не назван — поляна, как было.
+        layout = registry.mentioned(phrase)
+        return joint.start(state.player, layout=layout), \
             "совместная партия с человеком", "уверен"
     if _is_play_request(phrase):
-        from ..worlds import joint
+        from ..worlds import joint, registry
 
         joint.drop_active(state.player)  # серия закрывает живую партию
-        return _series(state), "серия партий в мире-испытателе", "уверен"
+        layout = registry.mentioned(phrase)
+        return _series(state, layout=layout), \
+            "серия партий в мире-испытателе", "уверен"
     if _is_played_question(phrase):
+        from . import gamemind
+
+        # Этап 106 (ступень R14 — шаг 3): разговор об игровом опыте —
+        # момент, когда найденная в нём закономерность становится
+        # знанием (концепция в общем знании, прецедент — пересмотр
+        # фактов в баннере): спрашивают «как ты играешь», Агни
+        # вписывает концепцию и честно зовёт спросить её.
+        note = gamemind.commit_text(gamemind.commit(state))
         lines = state.player.lines()
         if not lines:
             return ("Ещё не играла в мире-испытателе. Скажите «поиграй» — "
                     "и я сыграю и начну учиться из попыток.", "из игры",
                     "уверен")
+        if note:
+            lines = list(lines) + [note]
         return "\n".join(lines), "из игры", "уверен"
     return None

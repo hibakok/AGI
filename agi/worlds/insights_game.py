@@ -37,26 +37,31 @@ from typing import List, Optional
 
 from . import concepts, player as player_module
 from .player import Player
+from .world import Layout
 
 # Потолок показа пути: партии длиннее не печатаются ход за ходом —
 # вместо них честное число («путь из 14 ходов»), рассказ не стена.
 MAX_PATH_SHOWN = 12
 
 
-def winning_path(player: Player) -> Optional[List[str]]:
+def winning_path(player: Player,
+                 layout: Layout = None) -> Optional[List[str]]:
     """Победный путь игрока: действия лучшей партии из опыта.
 
     Кирпичик вывода: улучшенный опыт «состояние -> действие» — путь
     от стартового состояния к победному. Путь строится честно,
     проходом мира по улучшенным ходам: состояние без улучшенного
     хода или ход в край — путь не собрался (None, без выдумки
-    продолжения). Возвращает список действий или None.
+    продолжения). Возвращает список действий или None. Этап 107:
+    layout — мир, по которому собирается путь (None — «поляна»);
+    опыт различает миры сам (состояния говорят на языке свойств
+    своего мира).
     """
     from . import world
 
     if player.best is None or not player._good:
         return None
-    game = world.World()
+    game = world.World(layout=layout)
     path: List[str] = []
     while not game.finished() and len(path) < player_module.MAX_STEPS:
         state = game.state()
@@ -104,7 +109,7 @@ def path_line(path: List[str]) -> str:
     return "путь " + " -> ".join(_compress(path))
 
 
-def lessons(player: Player) -> List[str]:
+def lessons(player: Player, layout: Layout = None) -> List[str]:
     """Выводы игрока из опыта: строки «что ведёт к победе».
 
     Сценарий R13: «действие X ведёт к награде — вывод из N попыток».
@@ -117,7 +122,7 @@ def lessons(player: Player) -> List[str]:
         return []
     lines: List[str] = []
     if player.best is not None:
-        path = winning_path(player)
+        path = winning_path(player, layout=layout)
         if path is not None:
             lines.append("Вывод из {} попыток: к победе ведёт {} "
                          "({} ходов).".format(
@@ -136,7 +141,7 @@ def lessons(player: Player) -> List[str]:
     return lines
 
 
-def series_report(player: Player) -> str:
+def series_report(player: Player, layout: Layout = None) -> str:
     """Серия партий с итогом и выводом: готовый текст (этапы 101–104).
 
     Общий кирпичик показа серии: SERIES партий (разведка — каждая
@@ -151,22 +156,30 @@ def series_report(player: Player) -> str:
     best: Optional[int] = None
     for index in range(player_module.SERIES):
         explore = index % player_module.EXPLORE_EVERY == 0
-        won, score, moves = player.play_game(explore=explore)
+        won, score, moves = player.play_game(explore=explore,
+                                              layout=layout)
         player.note_game(moves, won, score, explore=explore)
         if won:
             won_count += 1
             if best is None or score < best:
                 best = score
-    lines = ["Сыграла {} партий в мире-испытателе «поляна»:".format(
-        player_module.SERIES)]
+    from . import world as world_module
+
+    game_layout = layout if layout is not None \
+        else world_module.POLYANA
+    lines = ["Сыграла {} партий в мире-испытателе «{}»:".format(
+        player_module.SERIES, game_layout.name)]
     if won_count == 0:
         lines.append("— побед пока нет: ходы уходили впустую, "
                      "следующая серия будет осмотрительнее.")
     else:
         lines.append("— побед: {} из {}, лучший путь — {} ходов.".format(
             won_count, player_module.SERIES, best))
-    lines.extend(lessons(player))
-    concept = concepts.candidate_line(player)
+    lines.extend(lessons(player, layout=layout))
+    from . import world as world_module
+
+    fresh = world_module.World(layout=layout)
+    concept = concepts.candidate_line(player, fresh=fresh)
     if concept:
         lines.append(concept)
     return "\n".join(lines)

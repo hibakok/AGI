@@ -46,7 +46,7 @@ def check_world_secret() -> None:
     for action in ("вправо", "вправо", "возьми"):
         game.act(action)
     expect("тайна: ягода одна — лаза нет",
-           game.berry and not game.key
+           game.held["ягода"] and not game.held["ключ"]
            and "лаз нет" in game.state(), game.state())
     answer = game.act("вперёд")
     expect("тайна: ход с ягодой — обычный ответ",

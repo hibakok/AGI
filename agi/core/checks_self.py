@@ -222,7 +222,88 @@ def check_world_playing() -> Check:
                  "мир честен, игрок учится из попыток и наблюдения")
 
 
+def check_game_concept() -> Check:
+    """Концепция игры в общем знании (ступень R14, этап 106).
+
+    Ядро умения R14 — шаг 3: закономерность, найденная в опыте партий,
+    становится ЗНАНИЕМ — отвечает в диалоге тем же мышлением, что
+    и любые факты. Проверяется вся петля: разговор об игровом опыте
+    вписывает концепцию (вид «мой вывод из игры»), вопрос о ней
+    отвечает честно (пометка «проверяю ещё», уверенность «не
+    уверен», источник в «почему»), занятое слово концепцией
+    не становится (вывод не спорит со знанием).
+    """
+    from ..worlds import joint
+    from . import factkind, mind, triples
+
+    state = AppState(ram=True)
+
+    def _human_game(moves):
+        mind.think("поиграем вместе", state)
+        for one in moves:
+            mind.think(one, state)
+            if state.player.game is None:
+                break
+
+    # две партии человека (тайная и классическая) открывают тайну
+    _human_game(("вправо", "вправо", "возьми", "вперёд", "вперёд",
+                 "вперёд", "вправо", "возьми", "влево", "вправо",
+                 "назад"))
+    _human_game(("вперёд", "вперёд", "вперёд", "вправо", "вправо",
+                 "вправо", "возьми", "влево", "влево", "влево"))
+    ok = triples.word_fact(state.memory, "дар пары ключ и ягода") is None
+    # разговор об опыте вписывает концепцию в общее знание
+    reply = mind.think("как ты играешь", state)
+    ok = ok and "Концепция стала моим знанием" in reply
+    fact = triples.word_fact(state.memory, "дар пары ключ и ягода")
+    ok = ok and fact is not None
+    if fact is not None:
+        key = triples.triple_key("дар пары ключ и ягода", fact)
+        ok = ok and state.memory.kind(key) == factkind.GAME
+    # вопрос о концепции отвечает честно — источник и кандидат
+    answer, reason, confidence = mind.think_with_source(
+        "что такое дар пары ключ и ягода", state)
+    ok = ok and "Мой вывод из игры (проверяю ещё)" in answer
+    ok = ok and reason.startswith("мой вывод из игры")
+    ok = ok and confidence == "не уверен"
+    # занятое слово: пользователь знает своё — вывод не спорит
+    # (этап 107: commit возвращает список — пустой, когда нечего)
+    busy = AppState(ram=True)
+    busy.memory.set_fact("дар пары ключ и ягода", "игра слов")
+    from . import gamemind
+
+    ok = ok and not gamemind.commit(busy)
+    # этап 107 (перенос в другие миры): тот же кирпичик работает
+    # и во втором мире — совместные партии в пещере открывают её
+    # тайну, концепция называется из условий НОВОГО мира и отвечает
+    # в диалоге тем же мышлением
+    cave_state = AppState(ram=True)
+
+    def _cave_game(moves):
+        mind.think("поиграем вместе в пещере", cave_state)
+        for one in moves:
+            mind.think(one, cave_state)
+            if cave_state.player.game is None:
+                break
+
+    _cave_game(("вперёд", "возьми", "вперёд", "вперёд", "вправо",
+                "возьми", "вправо", "назад"))
+    _cave_game(("вперёд", "вперёд", "вперёд", "вправо", "возьми",
+                "назад", "назад", "назад", "вправо", "вправо"))
+    mind.think("как ты играешь", cave_state)
+    cave_fact = triples.word_fact(cave_state.memory,
+                                  "дар пары кристалл и факел")
+    ok = ok and cave_fact is not None
+    if cave_fact is not None:
+        answer, _reason, _confidence = mind.think_with_source(
+            "что такое дар пары кристалл и факел", cave_state)
+        ok = ok and "проход появляется" in answer
+    return Check("концепция игры", ok,
+                 "закономерность игры становится знанием и отвечает в диалоге")
+
+
 def run_self_checks() -> List[Check]:
     """Проверки самопознания, статистики и игры для «статуса»."""
     return [check_unknownmap(), check_unknownvalue(),
-            check_methodstats(), check_world_playing()]
+            check_methodstats(), check_world_playing(),
+            check_game_concept()]

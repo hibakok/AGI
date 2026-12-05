@@ -169,6 +169,8 @@ def line(key: str, value: str, kind: str) -> str:
         mark = " (из текста)"
     elif factkind.is_file(normalized):
         mark = " (из файла «{}»)".format(factkind.file_name(normalized))
+    elif factkind.is_game(normalized):
+        mark = " (мой вывод из игры)"
     else:
         mark = ""
     return "«{}» — {} — «{}»{}".format(x, LINK, y, mark)

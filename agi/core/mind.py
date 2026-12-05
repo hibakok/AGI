@@ -221,6 +221,19 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
             reply, reason, confidence = facts.inference_reply(
                 key, value, state, subject_question=about_subject)
             return reply, reason, confidence, "факт"
+        # Этап 106 (ступень R14 — шаг 3: концепция в общем знании):
+        # концепция, вписанная самой системой из опыта своих партий
+        # (gamemind.commit, вид «мой вывод из игры»), отвечает тем же
+        # фактом — но честно помеченным «мой вывод из игры (проверяю
+        # ещё)» и уверенностью «не уверен»: концепция — кандидат,
+        # который зовёт проверку, а не подменяет факт (прецедент —
+        # вывод по аналогии, этап 49).
+        if via is None and factkind.is_game(state.memory.kind(key) or ""):
+            from . import gamemind
+
+            reply, reason, confidence = gamemind.concept_reply(
+                key, value, state, subject_question=about_subject)
+            return reply, reason, confidence, "факт"
         reply, reason, confidence = facts.fact_reply(
             key, value, state, via, subject_question=about_subject)
         return reply, reason, confidence, "факт"
@@ -439,7 +452,17 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     if material is not None:
         return material
     parts = composite.split(phrase)
-    if len(parts) > 1:
+    # Этап 106 (ступень R14 — шаг 3): точное знание о фразе ЦЕЛИКОМ
+    # и высказывание-определение главнее догадки о составном вопросе —
+    # до деления по «и» фраза проверяется знанием и смыслом: концепция
+    # игры «дар пары ключ и ягода» (и любой факт пользователя со словом
+    # «и» в ключе, «кот и пёс = друзья») отвечает целиком, а сказанное
+    # определение с «и» в субъекте («дар пары ключ и ягода это игра
+    # слов») выслушивается целиком (stated), а не рвётся на части.
+    # Знания и определения нет — обычный путь составного вопроса
+    # (этап 9).
+    if len(parts) > 1 and facts.fact_lookup(phrase, state) is None \
+            and stated.statement(phrase) is None:
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"
     reply, reason, confidence, kind = _single_answer(phrase, state)
