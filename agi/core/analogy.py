@@ -317,8 +317,8 @@ def commit_word(memory: Memory, word: str,
 
 
 def commit(memory: Memory, word: str,
-           exclude: Optional[set] = None,
-           rejected=None) -> Optional[Tuple[str, str, int]]:
+           exclude: Optional[set] = None, rejected=None, bio=None
+           ) -> Optional[Tuple[str, str, int]]:
     """Вписывает собственный вывод в память: (слово, признак, соседей) / None.
 
     Этап 49 (ступень R1 — автономное обучение, шаг 1): до сих пор
@@ -336,19 +336,20 @@ def commit(memory: Memory, word: str,
     кандидата: «берлин = столица» из «москва = столица россии»,
     «париж = столица франции», «рига = столица латвии».
     Этап 51: rejected — как у commit_word (признак с числом отвергнутых
-    >= COOL_AFTER остыл — вывод не вписывается, только кандидат).
-    """
+    >= COOL_AFTER остыл — вывод не вписывается, только кандидат)."""
     found = commit_word(memory, word, exclude=exclude, rejected=rejected)
     if found is None:
         return None
     word_key, feature_word, peers = found
     memory.set_fact(word_key, feature_word, factkind.INFERENCE)
+    if bio is not None:
+        bio.note("мой вывод", "{} = {}".format(word_key, feature_word))
     return word_key, feature_word, peers
 
 
 def commit_phrase(phrase: str, memory: Memory,
-                  exclude: Optional[set] = None,
-                  rejected=None) -> Optional[Tuple[str, str, int]]:
+                  exclude: Optional[set] = None, rejected=None, bio=None
+                  ) -> Optional[Tuple[str, str, int]]:
     """Вписывает вывод по словам фразы: (слово, признак, соседей) / None.
 
     Ступень R1 (этап 49) — автономное обучение в момент вопроса: фраза
@@ -362,14 +363,14 @@ def commit_phrase(phrase: str, memory: Memory,
     отдельной ветки ответа. None — ни у одного слова нет порога:
     мышление идёт дальше по своему порядку (показ кандидата слабее —
     порогом он не стал). Одно слово на фразу — как у гипотезы.
-    Этап 51: rejected — как у commit_word (остывший признак не
-    порождает вписываний); его передаёт mind из state.
+    Этап 51: rejected — остывший признак вписываний не порождает.
     """
     for word in _key_words(phrase):
         if commit_word(memory, word, exclude=exclude,
                        rejected=rejected) is None:
             continue
-        return commit(memory, word, exclude=exclude, rejected=rejected)
+        return commit(memory, word, exclude=exclude, rejected=rejected,
+                      bio=bio)
     return None
 
 

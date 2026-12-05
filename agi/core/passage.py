@@ -46,7 +46,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional, Tuple
 
-from . import factkind, stated, text, triples
+from . import bio, factkind, stated, text, triples
 from .memory import Memory
 from .state import AppState
 
@@ -311,6 +311,12 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         return None
     found = statements(phrase)
     learned, confirmed, known = _absorb(state.memory, found)
+    # Этап 108 (ступень R15 — шаг 1: летопись роста): новые знания
+    # вставленного текста — события научения; каждое пишется своей
+    # строкой (вид «из текста», предмет — bio.triple_subject: чистая
+    # тройка без дубля вида, единый кирпичик на все точки записи).
+    for x, y in learned:
+        state.bio.note("из текста", bio.triple_subject(x, y))
     unclear = _unclear(phrase)
     # Спор не молчит: каждое определение текста проверяется на спор
     # с готовым знанием о субъекте (включая спор внутри самого текста);

@@ -43,7 +43,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import factkind, roleparse, text, triples
+from . import bio, factkind, roleparse, text, triples
 from .memory import Memory
 from .state import AppState
 
@@ -168,6 +168,11 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 "уверен")
     # Новое знание «из разговора»: вписывается тройкой, как у команды.
     triples.set_triple(state.memory, x, y, factkind.TALK)
+    # Этап 108 (ступень R15 — шаг 1: летопись роста): новое знание
+    # из разговора — событие научения; пишется в летопись той же
+    # строкой, что и все события (одна точка — одна запись; предмет —
+    # кирпичик bio.triple_subject: чистая тройка без дубля вида).
+    state.bio.note("из разговора", bio.triple_subject(x, y))
     reply, reason, confidence = _talk_reply(key, state, x, y)
     note = triples.dispute_note(state.memory, x)
     if note:

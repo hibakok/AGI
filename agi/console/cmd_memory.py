@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from ..core import answerkind, factkind, text, triples
+from ..core import answerkind, bio, factkind, text, triples
 from ..core.state import AppState
 from . import remind  # закрытие зон — модуль remind (гигиена этапа 99)
 
@@ -42,6 +42,10 @@ def cmd_remember(args: str, state: AppState) -> str:
         x, y = sides
         state.memory.set_fact(triples.triple_key(x, y), y)
         state.counters.bump("факты пользователя")
+        # Этап 108 (ступень R15 — шаг 1: летопись роста): ваш факт —
+        # событие научения; одна строка рядом с местом записи (предмет
+        # — тот же кирпичик bio.triple_subject, что у всех троек).
+        state.bio.note("ваш факт", bio.triple_subject(x, y))
         closed = remind.close_answered(state)
         answer = "Запомнено (тройка): {}.".format(
             _triple_reply(triples.triple_key(x, y), y))
@@ -72,6 +76,11 @@ def cmd_remember(args: str, state: AppState) -> str:
     old_value = state.memory.get_fact(text.normalize(key))
     state.memory.set_fact(key, value)
     state.counters.bump("факты пользователя")
+    # Этап 108 (ступень R15 — шаг 1: летопись роста): ваш факт —
+    # событие научения (а опровержение моего вывода — тоже рост:
+    # честнее стал).
+    state.bio.note("ваш факт", "{} = {}".format(
+        " ".join(key.split()), " ".join(value.split())))
     if was_inference and old_value is not None and old_value != value:
         state.counterexamples.note(text.normalize(key), old_value)
         state.counters.bump("откаты выводов")

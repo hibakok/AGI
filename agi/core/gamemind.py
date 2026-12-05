@@ -50,7 +50,7 @@ from typing import Optional, Tuple
 
 from typing import List
 
-from . import answerkind, factkind, facts, triples
+from . import answerkind, bio, factkind, facts, triples
 from .state import AppState
 
 
@@ -98,6 +98,12 @@ def commit(state: AppState) -> List[Tuple[str, str, int]]:
                                      kind=factkind.GAME)
         if written is None:
             continue  # сторона пуста — тройки нет (честная тишина)
+        # Этап 108 (ступень R15 — шаг 1: летопись роста): концепция —
+        # событие научения (нашла сама и назвала сама); одна строка
+        # на концепцию, рядом с местом вписывания (предмет — тот же
+        # кирпичик bio.triple_subject, что у всех троек).
+        state.bio.note("концепция игры",
+                       bio.triple_subject(written[0], written[1]))
         # Статистика методов (этап 96, прецедент — review.reconsider):
         # вписывание концепции считается отдельным видом — «статус»
         # видит, как источник отвечает, и остывание вида (если поправки

@@ -149,9 +149,44 @@ def check_methodstats() -> Check:
                  "какой источник как отвечал, вид сам остывает")
 
 
+def check_bio() -> Check:
+    """Летопись роста: события научения и автобиография (R15, этап 108).
+
+    Ступень R15 «Целостность»: система знает, какой была и чем стала.
+    Проверка ядра: новое знание из разговора — событие летописи
+    (повтор — не новость), вопрос «чему ты научился» отвечает
+    по летописи (за последние N встреч — события этих встреч),
+    «за последнюю встречу» — одна встреча, пустая летопись честно
+    пуста. Проверка быстрая: ОЗУ, без файлов и консоли.
+    """
+    from . import bio, mind
+
+    state = AppState(ram=True)
+    mind.think("вильнюс это столица литвы", state)
+    events = state.bio.events()
+    ok = len(events) == 1 and events[0][1] == "из разговора" \
+        and "вильнюс" in events[0][2]
+    # Повтор услышанного — не новость: событие одно.
+    mind.think("вильнюс это столица литвы", state)
+    ok = ok and len(state.bio.events()) == 1
+    # Автобиография: вопрос отвечает по летописи с меткой встречи.
+    short = mind.think("чему ты научился", state)
+    ok = ok and "летопись роста" in short and "вильнюс" in short
+    one = mind.think("чему ты научился за последнюю встречу", state)
+    ok = ok and "вильнюс" in one and "за последние 1 встречу" in one
+    many = mind.think("чему ты научился за последние 7 встреч", state)
+    ok = ok and "встреч в летописи всего 1" in many
+    # Пустая летопись честно пуста (и подсказывает путь потока).
+    empty = mind.think("чему ты научился", AppState(ram=True))
+    ok = ok and "пока пуста" in empty
+    return Check("летопись роста", ok,
+                 "автобиография научения без потолка выжимки")
+
+
 def run_self_checks() -> List[Check]:
-    """Проверки самопознания и статистики для «статуса» (R9–R10)."""
-    return [check_unknownmap(), check_unknownvalue(), check_methodstats()]
+    """Проверки самопознания и статистики для «статуса» (R9–R10, R15)."""
+    return [check_unknownmap(), check_unknownvalue(), check_methodstats(),
+            check_bio()]
 
 
 def check_world_playing() -> Check:

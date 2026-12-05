@@ -164,6 +164,29 @@ def _read_one(path: Path, stamp: Tuple[int, float],
     return line, passage.dispute_lines(state.memory, found)
 
 
+def _bio_subject(texts: int, tables: int, structures: int,
+                 pictures: int, sounds: int, videos: int) -> str:
+    """Предмет события летописи для файлов опыта: «3 текста, 2 картинки».
+
+    Кирпичик этапа 108 (ступень R15 — шаг 1): честная сводка одним
+    списком с русскими формами (passage.plural — один кирпичик форм
+    на все источники). Ничего не прочитано — пустая строка: летопись
+    не записывает пустое.
+    """
+    parts = []
+    for count, one, few, many in (
+            (texts, "текст", "текста", "текстов"),
+            (tables, "таблица", "таблицы", "таблиц"),
+            (structures, "структура", "структуры", "структур"),
+            (pictures, "картинка", "картинки", "картинок"),
+            (sounds, "звук", "звука", "звуков"),
+            (videos, "видео", "видео", "видео")):
+        if count > 0:
+            parts.append("{} {}".format(
+                count, passage.plural(count, one, few, many)))
+    return ", ".join(parts)
+
+
 def read_new(state: AppState) -> str:
     """Читает новые файлы папки опыта: готовый блок для баннера / «».
 
@@ -288,6 +311,18 @@ def read_new(state: AppState) -> str:
         disputes += file_disputes
     if not lines and not unknown:
         return ""  # новостей нет — тишина
+    # Этап 108 (ступень R15 — шаг 1: летопись роста): файлы опыта —
+    # события научения; одна сводная запись на встречу (честные
+    # числа прочитанного, а не стена строк: сколько файлов каких
+    # видов стало опытом). Пустое научение (только мусор и споры) —
+    # не событие роста, летопись честно молчит.
+    bio_subject = _bio_subject(len(texts[:MAX_FILES]), len(tables[:MAX_FILES]),
+                               len(structures[:MAX_FILES]),
+                               len(pictures[:MAX_FILES]),
+                               len(sounds[:MAX_FILES]),
+                               len(videos[:videofeed.MAX_VIDEOS]))
+    if bio_subject:
+        state.bio.note("из файлов опыта", bio_subject)
     lines = ["Папка опыта ({}):".format(paths.experience_place())] + lines
     if len(texts) > MAX_FILES:
         rest = len(texts) - MAX_FILES

@@ -14,6 +14,7 @@ from ..perception.soundlib import SoundLib
 from ..perception.videolib import VideoLib
 from ..system import paths
 from ..worlds.player import Player
+from .bio import Bio
 from .counters import Counters
 from .counterexamples import Counterexamples
 from .feed import Feed
@@ -121,6 +122,11 @@ class AppState:
         # ступень R13 — шаг 1: система играет серию партий и учится
         # из попыток сама; улучшенные ходы переживают перезапуск).
         self.player = Player() if ram else Player(path=paths.play_path())
+        # Летопись роста: события научения «метка встречи, вид,
+        # предмет» в data/bio.json (этап 108 docs/ROADMAP.md, ступень
+        # R15 — шаг 1: автобиография без потолка выжимки — «чему ты
+        # научился за последние N встреч» отвечает точным списком).
+        self.bio = Bio() if ram else Bio(path=paths.bio_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —
