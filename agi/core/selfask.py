@@ -44,7 +44,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, growth, limits, opinion, selftime, unknownmap, values
+from . import bio, codemind, growth, limits, opinion, selftime, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -85,6 +85,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     if limits_answer is not None:
         return (limits_answer[0], limits_answer[1], limits_answer[2],
                 "сводка")
+    code_answer = codemind.reply(phrase, state)
+    if code_answer is not None:
+        return (code_answer[0], code_answer[1], code_answer[2], "сводка")
     opinion_answer = opinion.reply(phrase, state)
     if opinion_answer is not None:
         return (opinion_answer[0], opinion_answer[1], opinion_answer[2],
