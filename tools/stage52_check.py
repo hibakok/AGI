@@ -49,13 +49,19 @@ def check_skills_command() -> None:
     lines = reply.splitlines()
     expect("«что ты умеешь»: команда отвечает списком",
            reply.startswith("Что я уже умею"), lines[0][:50])
+    # Этап 119 (R17 — шаг 2): последняя строка — связка с носителями
+    # умений («чем ты <умение>» — по карте кода), умения выше неё.
     expect("«что ты умеешь»: умений столько же, сколько в abilities",
-           len(lines) - 1 == len(identity.abilities()),
-           "{} vs {}".format(len(lines) - 1, len(identity.abilities())))
+           len(lines) - 2 == len(identity.abilities()),
+           "{} vs {}".format(len(lines) - 2, len(identity.abilities())))
     expect("«что ты умеешь»: каждая строка со своим умением",
-           all(line.startswith("— ") for line in lines[1:]), lines[1][:40])
+           all(line.startswith("— ") for line in lines[1:-1]), lines[1][:40])
+    expect("«что ты умеешь»: строка-связка зовёт спросить носителя "
+           "(этап 119)",
+           "чем ты" in lines[-1] and "карте кода" in lines[-1],
+           lines[-1][:60])
     expect("«что ты умеешь»: способность троек названа (этап 53)",
-           any("тройки" in line for line in lines[1:]), "")
+           any("тройки" in line for line in lines[1:-1]), "")
     expect("«что ты умеешь»: команда в справке",
            "умеешь" in commands.help_text())
 
