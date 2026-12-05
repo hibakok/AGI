@@ -27,6 +27,7 @@ from .markers import Markers
 from .meets import Meets
 from .memory import Memory
 from .methodstats import MethodStats
+from .opinion import Views
 from .owngoals import OwnGoals
 from .scripts import Scripts
 from .synonyms import Synonyms
@@ -127,6 +128,12 @@ class AppState:
         # R15 — шаг 1: автобиография без потолка выжимки — «чему ты
         # научился за последние N встреч» отвечает точным списком).
         self.bio = Bio() if ram else Bio(path=paths.bio_path())
+        # Мнения пользователя: «предмет -> [сказанные оценки]»
+        # в data/views.json (этап 112 docs/ROADMAP.md, ступень R16 —
+        # шаг 1: оценочные фразы («кофе вкусный») слышатся без команды,
+        # живут отдельно от знания и отвечают различением «вы
+        # считаете — я думаю», без поддакивания).
+        self.views = Views() if ram else Views(path=paths.views_path())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Откуда взялся последний ответ и насколько программа уверена —

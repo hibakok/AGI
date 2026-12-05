@@ -21,6 +21,7 @@ from stages import run_stage_checks  # гигиена этапа 67+: списо
 import e2e
 import stage14_check
 import stage_check
+import structure  # гигиена этапа 112: структурная проверка — в своём модуле
 
 
 def check_core() -> None:
@@ -413,6 +414,7 @@ def main() -> int:
     print("Проверка репозитория: " + str(ROOT) + "\n")
     data_folder = isolated_data_dir()
     check_core()
+    structure.check()  # этап 111: переопределения имён ловятся целиком
     check_console()
     check_interface()
     check_mind()
