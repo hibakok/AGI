@@ -30,6 +30,7 @@ from .memory import Memory
 from .methodstats import MethodStats
 from .opinion import Views
 from .owngoals import OwnGoals
+from .reach import Fresh
 from .sandbox import Sandbox
 from .scripts import Scripts
 from .slowmap import SlowMap
@@ -159,6 +160,13 @@ class AppState:
         self.sandbox = Sandbox() if ram else Sandbox(path=paths.bricks_dir())
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
+        # Свежесть: слова знания, выученного БЕЗ фактов (этап 138,
+        # петля R19 — третья правка: выученный маркер, урок «научи»,
+        # кирпичик песочницы) — копятся до ближайшего закрытия зон,
+        # чтобы инкрементальное закрытие тронуло и зоны без общих
+        # слов с новыми фактами (только ОЗУ: перезапуск закрывает всё
+        # полным прогоном гигиены).
+        self.fresh = Fresh()
         # Откуда взялся последний ответ и насколько программа уверена —
         # заполняет цикл диалога, показывает команда «почему» (этап 8).
         self.last_reason = None      # str: причина ответа человеком языком

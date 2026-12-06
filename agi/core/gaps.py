@@ -22,10 +22,10 @@ save_records из core/storage.py, тихие ошибки, ОЗУ без пут
 """
 from __future__ import annotations
 
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Set, Tuple
 
 from ..system.files import PathLike
-from . import storage, text
+from . import reach, storage, text
 
 # Сколько фраз держать в списке: новые вытесняют самые неспрашиваемые
 # (по счётчику), поэтому потолок не теряет «горячие» зоны.
@@ -139,7 +139,8 @@ class Gaps:
         """
         return len(self.close_if(answered))
 
-    def close_if(self, answered: Callable[[str], bool]) -> List[Tuple[str, int]]:
+    def close_if(self, answered: Callable[[str], bool],
+                 fresh: Optional[Set[str]] = None) -> List[Tuple[str, int]]:
         """Закрывает все зоны, на которые функция отвечает True: закрытые.
 
         Кирпичик этапа 13 docs/ROADMAP.md (знание закрывает зоны),
@@ -158,10 +159,22 @@ class Gaps:
         двойной прогон удваивал цену каждого нового знания (нашёл
         генератор случайных диалогов, tools/fuzz.py). Результат тот же:
         разбиение лишь считает, ответы не меняются.
+        Этап 138 (петля R19 — третья правка): fresh — досягаемость
+        свежего знания (reach.hint, слова и корни фактов с последнего
+        закрытия + синонимы), None — свежего знания нет, проверяются
+        все зоны (прежний полный путь: команды, файл опыта, старт).
+        Зона, чьи слова свежее знание не трогает, ответ не сменила:
+        её прошлый «не отвечается» честно остаётся, полного прогона
+        мышления для неё не тратится — квадратика «все зоны × полное
+        мышление на каждом новом знании» уходит. Порядок закрытых —
+        тот же порядок списка зон (появления), что и в полном пути.
         """
         closed: List[Tuple[str, int]] = []
         kept: List[Tuple[str, int]] = []
         for item in self._items:
+            if fresh is not None and not reach.touched(item[0], fresh):
+                kept.append(item)  # свежее знание фразы не трогает
+                continue
             if answered(item[0]):
                 closed.append(item)
             else:

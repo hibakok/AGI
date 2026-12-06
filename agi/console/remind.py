@@ -40,9 +40,9 @@ state) и текст; ни про хранение, ни про интерфей
 """
 from __future__ import annotations
 
-from typing import Iterable, List, Tuple
+from typing import Iterable, List, Optional, Tuple
 
-from ..core import mind, passage
+from ..core import mind, passage, reach
 from ..core.state import AppState
 
 # Сколько закрытых тем называть поимённо: остальное — честным числом
@@ -113,18 +113,21 @@ def note_closed(state: AppState, count: int) -> None:
         state.counters.add("закрыто зон", count)
 
 
-def close_answered(state: AppState) -> int:
+def close_answered(state: AppState, fresh=None) -> int:
     """Закрывает слепые зоны, которые теперь отвечаются: сколько закрыто.
 
     Тонкая обёртка над close_answered_list (правило закрытия одно —
     там): прежний интерфейс этапа 13, им пользуются команды «запомни»
     и «синоним» (cmd_memory, cmd_learning) и мастерская. Команда честно
-    сообщит число (closed_zones рядом).
+    сообщит число (closed_zones рядом). fresh — факты, добавленные
+    с последнего закрытия (этап 138): инкрементальный путь для знания
+    из потока; без него — полный прогон (команды: свежее знание здесь
+    не только факты — полное закрытие честнее).
     """
-    return len(close_answered_list(state))
+    return len(close_answered_list(state, fresh))
 
 
-def close_answered_list(state: AppState) -> List[Tuple[str, int]]:
+def close_answered_list(state: AppState, fresh=None) -> List[Tuple[str, int]]:
     """Закрывает отвечающиеся зоны: [(фраза, счётчик)] (этап 99).
 
     Единая последовательность закрытия (одно правило на все источники —
@@ -139,8 +142,27 @@ def close_answered_list(state: AppState) -> List[Tuple[str, int]]:
     встречи (note_closed, этап 14). Этап 45: заодно сбрасывается
     анти-повтор кандидата (Insights.erase_unknown) — наученное слово
     больше не кандидат.
+    Этап 138 (петля R19 — третья правка): fresh — факты, добавленные
+    С последнего закрытия (журнал памяти, memory.fresh_since): закрываются
+    только зоны, чьи слова трогает свежее знание (reach.hint — слова,
+    корни, синонимы), — полный прогон мышления не тратится на зоны,
+    которых это знание коснуться не могло (квадратика собственных
+    часов этапа 135). fresh=None — свежего знания нет (старт, файл
+    опыта, команды): проверяются все зоны, как прежде. К фактам
+    примыкает знание БЕЗ фактов (state.fresh — выученный маркер,
+    урок «научи», кирпичик песочницы): его слова забираются в досягаемость
+    этим же закрытием и копятся заново. Какой бы путь ни прошёл,
+    журнал свежих фактов подрезается: полный прогон учёл всё, что было
+    в памяти, инкрементальный — всё, что прочитал (memory.drop_fresh).
     """
-    closed = state.gaps.close_if(lambda phrase: mind.answered(phrase, state))
+    if fresh is not None:
+        words = reach.hint(fresh, state.synonyms) | state.fresh.take()
+    else:
+        words = None
+        state.fresh.take()  # полный прогон рассмотрел все зоны сам
+    closed = state.gaps.close_if(
+        lambda phrase: mind.answered(phrase, state), words)
+    state.memory.drop_fresh()
     state.insights.erase_unknown(state.memory)
     note_closed(state, len(closed))
     return closed

@@ -138,6 +138,16 @@ class Sandbox:
                                len(blueprint.checks)))
             for alias in blueprint.aliases:
                 state.cantdo.resolve(alias)
+            # Этап 138 (петля R19 — третья правка): принятый кирпичик —
+            # знание БЕЗ факта: фразы проб новой способности теперь
+            # отвечаются, а версии памяти не растут. Слова предмета
+            # и примера копятся в свежести до ближайшего закрытия зон —
+            # зоны-пробы («сколько будет xiv + vi») закроются им, как
+            # закрывал полный прогон.
+            for word in "{} {}".format(
+                    blueprint.subject, getattr(blueprint, "example", "")
+                    or "").split():
+                state.fresh.learn(word)
         return module, green, fresh
 
     def reply(self, phrase: str,

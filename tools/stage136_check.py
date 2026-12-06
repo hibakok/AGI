@@ -208,7 +208,10 @@ def check_program() -> None:
                         "выход\n")
     ok = first.returncode == 0
     ok = ok and "Я изменила в себе" in first.stdout
-    ok = ok and "5.7 раза" in first.stdout
+    # Этап 138 (петля R19 — третья правка): отчёт теперь о ВСЕЙ петле
+    # (индекс фактов, пробы чертежей, инкрементальное закрытие) —
+    # числа первой правки остались правдой истории.
+    ok = ok and "14.2 с → 4.0 с" in first.stdout
     ok = ok and flat("планета = небесное тело") in flat(first.stdout)
     ok = ok and "похоже на форму слова «планета»" in flat(first.stdout)
     expect("правка: живая программа отвечает и правкой, и фактами", ok,

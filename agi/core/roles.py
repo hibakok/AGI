@@ -236,7 +236,16 @@ def _learn_marker(phrase: str, state: AppState) -> Optional[str]:
     if miss is None:
         return None
     word, subject = miss
-    return word if state.markers.note(word, subject) else None
+    if not state.markers.note(word, subject):
+        return None
+    # Этап 138 (петля R19 — третья правка): выученный маркер — знание
+    # БЕЗ факта: версия памяти не растёт, журнал памяти его не видит,
+    # а зоны со словом-маркером («фонарь риф» при субъекте «фонарь» из
+    # старого факта) теперь отвечаются ролями. Слово копится в свежести
+    # до ближайшего закрытия зон — инкрементальное закрытие тронет
+    # зоны с ним (досягаемость слова — word и корень, как у фактов).
+    state.fresh.learn(word)
+    return word
 
 
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
