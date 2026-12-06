@@ -17,7 +17,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Быстрая проверка репозитория
         run: python tools/selfcheck.py
+      - name: Полный стресс случайными диалогами
+        run: python tools/fuzz.py --full
       - name: Замер времени запуска
         run: python tools/measure.py
+      - name: Тренд запуска по версиям
+        run: python tools/perftrend.py
       - name: Замер потребления памяти
         run: python tools/memcheck.py
