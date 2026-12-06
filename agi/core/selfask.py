@@ -56,7 +56,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, codemind, growth, limits, opinion, selftime, slowmap, unknownmap, values
+from . import bio, codemind, factindex, growth, limits, opinion, selftime, slowmap, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -108,6 +108,14 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     slow_answer = slowmap.reply(phrase, state)
     if slow_answer is not None:
         return (slow_answer[0], slow_answer[1], slow_answer[2],
+                "сводка")
+    # Этап 136 (петля R19 — механизм правки): «что ты изменила
+    # в себе» — честный отчёт о правке сразу после находки: петля
+    # «нашла → исправила» — одна история, вопрос о правке идёт
+    # сразу после вопроса о медленности.
+    change_answer = factindex.change_reply(phrase, state)
+    if change_answer is not None:
+        return (change_answer[0], change_answer[1], change_answer[2],
                 "сводка")
     code_answer = codemind.reply(phrase, state)
     if code_answer is not None:

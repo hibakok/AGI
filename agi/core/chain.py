@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import text
+from . import factindex, text
 from .memory import Memory
 
 # Как глубоко идти по ссылкам: 1 = только прямые продолжения,
@@ -77,14 +77,19 @@ def _lookup_normalized(memory: Memory, key: str) -> Optional[str]:
     """Прямой поиск факта по нормализованному ключу: значение или None.
 
     Отдельный кирпичик: и память ищет «как записано», и цепочки ищут
-    «как normal:normalize». Значение не нормализуется: оно — сам ответ.
+    «как text.normalize». Значение не нормализуется: оно — сам ответ.
+    Этап 136 (петля R19 — механизм правки): перебор всех фактов
+    заменён точным индексом (factindex.exact_lookup — кэш по версии
+    памяти, прецедент — индекс субъектов этапа 62): тот же первый
+    по алфавиту ключ, без скана; цепочки зовут поиск на каждое слово
+    каждого значения, и на выросшей памяти скан был главной тяжестью
+    ответов (находка собственных часов этапа 135 — ветвь «закрытие
+    зон», внутри неё — этот поиск).
     """
     if not key:
         return None
-    for fact_key, fact_value in memory.items():
-        if text.normalize(fact_key) == key:
-            return fact_value
-    return None
+    found = factindex.exact_lookup(memory, key)
+    return found[1] if found is not None else None
 
 
 def _walk(memory: Memory, key: str, path: List[str], on_path: List[str],

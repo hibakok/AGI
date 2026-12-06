@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, factkind, morph, text, triples
+from . import chain, factforms, factindex, factkind, morph, text, triples
 from .memory import Memory
 from .state import AppState
 
@@ -62,17 +62,22 @@ def fact_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, Option
     город» (ключ памяти), и ответ идёт обычным путём fact_reply: цепочки,
     ссылки вверх и уверенность работают как у любой пары. Тройка не
     суррогат: это тот же факт памяти, записанный структурным ключом.
+    Этап 136 (петля R19 — механизм правки): первые два скана (ключ
+    и субъект) идут по индексу фактов (factindex — кэш по версии
+    памяти, прецедент — индекс субъектов троек этапа 62): порядок
+    и результат те же, что у скана (первый по алфавиту), быстрее
+    в разы на выросшей памяти — закрытие зон гоняет этот поиск
+    на каждую зону при каждом новом знании.
     """
     key = strip_question(text.normalize(phrase))
     if not key:
         return None
-    for fact_key, fact_value in state.memory.items():
-        if text.normalize(fact_key) == key:
-            return fact_key, fact_value, None
-    for fact_key, fact_value in state.memory.items():
-        sides = triples.parse(fact_key, fact_value)
-        if sides is not None and sides[0] == key:
-            return fact_key, fact_value, None
+    found = factindex.exact_lookup(state.memory, key)
+    if found is not None:
+        return found[0], found[1], None
+    found = factindex.subject_lookup(state.memory, key)
+    if found is not None:
+        return found[0], found[1], None
     for synonym in state.synonyms.lookup(key):
         for fact_key, fact_value in state.memory.items():
             if text.normalize(fact_key) == synonym:
@@ -261,123 +266,17 @@ def reverse_reply(key: str, found: List[str]) -> Tuple[str, str, str]:
     return "\n".join(lines), reason, "скорее уверен"
 
 
-def form_phrase_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, List[Tuple[str, str]]]]:
-    """Факт по форме слов: (ключ, значение, формы) / None (этап 42).
-
-    Морфология — шаг 6: этап 36 подобрал форму только одному слову,
-    а многословный ключ честно молчал — «что такое столице франции»
-    при факте «столица франции = париж» оставался без ответа, хотя
-    каждое слово — форма слова ключа. Здесь фраза сравнивается
-    с ключами пословно (общий кирпичик morph.match_words — тот же,
-    что у уроков, этап 40): число слов то же, каждое слово точно
-    или корнем, хоть одно — формой. Кандидат должен быть один: два
-    и больше — честно None (правило «один кандидат»). Одно слово —
-    дело form_lookup (этап 36).
-    """
-    key = strip_question(text.normalize(phrase))
-    words = key.split()
-    if len(words) < 2:
-        return None  # одно слово подбирает форму form_lookup
-    found: List[Tuple[str, str, List[Tuple[str, str]]]] = []
-    for fact_key, fact_value in state.memory.items():
-        forms = morph.match_words(words, text.normalize(fact_key).split())
-        if forms is not None:
-            found.append((fact_key, fact_value, forms))
-    if len(found) != 1:
-        return None
-    fact_key, fact_value, forms = found[0]
-    return fact_key, fact_value, key, forms
-
-
-def form_phrase_reply(key: str, value: str, form: str,
-                      forms: List[Tuple[str, str]],
-                      state: AppState) -> Tuple[str, str, str]:
-    """Ответ по факту, найденному по форме слов: (текст, причина, уверенность).
-
-    Строится на fact_reply (цепочки и ссылки — как у прямого факта)
-    с честной оговоркой: ««столице франции» — похоже на формы слов
-    «столица франции», которые я знаю» — сначала оговорка, потом сам
-    факт (form — спрашиваемая фраза целиком); причина называет формы
-    пословно, уверенность — не выше «скорее уверен» (догадка
-    о формах, а не точное знание).
-    """
-    reply, reason, confidence = fact_reply(key, value, state)
-    forms_note = ", ".join("«{}» похожа на «{}»".format(one, word)
-                           for one, word in forms)
-    reply = ("«{}» — похоже на формы слов «{}», которые я знаю:\n{}"
-             .format(form, key, reply))
-    reason = "факт из памяти «{}» (по форме слов: {})".format(
-        key, forms_note)
-    return reply, reason, downgrade(confidence)
-
-
-def synonym_form_lookup(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
-    """Факт через синоним по форме слова: (ключ, значение, форма, словарное слово) / None (этап 39; многословно — этап 48).
-
-    Морфология — шаг 4: прямой факт не нашёлся, формы среди ключей
-    памяти тоже нет — слово пробует словарь синонимов по корню:
-    «что такое столицей» с парой «москва = столица» и фактом «москва»
-    найдёт факт через словарное слово «столица». Этап 48 (шаг 8):
-    и многословная фраза — «что такое главному городу» с парой
-    «столица = главный город» найдёт сторону «главный город» пословно
-    по корню (Synonyms.form_pair) и через неё — факт «столица».
-    Словарное слово приводит к синонимам (обычный lookup —
-    транзитивность в подарок), и синонимов с фактами должен быть ровно
-    один: два и больше — честно None (не угадать, чей факт «тот
-    самый»). Идёт после формы ключа: прямой корень честнее словарного.
-    """
-    key = strip_question(text.normalize(phrase))
-    if not key:
-        return None
-    pair_word = state.synonyms.form_pair(key)
-    if pair_word is None:
-        return None
-    found: List[Tuple[str, str]] = []
-    for synonym in state.synonyms.lookup(pair_word):
-        for fact_key, fact_value in state.memory.items():
-            if text.normalize(fact_key) == synonym:
-                found.append((fact_key, fact_value))
-    if len(found) != 1:
-        return None
-    fact_key, fact_value = found[0]
-    return fact_key, fact_value, key, pair_word
-
-
-def forms_word(form: str) -> str:
-    """«форму слова» / «формы слов»: согласование числа слов (этап 48).
-
-    Кирпичик русской грамматики (как paths_word): спрашивали одно
-    слово — «форму слова», несколько — «формы слов». С этапа 65
-    публичный (был _forms_word — появился второй потребитель: пометка
-    форм многословного субъекта вопроса в roles.reply).
-    """
-    return "форму слова" if " " not in form else "формы слов"
-
-
-def synonym_form_reply(key: str, value: str, form: str, synonym: str,
-                       state: AppState) -> Tuple[str, str, str]:
-    """Ответ по факту через синоним по форме слова: (текст, причина, уверенность).
-
-    Строится на кирпичике fact_reply (цепочки и ссылки работают как
-    у прямого факта) с честной оговоркой: сначала догадка о форме
-    («столицей» — похоже на форму слова «столица», синонима «москва»
-    по вашему словарю; несколько слов — «формы слов», этап 48),
-    потом сам факт. Уверенность — не выше «скорее
-    уверен» (догадка сразу о двух вещах: и о форме слова, и о синониме
-    за ней). Причина честно называет всю цепочку догадки.
-    """
-    reply, reason, confidence = fact_reply(key, value, state)
-    reply = ("«{}» — похоже на {} «{}», синонима «{}» "
-             "по вашему словарю:\n{}"
-             .format(form, forms_word(form), synonym, key, reply))
-    reason = ("факт из памяти «{}» (по {}: «{}» {} на «{}» — "
-              "синоним «{}»)"
-              .format(key,
-                      "форме слова" if " " not in form else "формам слов",
-                      form,
-                      "похожа" if " " not in form else "похоже",
-                      synonym, key))
-    return reply, reason, downgrade(confidence)
+# Переэкспорт (гигиена лимита строк, этап 136): семейство ответов
+# «по форме слов» (form_phrase_lookup/reply — этап 42, synonym_form_
+# lookup/reply — этапы 39+48, forms_word — этап 48) переехало
+# в core/factforms.py (прецедент — chain.paths_word этапа 67+);
+# старый код и проверки зовут facts.form_phrase_lookup и братьев —
+# имена продолжают работать.
+form_phrase_lookup = factforms.form_phrase_lookup
+form_phrase_reply = factforms.form_phrase_reply
+synonym_form_lookup = factforms.synonym_form_lookup
+synonym_form_reply = factforms.synonym_form_reply
+forms_word = factforms.forms_word
 
 
 def form_key(memory: Memory, word: str) -> Optional[str]:
@@ -393,18 +292,18 @@ def form_key(memory: Memory, word: str) -> Optional[str]:
     «москва это столица россии»), как пары и тройки стали одним
     фактом в word_fact (этап 62); без этого перефразировки на
     тройках молчали бы.
+    Этап 136 (петля R19 — механизм правки): перебор всех фактов
+    заменён корзиной индекса форм (factindex.form_candidates —
+    кэш по версии памяти): слово корнем указывает кандидатов,
+    порядок тот же (алфавит ключей — memory.items), результат
+    тот же — первый единственный кандидат; линейный скан на grew-
+    шей памяти замедлял закрытие зон (квадратичность этапа 132).
     """
     candidates: List[str] = []
-    for fact_key, fact_value in memory.items():
+    for fact_key, _value in factindex.form_candidates(memory, word):
         if text.normalize(fact_key) == word:
             continue  # точное совпадение — дело точного поиска
-        # Понятие для корня: субъект тройки (если ключ — тройка)
-        # или сам ключ. Многословный ключ корнем с одним словом
-        # не совпадает — как и раньше.
-        sides = triples.parse(fact_key, fact_value)
-        concept = sides[0] if sides is not None else text.normalize(fact_key)
-        if morph.alike(concept, word):
-            candidates.append(fact_key)
+        candidates.append(fact_key)
     return candidates[0] if len(candidates) == 1 else None
 
 

@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import facts, text
+from . import facts, factindex, text
 from .memory import Memory
 from .synonyms import Synonyms
 
@@ -88,14 +88,21 @@ def _find_fact(word: str, memory: Memory, synonyms: Synonyms) -> Optional[Tuple[
     ключ с тем же корнем (facts.form_key) — «планеты» найдёт «планета»,
     честно с пометкой формы; кандидатов два и больше — не угадывается.
     Синонимы и формы не выдумывают факты: нет — нет ответа по слову.
+    Этап 136 (петля R19 — механизм правки): прямые сравнения (слово
+    и синонимы) идут по точному индексу фактов (factindex — кэш
+    по версии памяти), форма — корзиной индекса форм: тот же первый
+    по алфавиту результат, без перебора всех фактов на каждое слово;
+    этот кирпичик зовётся на каждое слово каждой фразы мышления,
+    и на выросшей памяти скан был главной тяжестью ответов
+    (находка часов этапа 135).
     """
-    for fact_key, fact_value in memory.items():
-        if text.normalize(fact_key) == word:
-            return fact_key, fact_value, None, None
+    found = factindex.exact_lookup(memory, word)
+    if found is not None:
+        return found[0], found[1], None, None
     for synonym in synonyms.lookup(word):
-        for fact_key, fact_value in memory.items():
-            if text.normalize(fact_key) == synonym:
-                return fact_key, fact_value, word, None
+        found = factindex.exact_lookup(memory, synonym)
+        if found is not None:
+            return found[0], found[1], word, None
     form_match = facts.form_key(memory, word)
     if form_match is not None:
         return form_match, memory.get_fact(form_match), None, word
