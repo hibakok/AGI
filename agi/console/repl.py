@@ -45,7 +45,7 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import answerkind, filefeed, mind, review
+from ..core import answerkind, filefeed, mind, review, slowmap
 from ..core.state import AppState
 from . import commands, learn, reader, remind, ui
 
@@ -351,35 +351,52 @@ def turn(text: str, state: AppState):
     Журнал и печать остаются в run(): оборот — мышление, показ — цикл.
     Возвращает ответ (str) или commands.EXIT_REPLY — сигнал завершения
     (живой цикл на нём возвращается, показа нет).
+    Этап 135 (ступень R19 — шаг 1: свой замер): каждая ветвь оборота
+    меряется своими часами (slowmap.timed — время падает в карту
+    data/slowmap.json, текст ответа замер не меняет), карта пишется
+    один раз на оборот (slowmap.flush — замер не становится узким
+    местом сам). Узкое место — ветвь с самой большой суммой —
+    называется вопросом «что у тебя медленно» и строкой в «статусе»:
+    находка петли самоправки (найти в себе → самой исправить → все
+    проверки зелёные → быстрее).
     """
-    reply = commands.try_handle(text, state)
+    reply = slowmap.timed("команда", state,
+                          lambda: commands.try_handle(text, state))
     if reply is commands.EXIT_REPLY:
+        state.slowmap.flush()
         return reply
     if reply is None:
         state.counters.bump("фразы")
         version = state.memory.version
-        reply, reason, confidence = mind.think_with_source(text, state)
+        reply, reason, confidence = slowmap.timed(
+            "мышление", state,
+            lambda: mind.think_with_source(text, state))
         # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
         # её считают отдельно и запоминают (data/gaps.json): из таких
         # фраз вырастает самообучение («чему научиться»). Ответ
         # по знакомым словам (этап 12) тоже не закрывает фразу целиком —
         # правило «не ответили» живёт в одном месте: mind.no_answer.
         if mind.no_answer(reason):
-            reply = note_gap(text, reply, reason, state)
+            reply = slowmap.timed(
+                "запись зоны", state,
+                lambda: note_gap(text, reply, reason, state))
         # Этап 69 (ступень R5 — взятие): знание из потока закрывает
         # слепые зоны — мышление вписало знание (версия памяти выросла),
         # и фразы, которые теперь отвечаются, закрываются сразу,
         # не дожидаясь гигиены следующего запуска.
-        reply = close_gained(version, reply, state)
+        reply = slowmap.timed("закрытие зон", state,
+                              lambda: close_gained(version, reply, state))
         # Этап 27 (работа в фоне, шаг 1): прощание — момент
         # подведения итога встречи; зоны пусты — итог честно молчит.
-        reply = parting_hint(reply, reason, state)
+        reply = slowmap.timed("итог встречи", state,
+                              lambda: parting_hint(reply, reason, state))
         # Этап 30 (работа в фоне, шаг 2): после каждых REFLECT_AFTER
         # фраз Агни сам напоминает о пробелах — один раз на порог,
         # без дублирования моментов, где о пробелах уже сказано;
         # этап 46 (шаг 7) рядом поднимает и тихий пересмотр фактов
         # (новая закономерность — кандидат-факт, анти-повтор).
-        reply = midmeeting_hint(reply, reason, state)
+        reply = slowmap.timed("середина встречи", state,
+                              lambda: midmeeting_hint(reply, reason, state))
         # Этап 73 (ступень R6 — шаг 3: фоновость): файл, положенный
         # в папку опыта во время диалога, подхватывается сам — без
         # перезапуска; отчёт дописывается к ответу, зоны закрываются
@@ -388,7 +405,8 @@ def turn(text: str, state: AppState):
         phrases = state.counters.value("фразы")
         if (phrases >= filefeed.POLL_EVERY
                 and phrases % filefeed.POLL_EVERY == 0):
-            fed = background_feed(state)
+            fed = slowmap.timed("фон опыта", state,
+                                lambda: background_feed(state))
             if fed:
                 reply = reply + "\n" + fed
     else:
@@ -399,6 +417,10 @@ def turn(text: str, state: AppState):
     # покажет «почему», а счётчик качества — «статус» и «дневник»
     # (этап 19, самооценка надёжности).
     note_answer(reason, confidence, state)
+    # Этап 135 (R19 — шаг 1): карта ветвей пишется один раз на оборот,
+    # после всех замеров (семь записей не пишутся семь раз — замер
+    # не становится узким местом сам).
+    state.slowmap.flush()
     return reply
 
 

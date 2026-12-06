@@ -412,6 +412,56 @@ def check_game_concept() -> Check:
                  "закономерность игры становится знанием и отвечает в диалоге")
 
 
+def check_slowmap() -> Check:
+    """Свой замер: часы живого пути и узкое место (этап 135, R19 — шаг 1).
+
+    Петля самоправки начинается с находки, а находка — с замера:
+    ветви меряются своими часами (slowmap.timed), узкое место —
+    ветвь с самой большой суммой, пустая карта молчит. Вопрос «что
+    у тебя медленно» отвечает находкой с числами часов; живой оборот
+    (repl.turn меряет настоящие ветви) проверяет мастерская —
+    tools/stage135_check.py, ядро не импортирует консоль.
+    """
+    from . import mind, slowmap
+    from .slowmap import SlowMap
+
+    # Пустая карта молчит: ни узкого места, ни строк «статуса».
+    empty = SlowMap()
+    ok = empty.slowest() is None and empty.lines() == []
+    # Часы: результат ветви возвращается, время падает в карту.
+    state = AppState(ram=True)
+    result = slowmap.timed("ветвь примера", state, lambda: 42)
+    ok = ok and result == 42
+    found = state.slowmap.slowest()
+    ok = ok and found is not None and found[0] == "ветвь примера" \
+        and found[2] == 1
+    # Узкое место — сумма: «мышление» (2 раза) дороже одного «урока».
+    card = SlowMap()
+    card.note("мышление", 0.10)
+    card.note("мышление", 0.10)
+    card.note("урок", 0.15)
+    ok = ok and card.slowest()[0] == "мышление" and card.slowest()[2] == 2
+    ok = ok and 0.34 < card.total_seconds() < 0.36
+    lines = "\n".join(card.lines())
+    ok = ok and "мышление" in lines and "мои часы" in lines
+    # Вопрос о себе: пустая карта честна, заполненная называет ветвь.
+    bare = AppState(ram=True)
+    answer, reason, _confidence = mind.think_with_source(
+        "что у тебя медленно", bare)
+    ok = ok and "не мерила" in answer and "свой замер" in reason
+    state.slowmap.note("мышление", 0.10)
+    state.slowmap.note("мышление", 0.10)
+    answer, reason, _confidence = mind.think_with_source(
+        "а что у тебя медленно сейчас", state)
+    ok = ok and "«мышление»" in answer and "узкое место" in answer
+    ok = ok and "свой замер" in reason
+    # Счёт ветвей: замерена — число, не замерена — честный ноль.
+    ok = ok and state.slowmap.count("мышление") == 2
+    ok = ok and state.slowmap.count("нет такой ветви") == 0
+    return Check("свой замер", ok,
+                 "часы живого пути сами находят узкое место")
+
+
 def run_self_checks() -> List[Check]:
     """Проверки самопознания, статистики и игры для «статуса».
 
@@ -434,6 +484,6 @@ def run_self_checks() -> List[Check]:
 
     return [check_unknownmap(), check_unknownvalue(),
             check_methodstats(), check_bio(), check_growth(),
-            check_limits(), *run_self_checks_views(),
+            check_limits(), check_slowmap(), *run_self_checks_views(),
             check_world_playing(), check_game_concept(),
             *run_self_checks_bricks()]

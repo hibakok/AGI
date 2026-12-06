@@ -83,6 +83,11 @@ def methodstats_path() -> Path:
     return data_dir() / "methodstats.json"
 
 
+def slowmap_path() -> Path:
+    """Файл карты медленных ветвей ответа: data/slowmap.json (см. agi/core/slowmap.py, этап 135)."""
+    return data_dir() / "slowmap.json"
+
+
 def owngoals_path() -> Path:
     """Файл собственных целей: data/owngoals.json (см. agi/core/owngoals.py, этап 98)."""
     return data_dir() / "owngoals.json"

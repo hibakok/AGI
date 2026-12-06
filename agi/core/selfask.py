@@ -35,11 +35,16 @@ R9), автобиография научения (этап 108, R15 — шаг 1
 раньше разницы по встречам: время в вопросе главнее счёта встреч.
 
 Модуль — чистый маршрут: разбор каждого вопроса живёт в своей ветви
-(unknownmap, bio, selftime, growth, limits, codemind, opinion,
+(unknownmap, bio, selftime, growth, limits, slowmap, codemind, opinion,
 values), здесь — только
 порядок и вид ответа «сводка». Ни про консоль, ни про хранение
 модуль не знает (данные — через AppState, как у всех ветвей
 мышления).
+
+Этап 135 (R19 — шаг 1) добавил свой замер: «что у тебя медленно»
+(slowmap — узкое место из собственных часов живого пути) идёт после
+пределов и до кода: как пределы — честная граница себя (до куда
+могу и где долго), а код — уже устройство.
 
 Этап 118 (R17 — шаг 1) добавил знание собственного кода: вопросы
 о структуре и носителях умений (codemind — «какой у тебя модуль
@@ -51,7 +56,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, codemind, growth, limits, opinion, selftime, unknownmap, values
+from . import bio, codemind, growth, limits, opinion, selftime, slowmap, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -68,7 +73,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     встречами — честное сравнение «тогда — теперь» по летописи роста
     и истории встреч), затем «что ты не умеешь» (пределы честности —
     граница возможностей из констант мышления, счётчиков памяти
-    и реестров форматов), затем вопросы о собственном коде (codemind:
+    и реестров форматов), затем «что у тебя медленно» (свой замер —
+    узкое место из собственных часов живого пути: ветви оборота
+    с честной долей времени, этап 135, R19 — шаг 1 петли самоправки),
+    затем вопросы о собственном коде (codemind:
     «какой у тебя модуль памяти», «чем ты слышишь мнения» — дословные
     строки карты кода с источником «мой код»), затем «что ты думаешь
     про X» (мнение — различение вашего мнения и своего, без
@@ -93,6 +101,13 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     limits_answer = limits.reply(phrase, state)
     if limits_answer is not None:
         return (limits_answer[0], limits_answer[1], limits_answer[2],
+                "сводка")
+    # Этап 135 (ступень R19 — шаг 1): свой замер — «что у тебя
+    # медленно»: узкое место из собственных часов, рядом с пределами
+    # (обе — честная граница себя: до куда могу и где долго).
+    slow_answer = slowmap.reply(phrase, state)
+    if slow_answer is not None:
+        return (slow_answer[0], slow_answer[1], slow_answer[2],
                 "сводка")
     code_answer = codemind.reply(phrase, state)
     if code_answer is not None:

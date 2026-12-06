@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .console import history, learn, remind, repl, ui
-from .core import filefeed, identity, review, unknownvalue
+from .core import filefeed, identity, review, slowmap, unknownvalue
 from .core.state import AppState
 
 
@@ -26,7 +26,13 @@ def run() -> None:
     # answered_list) — закрытые зоны идут и в напоминание по делу:
     # тема, о которой спрашивали, теперь известна — Агни сам зовёт
     # спросить («Вы спрашивали — теперь я знаю, спросите»).
-    closed_zones = remind.close_answered_list(state)
+    # Этап 135 (ступень R19 — шаг 1: свой замер): гигиена — тоже
+    # живой путь, её меряют те же часы (slowmap.timed), карта
+    # пишется один раз — до первой реплики (flush).
+    closed_zones = slowmap.timed(
+        "гигиена при старте", state,
+        lambda: remind.close_answered_list(state))
+    state.slowmap.flush()
     closed = len(closed_zones)
     # Обучение в момент диалога (этап 16): горячая зона — фраза, которую
     # спрашивали больше одного раза, — Агни сам поднимает при старте.

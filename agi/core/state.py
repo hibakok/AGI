@@ -32,6 +32,7 @@ from .opinion import Views
 from .owngoals import OwnGoals
 from .sandbox import Sandbox
 from .scripts import Scripts
+from .slowmap import SlowMap
 from .synonyms import Synonyms
 
 
@@ -89,6 +90,13 @@ class AppState:
         # остывший вид Агни сам понижает в приоритете — без правки кода).
         self.stats = (MethodStats() if ram
                       else MethodStats(path=paths.methodstats_path()))
+        # Карта медленных ветвей ответа: свои часы живого пути
+        # в data/slowmap.json (этап 135 docs/ROADMAP.md, ступень R19 —
+        # шаг 1: узкое место система находит в себе сама — каждый
+        # оборот реплики меряется без команд; вопрос «что у тебя
+        # медленно» и строка в «статусе» показывают находку).
+        self.slowmap = (SlowMap() if ram
+                        else SlowMap(path=paths.slowmap_path()))
         # Собственные цели Агни: пробел со спросом становится целью,
         # в data/owngoals.json (этап 98 docs/ROADMAP.md, ступень R11 —
         # шаг 1: сама ставит цель, напоминает в баннере, наученное

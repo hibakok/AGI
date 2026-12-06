@@ -11,14 +11,17 @@ from __future__ import annotations
 from collections import namedtuple
 from typing import List, Optional
 
-from ..core import filefeed, identity, reliability, triples
-from ..core.selfcheck import run_checks, summary
+from ..core import identity
 from ..core.state import AppState
 from ..system import info
-from . import cmd_memory, cmd_learning, history, learn, remind
+from . import cmd_memory, cmd_learning, remind
 # remind — закрытие зон (note_closed, closed_zones) переехало туда
 # из learn.py гигиеной этапа 99 (прецедент — cmd_memory.py).
+# Гигиена этапа 135 (лимит 500 строк): команды-отчёты «статус» и
+# «дневник» с их кирпичиками качества переехали в status.py
+# (прецедент — help.py этапа 67+); поведение не менялось.
 from .help import help_text  # переэкспорт (гигиена этапа 67+): справка переехала в help.py
+from .status import cmd_diary, cmd_status
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
@@ -69,221 +72,6 @@ def cmd_skills(args: str, state: AppState) -> str:
     """
     return identity.skills_text()
 
-
-def cmd_status(args: str, state: AppState) -> str:
-    """статус: самопроверка и состояние программы."""
-    checks = run_checks()
-    user_lines, agent_lines = state.journal.stats()
-    # Пометка статуса: «+ » — всё хорошо (зелёный), «! » — есть проблемы
-    # (красный). При печати пометка убирается, в журнал не попадает (ui.plain).
-    mark = "+ " if all(one.ok for one in checks) else "! "
-    lines = [
-        "Состояние:",
-        mark + "самопроверка: " + summary(checks),
-        "— время работы: " + info.uptime_string(state.born_monotonic),
-        "— фактов в памяти: {} (моих выводов: {}; из разговора: {}; из текста: {}; из файлов: {}; троек: {})".format(
-            state.memory.count(), state.memory.count_kind("вывод"),
-            state.memory.count_kind("из разговора"),
-            state.memory.count_kind("из текста"),
-            filefeed.count(state.memory),
-            triples.count(state.memory)),
-        "— выученных уроков: {}".format(state.lessons.count()),
-        # Этап 74 (ступень R7 — зрение): альбом увиденного — столько
-        # картинок помню признаками; классы называются в разговоре
-        # и живут в фактах (видом знания).
-        "— картинок посмотрел: {}".format(state.album.count()),
-        # Этап 108 (ступень R15 — шаг 1: летопись роста): автобиография
-        # научения видна и в «статусе» — сколько событий и за сколько
-        # встреч (вопрос «чему ты научился» расскажет их поимённо).
-        "— событий научения в летописи: {} (за {} встреч)".format(
-            len(state.bio.events()), len(state.bio.meets())),
-        "— слепых зон (чему научиться): {} (спрашиваний: {})".format(
-            state.gaps.count(), state.gaps.total()
-        ),
-        "— правил пользователя: {}".format(state.scripts.count()),
-        "— своих выводов: {} (откаты: {}, контрпримеры: {})".format(
-            state.memory.count_kind("вывод"),
-            state.counters.value("откаты выводов"),
-            state.counterexamples.count()),
-        # Этап 51 (учёба на поправках): остывший признак назван честно —
-        # Агни видит, какой вид выводов ошибался, и что сам он выводов
-        # с ним больше не делает (только показывает кандидата).
-        *cooled_lines(state),
-        "— пар синонимов: {}".format(state.synonyms.count()),
-        # Этап 66: маркеры вопроса, выученные из самой речи (почти
-        # понятые вопросы оставляют улики словам — порог в markers.py).
-        "— выученных маркеров вопроса: {}".format(state.markers.count()),
-        "— целей в списке: {} (незавершённых: {})".format(
-            state.goals.count(), state.goals.open_count()
-        ),
-        # Этап 98 (ступень R11 — шаг 1: собственные цели): цель Агни
-        # из карты незнания живёт, пока слово не выучено, — баннер
-        # напоминает о ней; честная строка и здесь.
-        *(
-            ["— моих открытых целей: {} (баннер напоминает о них)".format(
-                state.owngoals.count())]
-            if state.owngoals.count() else []
-        ),
-        # Этап 122 (ступень R18 — шаг 1: не-умения): способности,
-        # которых нет, и спрос на них из самого разговора — «статус»
-        # честно называет накопленное (пусто — тишина, как у целей).
-        *(
-            ["— не-умений в реестре: {} (просьб: {})".format(
-                state.cantdo.count(), state.cantdo.total())]
-            if state.cantdo.count() else []
-        ),
-        # Этап 123 (ступень R18 — шаг 2: кирпичики): способности,
-        # написанные самой системой в песочнице новичка, — самопринятие
-        # видно и в «статусе» (пусто — тишина, как у целей).
-        *(
-            ["— моих кирпичиков (написала сама): {}".format(
-                state.sandbox.mounted_count())]
-            if state.sandbox.mounted_count() else []
-        ),
-        "— в этой сессии: моих ответов {}, команд {}, фраз {} (без ответа: {})".format(
-            agent_lines,
-            state.counters.value("команды"),
-            state.counters.value("фразы"),
-            state.counters.value("без ответа"),
-        ),
-        "— качество моих ответов: " + _confidence_line(state),
-        # Этап 96 (ступень R10 — самоулучшение методов): статистика
-        # методов из собственного опыта — какой источник как отвечал
-        # и где пользователь поправлял; остывший вид назван честно
-        # (Агни сам понижает его в приоритете — «мой опыт, не настройка»).
-        *state.stats.lines(),
-        # Этап 101 (ступень R13 — действие в мире): опыт игры — партий,
-        # лучший путь, улучшенные состояния; партий не было — тишина
-        # (как пустая статистика методов).
-        *state.player.lines(),
-        # Этап 28 (динамика во времени): сравнение с прошлой встречей —
-        # самооценка, растянутая во времени (пусто — сравнивать не с чем).
-        *history.status_lines(state),
-        "— строк в журнале: {}".format(state.journal.count()),
-        "— окружение: {}, {}".format(info.python_string(), info.platform_string()),
-    ]
-    failed = [one.name for one in checks if not one.ok]
-    if failed:
-        lines.append("! проблемы: " + ", ".join(failed))
-    return "\n".join(lines)
-
-
-def cmd_diary(args: str, state: AppState) -> str:
-    """дневник: краткий отчёт о текущей сессии."""
-    user_lines, agent_lines = state.journal.stats()
-    entries = state.journal.last_entries()
-    lines = [
-        "Дневник сессии:",
-        "— начата: " + info.now_string(),
-        "— длится: " + info.uptime_string(state.born_monotonic),
-        "— реплик обменяно: {}".format(user_lines + agent_lines),
-        "— команд выполнено: {}".format(state.counters.value("команды")),
-        "— фраз обработано: {} (остались без ответа: {})".format(
-            state.counters.value("фразы"),
-            state.counters.value("без ответа"),
-        ),
-        "— качество моих ответов: " + _confidence_line(state),
-        # Этап 29 (динамика во времени, шаг 2): рост по истории встреч —
-        # тренд последних встреч, а не только сравнение с прошлой.
-        *history.diary_lines(state),
-        "— слепых зон с прошлых встреч: {} (спрашиваний: {})".format(
-            state.gaps.count(), state.gaps.total()
-        ),
-        "— слепых зон закрыто за эту встречу: {}".format(
-            state.counters.value("закрыто зон")
-        ),
-    ]
-    if entries:
-        lines.append("— последние реплики:")
-        lines += ["  " + one for one in entries]
-    else:
-        lines.append("— пока ни одной реплики.")
-    return "\n".join(lines)
-
-
-# Уровни уверенности ответа — в порядке от твёрдого к шаткому (этап 19,
-# самооценка надёжности; этап 28 — единое место порядка в ядре:
-# core/reliability.py — долей пользуются и «статус» с «дневником»,
-# и итог встречи в истории встреч). Счётчики с этими именами заполняет
-# цикл диалога (repl.note_answer): имя счётчика — сам уровень уверенности.
-CONFIDENCE_LEVELS = reliability.CONFIDENCE_LEVELS
-
-
-def cooled_lines(state: AppState) -> List[str]:
-    """Строки «статуса» об остывших признаках (этап 51, учёба на поправках).
-
-    Кирпичик честной самооценки: контрпримеры группируются по признаку
-    отвергнутого вывода, и признак с числом отвергнутых >= COOL_AFTER
-    (analogy) честно называется остывшим — «предлагаю, но не делаю
-    выводов сам». Порядок устойчив: по числу отвергнутых (больше —
-    выше), при равенстве — алфавит признаков. Пустой список —
-    остывших признаков нет (статус не шумит).
-    """
-    from ..core import analogy
-
-    counts: dict = {}
-    for _word, feature in state.counterexamples.items():
-        counts[feature] = counts.get(feature, 0) + 1
-    lines = []
-    for feature, count in sorted(counts.items(),
-                                 key=lambda item: (-item[1], item[0])):
-        if count < analogy.COOL_AFTER:
-            continue
-        lines.append(
-            "— признак «{}» ошибался {} — предлагаю, но не делаю выводов сам"
-            .format(feature, _times_word(count)))
-    return lines
-
-
-def _times_word(count: int) -> str:
-    """«раз» в нужной форме: 1 раз, 2 раза, 5 раз (этап 51).
-
-    Кирпичик русской грамматики (как learn._times_word): смотрим
-    остаток всего числа, а не последнюю цифру — «11 раз» и «21 раз»
-    требуют разной логики.
-    """
-    if count % 100 in (11, 12, 13, 14):
-        return "{} раз".format(count)
-    if count % 10 == 1:
-        return "{} раз".format(count)
-    if 2 <= count % 10 <= 4:
-        return "{} раза".format(count)
-    return "{} раз".format(count)
-
-
-def _reliability_part(state: AppState) -> str:
-    """Доля надёжности встречи: «— надёжность 33%» (пусто — ответов ещё нет).
-
-    Кирпичик этапа 21 (самооценка надёжности, доля): счётчики уровней
-    (этап 19) и так показывают качество ответов встречи, а доля сводит
-    их в одну понятную меру — процент уверенных ответов от всех ответов.
-    Честность та же: до первого ответа доля не появляется вовсе (не 0%),
-    «скорее уверен» и «не уверен» в долю не засчитываются — честнее
-    назвать твёрдым только «уверен». Считает доля теперь ядро
-    (core/reliability.py, этап 28): правилом доли пользуются и «статус»
-    с «дневником», и итог встречи в истории встреч.
-    """
-    share = reliability.share(state)
-    if share is None:
-        return ""
-    return " — надёжность {}%".format(share)
-
-
-def _confidence_line(state: AppState) -> str:
-    """Строка качества ответов встречи: «уверен N, скорее уверен M, не уверен K
-    — надёжность P%».
-
-    Кирпичик этапа 19 (самооценка надёжности): собирает счётчики
-    уверенности в одну строку для «статуса» и «дневника» — Агни видит
-    качество своих ответов этой встречи. Уровни — в порядке от твёрдого
-    к шаткому, а не по алфавиту: строка читается как шкала. Этап 21
-    дописывает в конец честную долю надёжности (процент уверенных
-    ответов от всех — кирпичик _reliability_part); до ответов доля
-    не появляется — строка остаётся честно нулевой.
-    """
-    counts = ", ".join("{} {}".format(level, state.counters.value(level))
-                       for level in CONFIDENCE_LEVELS)
-    return counts + _reliability_part(state)
 
 
 def cmd_why(args: str, state: AppState) -> Optional[str]:
