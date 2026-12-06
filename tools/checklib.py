@@ -96,6 +96,24 @@ def repl_learn(phrase: str, state) -> tuple:
     return reply, reason, confidence
 
 
+def repl_turn(text: str, state) -> str:
+    """Живой оборот диалога одной репликой (этап 132, страховка R19).
+
+    Настоящий путь реплики — agi/console/repl.turn (команда → мышление
+    → слепые зоны → закрытия → подсказки → фоновый опрос), не его копия:
+    фаззинг (tools/fuzz.py) и золотые диалоги (tools/golden.py) гоняют
+    ровно то, что крутит живой диалог (прецедент — note_gap/note_answer:
+    путь живой реплики один на всех). «выход» — тоже реплика: отвечает
+    строкой «выход», цикла в мастерской нет.
+    """
+    from agi.console import commands, repl
+
+    reply = repl.turn(text, state)
+    if reply is commands.EXIT_REPLY:
+        return "выход"
+    return reply
+
+
 def isolated_data_dir() -> str:
     """Временная папка данных, чтобы проверка не трогала данные пользователя.
 

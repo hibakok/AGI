@@ -341,6 +341,67 @@ def background_feed(state: AppState) -> str:
     return "{}\n{}".format(report, tail) if report else tail
 
 
+def turn(text: str, state: AppState):
+    """Один оборот цикла диалога: команда или мышление → ответ.
+
+    Вынесено из run() (этап 132, страховка R19): живой оборот реплики —
+    один кирпичик, которым пользуется и цикл диалога, и мастерская
+    (tools/checklib.repl_turn: фаззинг и золотые диалоги гоняют
+    НАСТОЯЩИЙ путь реплики, не его копию — прецедент: note_gap).
+    Журнал и печать остаются в run(): оборот — мышление, показ — цикл.
+    Возвращает ответ (str) или commands.EXIT_REPLY — сигнал завершения
+    (живой цикл на нём возвращается, показа нет).
+    """
+    reply = commands.try_handle(text, state)
+    if reply is commands.EXIT_REPLY:
+        return reply
+    if reply is None:
+        state.counters.bump("фразы")
+        version = state.memory.version
+        reply, reason, confidence = mind.think_with_source(text, state)
+        # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
+        # её считают отдельно и запоминают (data/gaps.json): из таких
+        # фраз вырастает самообучение («чему научиться»). Ответ
+        # по знакомым словам (этап 12) тоже не закрывает фразу целиком —
+        # правило «не ответили» живёт в одном месте: mind.no_answer.
+        if mind.no_answer(reason):
+            reply = note_gap(text, reply, reason, state)
+        # Этап 69 (ступень R5 — взятие): знание из потока закрывает
+        # слепые зоны — мышление вписало знание (версия памяти выросла),
+        # и фразы, которые теперь отвечаются, закрываются сразу,
+        # не дожидаясь гигиены следующего запуска.
+        reply = close_gained(version, reply, state)
+        # Этап 27 (работа в фоне, шаг 1): прощание — момент
+        # подведения итога встречи; зоны пусты — итог честно молчит.
+        reply = parting_hint(reply, reason, state)
+        # Этап 30 (работа в фоне, шаг 2): после каждых REFLECT_AFTER
+        # фраз Агни сам напоминает о пробелах — один раз на порог,
+        # без дублирования моментов, где о пробелах уже сказано;
+        # этап 46 (шаг 7) рядом поднимает и тихий пересмотр фактов
+        # (новая закономерность — кандидат-факт, анти-повтор).
+        reply = midmeeting_hint(reply, reason, state)
+        # Этап 73 (ступень R6 — шаг 3: фоновость): файл, положенный
+        # в папку опыта во время диалога, подхватывается сам — без
+        # перезапуска; отчёт дописывается к ответу, зоны закрываются
+        # тем же кирпичиком. Порог POLL_EVERY реплик — честный ритм
+        # (кратно N, прецедент — learn_hint); новостей нет — тишина.
+        phrases = state.counters.value("фразы")
+        if (phrases >= filefeed.POLL_EVERY
+                and phrases % filefeed.POLL_EVERY == 0):
+            fed = background_feed(state)
+            if fed:
+                reply = reply + "\n" + fed
+    else:
+        state.counters.bump("команды")
+        reason = "команда «{}»".format(text.split()[0].lower())
+        confidence = "уверен"
+    # Помним, откуда последний ответ и насколько он уверен: это
+    # покажет «почему», а счётчик качества — «статус» и «дневник»
+    # (этап 19, самооценка надёжности).
+    note_answer(reason, confidence, state)
+    return reply
+
+
 def run(state: AppState) -> None:
     """Крутит диалог до команды «выход» или конца ввода (Ctrl+D)."""
     reader.enable_history()  # стрелки вверх/вниз повторяют прежние реплики
@@ -353,54 +414,10 @@ def run(state: AppState) -> None:
         if not text:
             continue
         state.journal.write_user(text)
-        reply = commands.try_handle(text, state)
+        reply = turn(text, state)
         if reply is commands.EXIT_REPLY:
             state.journal.write_agent("выход")
             return
-        if reply is None:
-            state.counters.bump("фразы")
-            version = state.memory.version
-            reply, reason, confidence = mind.think_with_source(text, state)
-            # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
-            # её считают отдельно и запоминают (data/gaps.json): из таких
-            # фраз вырастает самообучение («чему научиться»). Ответ
-            # по знакомым словам (этап 12) тоже не закрывает фразу целиком —
-            # правило «не ответили» живёт в одном месте: mind.no_answer.
-            if mind.no_answer(reason):
-                reply = note_gap(text, reply, reason, state)
-            # Этап 69 (ступень R5 — взятие): знание из потока закрывает
-            # слепые зоны — мышление вписало знание (версия памяти выросла),
-            # и фразы, которые теперь отвечаются, закрываются сразу,
-            # не дожидаясь гигиены следующего запуска.
-            reply = close_gained(version, reply, state)
-            # Этап 27 (работа в фоне, шаг 1): прощание — момент
-            # подведения итога встречи; зоны пусты — итог честно молчит.
-            reply = parting_hint(reply, reason, state)
-            # Этап 30 (работа в фоне, шаг 2): после каждых REFLECT_AFTER
-            # фраз Агни сам напоминает о пробелах — один раз на порог,
-            # без дублирования моментов, где о пробелах уже сказано;
-            # этап 46 (шаг 7) рядом поднимает и тихий пересмотр фактов
-            # (новая закономерность — candidate-факт, анти-повтор).
-            reply = midmeeting_hint(reply, reason, state)
-            # Этап 73 (ступень R6 — шаг 3: фоновость): файл, положенный
-            # в папку опыта во время диалога, подхватывается сам — без
-            # перезапуска; отчёт дописывается к ответу, зоны закрываются
-            # тем же кирпичиком. Порог POLL_EVERY реплик — честный ритм
-            # (кратно N, прецедент — learn_hint); новостей нет — тишина.
-            phrases = state.counters.value("фразы")
-            if (phrases >= filefeed.POLL_EVERY
-                    and phrases % filefeed.POLL_EVERY == 0):
-                fed = background_feed(state)
-                if fed:
-                    reply = reply + "\n" + fed
-        else:
-            state.counters.bump("команды")
-            reason = "команда «{}»".format(text.split()[0].lower())
-            confidence = "уверен"
-        # Помним, откуда последний ответ и насколько он уверен: это
-        # покажет «почему», а счётчик качества — «статус» и «дневник»
-        # (этап 19, самооценка надёжности).
-        note_answer(reason, confidence, state)
         # Журнал — данные, а не оформление: пометки статуса не пишем.
         state.journal.write_agent(ui.plain(reply))
         ui.print_reply(reply)
