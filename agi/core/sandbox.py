@@ -101,7 +101,6 @@ class Sandbox:
         """
         self._path = Path(path) if path is not None else None
         self._mounted: Dict[str, Tuple[types.ModuleType, int]] = {}
-        self._probes: Dict[str, types.ModuleType] = {}
         self._scanned = False
 
     def make(self, blueprint: "Blueprint",
@@ -386,13 +385,17 @@ class Sandbox:
     def _probe(self, blueprint: "Blueprint") -> Optional[types.ModuleType]:
         """Пробный модуль чертежа (только разобрать фразу, без файла).
 
-        Кэшируется: проба нужна на каждой фразе, пока чертёж
-        не принят, а код чертежа неизменен в рамках запуска.
+        Этап 137 (петля R19 — вторая правка по своим часам): кэш
+        переехал В ЧЕРТЁЖ (blueprint.probe) — один compile на процесс.
+        Часы нашли: код чертежа неизменен после рождения, а каждая
+        новая встреча (новое состояние) и каждая проверка мастерской
+        заново исполняли все чертежи — ветвь «команда» стала самым
+        долгим местом ответа. Локальный кэш песочницы честно помогал
+        одной встрече, но умирал вместе с ней; чертёж живёт один
+        на процесс — теперь и проба одна на процесс. Тонкая обёртка
+        оставлена для будущих нужд песочницы (проба с её контекстом).
         """
-        if blueprint.subject not in self._probes:
-            self._probes[blueprint.subject] = self._execute(
-                blueprint.code, blueprint.subject)
-        return self._probes[blueprint.subject]
+        return blueprint.probe()
 
     def _execute(self, source: str,
                  name: str) -> Optional[types.ModuleType]:
