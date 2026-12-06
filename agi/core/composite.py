@@ -16,14 +16,16 @@
 _groups) — такой вопрос не делится вовсе.
 
 Модуль маленький и самостоятельный: знает только текст (text),
-вопросные обороты (facts.QUESTION_PREFIXES) и вопросы о темах
-(topics.topics_word) — ни про консоль, ни про хранение.
+вопросные обороты (facts.QUESTION_PREFIXES), вопросы о темах
+(topics.topics_word) и глаголы просьб способностей (cantdo
+.CANT_DOERS, этап 129: материал просьбы не рвётся по «и») — ни про
+консоль, ни про хранение.
 """
 from __future__ import annotations
 
 from typing import List
 
-from . import facts, text, topics
+from . import cantdo, facts, text, topics
 
 
 def split(phrase: str) -> List[str]:
@@ -39,6 +41,13 @@ def split(phrase: str) -> List[str]:
     частей («о чём мы говорили больше всего про кофе и зонт» — фильтр
     из альтернатив, темы разбирают фразу целиком; см. topics._filter
     _groups) — такой вопрос не делится вовсе.
+
+    Этап 129 (живой дефект, найден смоук-тестом счёта): «и» в МАТЕРИАЛЕ
+    просьбы способности — не разделитель частей. «посчитай буквы
+    в слове кот и пёс» — одна просьба (материал — «кот и пёс»),
+    а «считай римские числа и переведи из двоичной 101» — две просьбы:
+    часть после «и» начинается своим глаголом. Дефис материала
+    нормализация обращает в « и » («в слове м-и-р») — тем же правилом.
     """
     normalized = text.normalize(phrase)
     if " и " not in normalized:
@@ -55,6 +64,14 @@ def split(phrase: str) -> List[str]:
         parts.append(piece.strip())
         if not separator:
             break
+    # Просьба способности (этап 129): «и» разделяет её части, только
+    # если каждая часть после «и» начинает СВОЮ мысль — свой глагол
+    # просьбы или свой вопросный оборот; иначе «и» — часть материала,
+    # и фраза не делится вовсе (деление рвало бы материал просьбы).
+    tail = [part for part in parts[1:] if part]
+    if _request_head(head) and any(
+            not _own_start(part) for part in tail):
+        return [phrase.strip()] if phrase.strip() else []
     # Части без вопросных оборотов в середине: «москва и что такое париж»
     # -> обе части получают оборот первой, если он у неё есть.
     first_prefix = ""
@@ -70,11 +87,36 @@ def split(phrase: str) -> List[str]:
             # Переносим оборот первой части на остальные, если у части
             # нет своего («что такое москва и париж» -> обе с оборотом).
             own = any(part.startswith(other + " ")
-                     for other in facts.QUESTION_PREFIXES)
+                      for other in facts.QUESTION_PREFIXES)
             if not own:
                 part = first_prefix + part
         cleaned.append(part)
     return cleaned
+
+
+def _request_head(head: str) -> bool:
+    """Начинается ли часть глаголом просьбы способности (CANT_DOERS).
+
+    «посчитай буквы в слове кот и пёс» — начинается («посчитай»);
+    «что такое москва и париж» — нет (вопрос, не просьба): правило
+    материала действует только на просьбы.
+    """
+    return any(head.startswith(doer + " ")
+               for doer in cantdo.CANT_DOERS)
+
+
+def _own_start(part: str) -> bool:
+    """Начинает ли часть СВОЮ мысль: свой глагол просьбы или свой
+    вопросный оборот.
+
+    «переведи из двоичной 101» и «что такое париж» — начинают;
+    «пёс» и «р» — обрывки материала просьбы, не мысли.
+    """
+    if any(part.startswith(doer + " ")
+           for doer in cantdo.CANT_DOERS):
+        return True
+    return any(part.startswith(prefix + " ")
+               for prefix in facts.QUESTION_PREFIXES)
 
 
 def answers_for(parts: List[str], state: "object") -> List[str]:

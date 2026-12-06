@@ -305,6 +305,6 @@ def text_transform(subject: str, aliases: Tuple[str, ...], way_word: str,
     # делал прямой импорт модуля чертежа циклическим — первый
     # заход через пакет работал, отдельный импорт падал (живой
     # дефект со стадии каталога, этап 124).
-    from .blueprints import Blueprint
+    from .blueprint import Blueprint
 
     return Blueprint(subject, aliases, text, checks, example)

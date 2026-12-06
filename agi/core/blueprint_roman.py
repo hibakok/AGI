@@ -22,7 +22,7 @@ aliases, code, checks.
 from __future__ import annotations
 
 from . import brickparts
-from .blueprints import Blueprint
+from .blueprint import Blueprint
 
 # Пример-подсказка предмета (этап 124): «Теперь спросите …» после
 # принятия зовёт спросить именно римские числа — подсказка честна.

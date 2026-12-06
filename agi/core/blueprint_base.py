@@ -350,6 +350,6 @@ def positional(subject: str, aliases: Tuple[str, ...], base: int,
     # модуля (гигиена этапа 128): прямой импорт модуля конструктора
     # был циклическим через реестр blueprints — падал, хотя штатный
     # путь через пакет работал. Тот же фикс, что в blueprint_text.
-    from .blueprints import Blueprint
+    from .blueprint import Blueprint
 
     return Blueprint(subject, aliases, text, checks, example)

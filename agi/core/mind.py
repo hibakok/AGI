@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, factanswer, facts, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, factanswer, facts, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 # Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
 # («почему» называет проигравшие источники) переехало в core/answerwhy.py;
 # старый код и проверки зовут mind._also_matched / mind._priority_note —
@@ -229,6 +229,18 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     crafted = sandbox.reply(phrase, state)
     if crafted is not None:
         return crafted[0], crafted[1], crafted[2], "кирпичик"
+    # Знание рождает способность (этап 130, ступень R18 — шаг 9):
+    # носитель счёта, которого нет в данных чертежей, но который
+    # система ВЫУЧИЛА (список коротких элементов из разговора —
+    # «гласные это а е ё и о у ы э ю я»), собирается в новый предмет
+    # счёта ДАННЫМИ: чертёж впервые рождается из знания, а не из
+    # врождённых данных, и петля «пробел → спрос → знание →
+    # кирпичик» замыкается через память. Идёт сразу после песочницы:
+    # врождённые чертежи и принятые кирпичики главнее (они отвечают
+    # раньше), а знания нет — честный путь «не умею» живёт дальше.
+    learned = countlearn.reply(phrase, state)
+    if learned is not None:
+        return learned[0], learned[1], learned[2], "кирпичик"
     # Факт по форме слова (этап 36, морфология — шаг 1): прямой факт
     # не нашёлся, а спрашивали одно слово — в памяти ищется ключ
     # с тем же корнем: «что такое столицу» найдёт факт «столица"
