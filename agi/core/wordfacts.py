@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import facts, factindex, text
+from . import facts, factindex, fieldmind, fieldprofile, text
 from .memory import Memory
 from .synonyms import Synonyms
 
@@ -195,3 +195,45 @@ def word_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
     reason = "знакомые слова фразы: {}".format(
         ", ".join(key for key, _value, _via, _form in facts))
     return "\n".join(lines), reason, "не уверен"
+
+
+def meaning_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
+    """Ответ по смыслу: сосед со знанием вместо запасного отказа (этап 152).
+
+    Второй перевод ветви на поле (после сводки и карты незнания —
+    этап 151; шаг 2 столпа «Единое семантическое пространство»):
+    мышление зовёт ПОСЛЕ аналогии и ДО запасного ответа — ни одна
+    ветвь не ответила, но поле связывает слова фразы со ЗНАКОМЫМИ
+    словами, и молчать при живом смысле нечестно. Главный путь
+    вопросов («что такое X») впервые отвечает по смыслу: знание
+    о соседе — вместо безликого отказа.
+
+    Честность: первое незнакомое слово фразы со знаемым соседом —
+    фокус ответа (один сосед, как у карты незнания), число встреч
+    рядом названо, пометка «вывод, не факт», уверенность «не уверен»;
+    фраза остаётся слепой зоной (причина начинается «знакомые
+    слова» — правило no_answer): ассоциация — не знание о самом
+    слове, зона живёт до настоящего научения, как у аналогии.
+    Аналогия главнее (зовётся раньше): её вывод по структуре списка
+    — настоящее рассуждение, сосед по полю — периферия встречаемости.
+    None — и поле молчит: запасной ответ честен, ничего не выдумывать.
+    """
+    found = lookup(state.memory, state.synonyms, phrase)
+    if found is None:
+        return None
+    facts_known, unknown = found
+    if facts_known:
+        return None  # знакомые слова есть — word_reply ответил своим путём
+    for word in unknown:
+        known = fieldprofile.known_neighbours(state, word, limit=1)
+        if not known:
+            continue
+        other, weight, value = known[0]
+        reply = ("Слова «{}» я напрямую не знаю, но по совместной "
+                 "встречаемости оно рядом встречалось со словом «{}» "
+                 "({}), про которое я знаю: {} = {} — мои ассоциации, "
+                 "вывод, не факт.".format(
+                     word, other, fieldmind._times(weight), other, value))
+        reason = "знакомые слова по ассоциации поля: «{}»".format(other)
+        return reply, reason, "не уверен"
+    return None

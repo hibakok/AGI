@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, facts, soundmind, text, visionmind
+from . import chain, cinemind, facts, fieldmind, fieldprofile, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -246,6 +246,31 @@ def _remember_hint(word: str) -> str:
     return "Просто скажите мне: «{} это значение» — и я буду знать.".format(word)
 
 
+def _profile_lines(word: str, state: AppState) -> List[str]:
+    """Строки профиля понятия: соседи по полю и знание о них (этап 151).
+
+    Прямого знания о слове нет — но опыт уже мог связать его с другими
+    словами: ассоциаты поля показываются с числом встреч рядом
+    (кирпичик fieldprofile.neighbours — данные, текст здесь), сосед
+    со знанием — и знание о нём: знание достаётся ПО СМЫСЛУ, без
+    строкового совпадения (первый перевод ветви на поле, шаг 2 столпа
+    «Единое семантическое пространство»). Пометка «вывод, не факт» —
+    ассоциация не знание; пусто — поле слова не знает, сводка честно
+    молчит о профилях (прежний текст без изменений).
+    """
+    near = fieldprofile.neighbours(state, word)
+    if not near:
+        return []
+    lines = ["По совместной встречаемости это слово рядом встречалось "
+             "со словами: {} — мои ассоциации, вывод, не факт.".format(
+                 ", ".join("{} ({})".format(other, fieldmind._times(weight))
+                           for other, weight in near))]
+    for other, _weight, value in fieldprofile.known_neighbours(state, word):
+        lines.append("Про соседа «{}» я знаю: {} = {}.".format(
+            other, other, value))
+    return lines
+
+
 def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """Сводка о слове: (текст, причина, уверенность) или None.
 
@@ -256,9 +281,12 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     уроки или упоминания) — полный список разделов со слепыми зонами
     в конце и подсказкой фильтра; точного факта нет, но слово — форма
     словарного (этап 47) — раздел фактов честно помечен «по форме слова».
-    Знания нет, но зоны есть — честное
-    «не знаю» со списком зон и обеими подсказками. Нет ничего — честное
-    «не знаю» с подсказкой «запомни».
+    Знания нет — честное «не знаю» с подсказкой «запомни»; знания нет,
+    но поле слово знает — к «не знаю» дописывается профиль понятия
+    (этап 151, шаг 2 столпа): соседи по совместной встречаемости
+    и знание о них, пометка «вывод, не факт» (знание по смыслу, без
+    строковых совпадений — прежняя версия так не умела); зоны есть —
+    список зон тем же текстом.
 
     Причина («почему») называет источники карты: «сводка о слове «кофе»
     (факты + синонимы + правила + уроки + зоны)» — только присутствующие
@@ -290,15 +318,32 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     reason = "сводка о слове «{}»".format(word)
     if not (fact or by_form or synonym or rule or lesson
             or experience or mention):
+        # Профиль понятия (этап 151, шаг 2 столпа): прямого знания нет —
+        # у слова всё равно есть смысл из опыта: соседи по полю и знание
+        # о них честно дописываются к «не знаю» (пометка «вывод, не факт»,
+        # уверенность прежняя «не уверен» — ассоциация не знание). Поля
+        # нет — текст прежний до буквы (регрессий старых сценариев нет).
+        profile = _profile_lines(word, state)
         if not zone:
             lines = ["Про «{}» я пока ничего не знаю.".format(word)]
+            lines += profile
             lines.append(_remember_hint(word))
-            return "\n".join(lines), reason + " — знания нет", "не уверен"
-        lines = ["Про «{}» я пока ничего не знаю — есть только слепые зоны "
-                 "со словом:".format(word)]
+            if not profile:
+                return "\n".join(lines), reason + " — знания нет", "не уверен"
+            return "\n".join(lines), reason + " (ассоциации поля)", "не уверен"
+        if not profile:
+            lines = ["Про «{}» я пока ничего не знаю — есть только слепые зоны "
+                     "со словом:".format(word)]
+            lines += zone
+            lines.append(_remember_hint(word))
+            return "\n".join(lines), reason + " (зоны)", "не уверен"
+        lines = ["Про «{}» я пока ничего не знаю.".format(word)]
+        lines += profile
+        lines.append("Слепые зоны со словом «{}»:".format(word))
         lines += zone
         lines.append(_remember_hint(word))
-        return "\n".join(lines), reason + " (зоны)", "не уверен"
+        return "\n".join(lines), reason + " (зоны + ассоциации поля)", \
+            "не уверен"
     sources = [name for name, lines in (
         ("факты", fact), ("факты по форме слова", by_form),
         ("синонимы", synonym), ("правила", rule),

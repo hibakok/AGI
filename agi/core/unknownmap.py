@@ -34,6 +34,9 @@
   первыми (это уже умеет «чему научиться» — карта ссылается на него);
 - слова без фактов — осмысленные слова фраз зон, про которых в памяти
   нет знания: ядро R9 («какие слова без фактов» из сценария ступени);
+  этап 151 (профили понятий): пробел снабжается ближайшим знакомым
+  соседом по ассоциативному полю — «рядом встречалось X, про него
+  знаю» — карта незнания видит смысл, а не только строки;
 - тройки без продолжения — «X — это — Y», про чей Y нет факта:
   знание есть, продолжения нет (вторая половина ядра R9, этап 95);
 - картинки без класса — увиденные, но не названные (альбом минус
@@ -55,7 +58,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import text, triples, visionmind
+from . import fieldprofile, text, triples, visionmind
 from .state import AppState
 
 # Обороты вопроса о незнании: «чего ты не знаешь» -> карта незнания.
@@ -178,13 +181,29 @@ def _times_word(count: int) -> str:
 
 
 def _word_lines(state: AppState) -> List[str]:
-    """Строки раздела слов без фактов: «— слово (спрашивали в N зонах)»."""
+    """Строки раздела слов без фактов: «— слово (спрашивали в N зонах)».
+
+    Этап 151 (профили понятий, шаг 2 столпа): пробел без факта
+    снабжается ближайшим ЗНАКОМЫМ соседом по ассоциативному полю —
+    «рядом встречалось „X“, про него знаю: X = …»: карта показывает,
+    через какое уже имеющееся знание пробел можно закрыть (похожесть
+    по смыслу, не по строкам — fieldprofile.known_neighbours, один
+    сосед на пробел, чтобы карта читалась). Соседа нет — строка
+    прежняя до буквы: карта не выдумывает соседей.
+    """
     found = unknown_words(state, SHOWN_WORDS)
     lines = []
     for word, count in found:
         zones_word = "зоне" if count == 1 else "зонах"
-        lines.append("— «{}» (спрашивали в {} {})".format(
-            word, count, zones_word))
+        known = fieldprofile.known_neighbours(state, word, limit=1)
+        if known:
+            other, _weight, value = known[0]
+            lines.append("— «{}» (спрашивали в {} {}); рядом встречалось "
+                         "«{}», про него знаю: {} = {}".format(
+                             word, count, zones_word, other, other, value))
+        else:
+            lines.append("— «{}» (спрашивали в {} {})".format(
+                word, count, zones_word))
     rest = len(unknown_words(state)) - len(found)
     if rest > 0:
         lines.append("…и ещё {}.".format(rest))
