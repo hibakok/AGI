@@ -310,6 +310,21 @@ def cached_cards(map_source: str,
     return cards
 
 
+def topic_stems(topic_words: List[str]) -> List[str]:
+    """Корни слов темы — один раз на вопрос (этап 148, петля R20).
+
+    Чистая функция слов темы: прежние match_modules / match_bricks
+    считали корень СЛОВА ВОПРОСА внутри цикла по карточкам — 218
+    карточек × каждое слово = десятки тысяч пересчётов на вопрос
+    (44 тыс. вызовов root на живом круге, найдено указателем петли
+    — slowmap.pointer назвал ветвь «мышление», профиль нашёл
+    виновника внутри). Корни считаются до циклов, короткие (короче
+    MIN_STEM) отбрасываются — как прежде, внутри цикла.
+    """
+    return [stem for stem in (root(one) for one in topic_words)
+            if len(stem) >= morph.MIN_STEM]
+
+
 def match_modules(topic_words: List[str],
                   cards: List[Tuple[str, str, List[str]]]) -> List[str]:
     """Модули карты, подходящие теме вопроса: список «файл — название».
@@ -323,8 +338,12 @@ def match_modules(topic_words: List[str],
     Этап 146: карточки приходят из cached_cards с готовыми корнями
     — корень заголовка не пересчитывается на каждый вопрос; старый
     вызов с карточками sections(...) тоже работает (корни считаются
-    на месте, разбор тот же).
+    на месте, разбор тот же). Этап 148 (петля R20 — оборот
+    по указателю): корни слов темы считаются ОДИН РАЗ на вопрос
+    (topic_stems) — не пересчитываются в цикле по карточкам;
+    совпадение то же дословно (any по тем же парам корней).
     """
+    stems = topic_stems(topic_words)
     found: List[str] = []
     for card in cards:
         if len(card) == 4:  # разобранная карточка cached_cards
@@ -335,14 +354,10 @@ def match_modules(topic_words: List[str],
             stem_source = text.normalize(
                 name.replace("/", " ").replace(".", " ") + " " + clean_title)
             header_roots = [root(one) for one in stem_source.split()]
-        for word in topic_words:
-            stem = root(word)
-            if len(stem) < morph.MIN_STEM:
-                continue
-            if any(same_root(stem, one) for one in header_roots):
-                found.append(name if not clean_title
-                             else "{} — {}".format(name, clean_title))
-                break
+        if any(same_root(stem, one) for stem in stems
+               for one in header_roots):
+            found.append(name if not clean_title
+                         else "{} — {}".format(name, clean_title))
     return found
 
 
@@ -356,27 +371,28 @@ def match_bricks(topic_words: List[str],
     с его дословной функцией. Строка даётся одной фразой карты —
     не пересказом. Этап 146: корни описаний приходят готовыми
     из cached_cards — не пересчитываются на каждый вопрос.
+    Этап 148 (петля R20 — оборот по указателю): корни слов темы
+    считаются ОДИН РАЗ на вопрос (topic_stems), не в цикле по
+    строкам кирпичиков; совпадение то же дословно (any по тем же
+    парам корней, потолок показа прежний).
     """
+    stems = topic_stems(topic_words)
     lines: List[str] = []
     for card in cards:
         section_lines = card[2] if len(card) == 3 else None
         rows = (brick_rows(section_lines) if section_lines is not None
-                else [(element, function, stems)
-                      for element, function, stems in card[3]])
+                else [(element, function, stems_row)
+                      for element, function, stems_row in card[3]])
         for row in rows:
             if len(row) == 3:  # разобранный кирпичик с корнями
-                element, function, stems = row
+                element, function, row_stems = row
             else:              # прежний формат (имя, функция)
                 element, function = row
-                stems = [root(one) for one in
-                         text.normalize(function).split()]
-            for word in topic_words:
-                stem = root(word)
-                if len(stem) < morph.MIN_STEM:
-                    continue
-                if any(same_root(stem, one) for one in stems):
-                    lines.append("{} — {}".format(element, function))
-                    break
+                row_stems = [root(one) for one in
+                             text.normalize(function).split()]
+            if any(same_root(stem, one) for stem in stems
+                   for one in row_stems):
+                lines.append("{} — {}".format(element, function))
             if len(lines) >= SHOWN_BRICKS:
                 break
         if len(lines) >= SHOWN_BRICKS:

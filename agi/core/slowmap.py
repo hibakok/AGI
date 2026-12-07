@@ -44,7 +44,13 @@
 Формат файла data/slowmap.json — словарь ветвей со счётчиками:
 
     {"закрытие зон": {"всего_с": 212.5, "оборотов": 40,
-                      "худший_с": 12.3}}
+                      "худший_с": 12.3,
+                      "последние": [0.1, 0.2]}}
+
+«последние» (этап 147, R20 — шаг 5) — свежее окно ветви: последние
+RECENT_NOTES замеров, из которых указатель петли живого роста
+(pointer) читает живой срез; ключа нет у карт старого формата —
+окно родится с новыми замерами живого пути.
 
 Модуль — одна тема «свой замер» тремя кирпичиками: карта (SlowMap —
 ветвь данных, как methodstats), часы (timed — обёртка живого пути)
@@ -75,6 +81,16 @@ MAX_BRANCHES = 16
 _TOTAL = "всего_с"
 _COUNT = "оборотов"
 _WORST = "худший_с"
+
+# Этап 147 (R20 — шаг 5 «петля из живого роста»): свежие замеры
+# ветви — последние RECENT_NOTES штук. Указатель петли (pointer)
+# смотрит на них, а не на всю жизнь карты: правка ветви меняет её
+# скорость, и свежие замеры это видят — починенная ветвь перестаёт
+# быть указателем, следующая медленная занимает её место. Старые
+# суммы (slowest) маскируют починенное навсегда — живому росту
+# нужен живой срез.
+_RECENT = "последние"
+RECENT_NOTES = 30
 
 # Обороты вопроса о своей медленности: «что у тебя медленно» — вопрос
 # О СЕБЕ, как «что ты не умеешь» (пределы): без ключевых слов, без
@@ -125,16 +141,22 @@ class SlowMap:
         Пустая ветвь и чужое время (отрицательное) честно не
         считаются: карта не выдумывает событий. Сохранения здесь
         нет — только пометка «менялась»: пишет flush, один раз
-        на оборот (замер не становится узким местом сам).
+        на оборот (замер не становится узким местом сам). Этап 147
+        (R20 — шаг 5): замер дописывается и в свежее окно ветви
+        (последние RECENT_NOTES штук — уходит самый старый), из него
+        указатель петли живого роста (pointer) читает живой срез.
         """
         if not branch or seconds <= 0:
             return
         bucket = self._items.setdefault(
-            branch, {_TOTAL: 0.0, _COUNT: 0, _WORST: 0.0})
+            branch, {_TOTAL: 0.0, _COUNT: 0, _WORST: 0.0, _RECENT: []})
         bucket[_TOTAL] += seconds
         bucket[_COUNT] += 1
         if seconds > bucket[_WORST]:
             bucket[_WORST] = seconds
+        window = bucket[_RECENT]
+        window.append(float(seconds))
+        del window[:-RECENT_NOTES]
         self._dirty = True
 
     def flush(self) -> None:
@@ -175,6 +197,38 @@ class SlowMap:
     def total_seconds(self) -> float:
         """Сумма времени всех ветвей (для честной доли узкого места)."""
         return sum(bucket[_TOTAL] for bucket in self._items.values())
+
+    def pointer(self) -> Optional[Tuple[str, float, int]]:
+        """Указатель петли живого роста: (ветвь, свежие_с, свежих) / None.
+
+        Этап 147 (R20 — шаг 5 «петля из живого роста»): узкое место
+        по СВЕЖИМ замерам — сумма последних RECENT_NOTES замеров
+        ветви, а не всей её жизни. Правка ветви меняет её скорость:
+        новые быстрые замеры вытесняют старые медленные из окна,
+        и указатель уходит с починенной ветви на следующую медленную
+        — старая сумма (slowest) назвала бы починенную навсегда.
+        Мера окна — та же сумма (не один замер: шум машины), при
+        равенстве — первая по алфавиту (детерминизм). Свежих замеров
+        нет ни у одной ветви (карта пуста или старого формата) —
+        None: указатель не выдумывается из прошлой жизни.
+        """
+        fresh = {branch: bucket[_RECENT]
+                 for branch, bucket in self._items.items()
+                 if bucket.get(_RECENT)}
+        if not fresh:
+            return None
+        branch = min(fresh, key=lambda one: (-sum(fresh[one]), one))
+        window = fresh[branch]
+        return branch, sum(window), len(window)
+
+    def recent_total(self) -> float:
+        """Сумма свежих окон всех ветвей — доля указателя петли.
+
+        Знаменатель честной доли указателя (pointer): свежее время
+        всех ветвей, не вся жизнь карты — доля живого среза.
+        """
+        return sum(sum(bucket[_RECENT]) for bucket in self._items.values()
+                   if bucket.get(_RECENT))
 
     def count(self, branch: str) -> int:
         """Сколько раз мерялась ветвь (0 — ветви в карте нет).
@@ -240,6 +294,17 @@ class SlowMap:
                 continue
             items[branch] = {_TOTAL: total, _COUNT: count,
                              _WORST: worst if _positive(worst) else 0.0}
+            # Этап 147 (R20 — шаг 5): свежие замеры ветви — последнее
+            # окно указателя петли. Ключа нет (карта старого формата,
+            # до этапа 147) — окна просто нет, пока живой путь не
+            # принесёт новые замеры: указатель честно молчит, а не
+            # выдумывает свежесть из старых сумм.
+            window = counters.get(_RECENT)
+            if isinstance(window, list):
+                fresh = [float(one) for one in window
+                         if _recent_note(one)][:RECENT_NOTES]
+                if fresh:
+                    items[branch][_RECENT] = fresh
         return items
 
 
@@ -253,6 +318,17 @@ def _count(value) -> bool:
     """Число для счётчика оборотов: int >= 1 (bool — не число)."""
     return (isinstance(value, int) and not isinstance(value, bool)
             and value >= 1)
+
+
+def _recent_note(value) -> bool:
+    """Число для свежего замера окна: число > 0 (bool — не число).
+
+    Честнее _positive: окно писало и int, и float (json хранит
+    целые как int) — чужие строки и нули отбрасываются, живые
+    микросекунды остаются.
+    """
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and value > 0)
 
 
 def _spent_text(seconds: float) -> str:
@@ -335,7 +411,16 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
     if not asking(phrase):
         return None
-    found = state.slowmap.slowest()
+    # Этап 147 (R20 — шаг 5 «петля из живого роста»): сначала СВЕЖЕЕ
+    # узкое место — живой срез последних замеров (pointer): правка
+    # ветви меняет её скорость, и свежие замеры это видят. Свежих
+    # замеров нет (карта старого формата до этапа 147) — честный
+    # откат к сумме за всю жизнь (slowest): замер есть, свежести
+    # у него ещё нет, выдумывать её нечестно.
+    found = state.slowmap.pointer()
+    fresh = found is not None
+    if not fresh:
+        found = state.slowmap.slowest()
     if found is None:
         return ("Я пока себя не мерила: ни одна реплика не прошла "
                 "через мои часы. Скажите любую фразу — замер начнётся "
@@ -343,15 +428,24 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 "моё самое долгое место.",
                 "вопрос о себе (свой замер пуст)", "уверен")
     branch, seconds, count = found
-    total = state.slowmap.total_seconds()
-    share = int(round(seconds * 100 / total)) if total > 0 else 0
-    return ("Моя самая медленная ветвь ответа — «{}»: {} из {} всего "
-            "моего времени ({}%), {} {}. Часы мои собственные: я меряю "
-            "каждый оборот реплики сам, без команд. Это узкое место — "
-            "находка моей петли самоправки (найти в себе → самой "
-            "исправить → все проверки зелёные → быстрее): шаг «найти» "
-            "этими часами сделан, правка себя — моя следующая "
-            "работа.".format(
-                branch, _spent_text(seconds), _spent_text(total), share,
-                count, plural(count, "замер", "замера", "замеров")),
+    if fresh:
+        total = state.slowmap.recent_total()
+        scale = ("недавнего времени моих часов ({}%, {} свежих {}, "
+                 "живой срез — последние замеры ветви)".format(
+                     int(round(seconds * 100 / total)) if total > 0 else 0,
+                     count, plural(count, "замер", "замера", "замеров")))
+    else:
+        total = state.slowmap.total_seconds()
+        scale = ("всего моего времени за всю жизнь замеров ({}%, {} {})"
+                 .format(int(round(seconds * 100 / total)) if total > 0 else 0,
+                         count, plural(count, "замер", "замера", "замеров")))
+    return ("Моя самая медленная ветвь ответа — «{}»: {} из {} {}. "
+            "Часы мои собственные: я меряю каждый оборот реплики сам, "
+            "без команд. Это узкое место — находка моей петли "
+            "самоправки (найти в себе → самой исправить → все "
+            "проверки зелёные → быстрее): шаг «найти» этими часами "
+            "сделан, правка по нему — мой следующий оборот петли "
+            "(вопрос «как быстро ты самоулучшаешься» назовёт его "
+            "и мерой, и трендом).".format(
+                branch, _spent_text(seconds), _spent_text(total), scale),
             "вопрос о себе (свой замер)", "уверен")
