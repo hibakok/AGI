@@ -35,6 +35,18 @@
 Модуль — фундамент семьи (codemind и carriers стоят на нём):
 ни про консоль, ни про хранение не знает; файл читается через
 ..system (files, paths — импорт только вниз).
+
+Этап 146 (петля R20 — «ускорение находок», пятый оборот): живой
+профиль осмысленной беседы показал — каждый вопрос о коде заново
+разбирал карту ЦЕЛИКОМ (карта выросла в 10 частей, ~480 КБ: 218
+карточек, 1600 кирпичиков) и заново коренил все слова всех
+описаний: 14 тыс. вызовов корня на ОДИН вопрос «чем ты слышишь
+мнения». Разбор карты — чистая функция её текста, поэтому разбор
+кэшируется (cached_cards — по тексту карты, как индекс фактов по
+версии памяти: карта не менялась — разбор живёт), а корни строк —
+общим кэшем морфологии (morph.stem, тот же шаг). Карта не
+поменялась между вопросами — второй вопрос о коде не читает её
+заново и не разбирает: ответ тот же дословно, время — меньше.
 """
 from __future__ import annotations
 
@@ -253,6 +265,51 @@ def same_root(one: str, two: str) -> bool:
     return diffs <= SKELETON_EDITS
 
 
+# Кэш разбора карты: текст карты -> (карточки, корни). Разбор — чистая
+# функция текста (этап 146, петля R20 — «ускорение находок»): карта
+# не менялась между вопросами — разбор живёт, второй вопрос о коде
+# не парсит 480 КБ заново. Один вход (последний текст) — карта одна
+# на встречу, чужих текстов в живом пути не бывает; проверки зовут
+# cached_cards с малыми текстами напрямую.
+_CACHED_MAP: List = [None, None]
+
+# Одна разобранная карточка: (имя файла, чистое название, корни
+# заголовка, кирпичики [(имя, функция, корни функции), …]).
+# Корни считаются один раз при разборе — каждый вопрос о коде
+# раньше коренил все описания заново (16 тыс. вызовов корня
+# на вопрос, живой профиль этапа 146).
+Card = Tuple[str, str, List[str], List[Tuple[str, str, List[str]]]]
+
+
+def cached_cards(map_source: str,
+                 wanted: bool = True) -> List[Card]:
+    """Разбор карты с кэшем: карточки с готовыми корнями.
+
+    Чистая функция текста карты, как индекс фактов — производная
+    памяти (этап 136): карточки и корни строятся тем же порядком,
+    что и прежний разбор на каждый вопрос (sections -> brick_rows ->
+    root), поэтому подбор совпадает с прежним дословно. Карта та же
+    (последний разобранный текст) — готовый разбор возвращается
+    сразу. wanted=False — форсировать разбор без кэша (проверки
+    эквивалентности: кэш обязан равняться свежему разбору).
+    """
+    if wanted and _CACHED_MAP[0] == map_source:
+        return _CACHED_MAP[1]
+    cards: List[Card] = []
+    for name, title, section_lines in sections(map_source):
+        clean_title = title.split("(")[0].strip()
+        stem_source = text.normalize(
+            name.replace("/", " ").replace(".", " ") + " " + clean_title)
+        header_roots = [root(one) for one in stem_source.split()]
+        bricks = [(element, function,
+                   [root(one) for one in text.normalize(function).split()])
+                  for element, function in brick_rows(section_lines)]
+        cards.append((name, clean_title, header_roots, bricks))
+    _CACHED_MAP[0] = map_source
+    _CACHED_MAP[1] = cards
+    return cards
+
+
 def match_modules(topic_words: List[str],
                   cards: List[Tuple[str, str, List[str]]]) -> List[str]:
     """Модули карты, подходящие теме вопроса: список «файл — название».
@@ -263,16 +320,21 @@ def match_modules(topic_words: List[str],
     находит «мышление» — основа с чередованием). Тема без совпадений
     — пустой список; два совпадения честно показываются оба («факт»
     — facts.py и triples.py).
+    Этап 146: карточки приходят из cached_cards с готовыми корнями
+    — корень заголовка не пересчитывается на каждый вопрос; старый
+    вызов с карточками sections(...) тоже работает (корни считаются
+    на месте, разбор тот же).
     """
     found: List[str] = []
-    for name, title, _lines in cards:
-        # Название без пояснений в скобках: «(ветвь мышления)» —
-        # общая приписка половины карточек, тема её не ищет
-        # («мыслишь» не должен находить ВСЕ ветви мышления).
-        clean_title = title.split("(")[0].strip()
-        stem_source = text.normalize(
-            name.replace("/", " ").replace(".", " ") + " " + clean_title)
-        header_roots = [root(one) for one in stem_source.split()]
+    for card in cards:
+        if len(card) == 4:  # разобранная карточка cached_cards
+            name, clean_title, header_roots = card[0], card[1], card[2]
+        else:               # прежний формат (имя, название, строки)
+            name, title = card[0], card[1]
+            clean_title = title.split("(")[0].strip()
+            stem_source = text.normalize(
+                name.replace("/", " ").replace(".", " ") + " " + clean_title)
+            header_roots = [root(one) for one in stem_source.split()]
         for word in topic_words:
             stem = root(word)
             if len(stem) < morph.MIN_STEM:
@@ -292,13 +354,22 @@ def match_bricks(topic_words: List[str],
     слова: корень темы ищется в описании функции кирпичика («ищешь»
     -> «ищет», «факты» -> «факт»), а совпавшее имя показывается
     с его дословной функцией. Строка даётся одной фразой карты —
-    не пересказом.
+    не пересказом. Этап 146: корни описаний приходят готовыми
+    из cached_cards — не пересчитываются на каждый вопрос.
     """
     lines: List[str] = []
-    for _name, _title, section_lines in cards:
-        for element, function in brick_rows(section_lines):
-            stems = [root(one) for one in
-                     text.normalize(function).split()]
+    for card in cards:
+        section_lines = card[2] if len(card) == 3 else None
+        rows = (brick_rows(section_lines) if section_lines is not None
+                else [(element, function, stems)
+                      for element, function, stems in card[3]])
+        for row in rows:
+            if len(row) == 3:  # разобранный кирпичик с корнями
+                element, function, stems = row
+            else:              # прежний формат (имя, функция)
+                element, function = row
+                stems = [root(one) for one in
+                         text.normalize(function).split()]
             for word in topic_words:
                 stem = root(word)
                 if len(stem) < morph.MIN_STEM:

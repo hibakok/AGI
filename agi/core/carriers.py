@@ -46,8 +46,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Tuple
 
 from . import text
-from .codemap import (REST_WORDS, SHOWN_BRICKS, map_empty, map_missing,
-                      map_text, match_bricks, match_modules, sections)
+from .codemap import (REST_WORDS, SHOWN_BRICKS, cached_cards, map_empty,
+                      map_missing, map_text, match_bricks, match_modules)
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -153,7 +153,10 @@ def tool_reply(phrase: str,
     map_source = map_text(state)
     if not map_source:
         return map_missing()
-    cards = [card for card in sections(map_source)
+    # Этап 146 (петля R20 — «ускорение находок»): разбор карты —
+    # с кэшем (cached_cards): карта не менялась между вопросами —
+    # карточки и корни готовы, вопрос не парсит карту заново.
+    cards = [card for card in cached_cards(map_source)
              if ".py" in card[0] or ".bat" in card[0]]
     if not cards:
         return map_empty()

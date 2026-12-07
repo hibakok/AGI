@@ -53,8 +53,8 @@ from typing import TYPE_CHECKING, Optional, Tuple
 from . import carriers, codelinks, text
 from .codemap import (REST_WORDS, SHOWN_BRICKS, SKELETON_EDITS,
                       VERB_TAILS, VOWELS, MIN_ROOT_PREFIX, brick_rows,
-                      map_empty, map_missing, map_text, match_bricks,
-                      match_modules, root, same_root, sections)
+                      cached_cards, map_empty, map_missing, map_text,
+                      match_bricks, match_modules, root, same_root, sections)
 # Переэкспорт под прежними именами (этап 118 — проверки мастера
 # работают без правок; прецедент — mind.py из reflexes.py).
 from .codemap import brick_rows as _brick_rows
@@ -157,11 +157,15 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     map_source = map_text(state)
     if not map_source:
         return map_missing()
-    cards = [card for card in sections(map_source)
+    # Этап 146 (петля R20 — «ускорение находок», пятый оборот):
+    # разбор карты — с кэшем (cached_cards): карта не менялась между
+    # вопросами — карточки и корни готовы, вопрос не парсит карту
+    # заново; фильтр .py/.bat — на готовых карточках, как раньше.
+    cards = [card for card in cached_cards(map_source)
              if ".py" in card[0] or ".bat" in card[0]]
     if not cards:
         return map_empty()
-    bricks_total = sum(len(brick_rows(lines)) for _f, _t, lines in cards)
+    bricks_total = sum(len(card[3]) for card in cards)
     lines = ["Моя структура — по моей карте кода (источник «мой код», "
              "{} модулей, {} кирпичиков):".format(len(cards),
                                                   bricks_total)]
@@ -185,7 +189,7 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                     "темы нет в карте кода", "уверен")
     else:
         lines.append("Модули: {}.".format(
-            ", ".join(name for name, _t, _l in cards[:SHOWN_BRICKS])))
+            ", ".join(name for name, _t, _roots, _b in cards[:SHOWN_BRICKS])))
         if len(cards) > SHOWN_BRICKS:
             lines.append("… и ещё {} модулей — спросите «какой у тебя "
                          "модуль <тема>».".format(len(cards) - SHOWN_BRICKS))

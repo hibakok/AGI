@@ -40,8 +40,8 @@ import re
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from . import text
-from .codemap import (REST_WORDS, SHOWN_BRICKS, map_empty, map_missing,
-                      map_text, match_modules, sections)
+from .codemap import (REST_WORDS, SHOWN_BRICKS, cached_cards, map_empty,
+                      map_missing, map_text, match_modules)
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -200,7 +200,9 @@ def remove_reply(phrase: str,
     map_source = map_text(state)
     if not map_source:
         return map_missing()
-    cards = [card for card in sections(map_source)
+    # Этап 146 (петля R20 — «ускорение находок»): разбор карты —
+    # с кэшем (cached_cards), как у codemind и carriers.
+    cards = [card for card in cached_cards(map_source)
              if ".py" in card[0] or ".bat" in card[0]]
     if not cards:
         return map_empty()
@@ -211,7 +213,7 @@ def remove_reply(phrase: str,
                 "«что изменится, если убрать модуль памяти».".format(
                     theme),
                 "темы нет в карте кода", "уверен")
-    titles = {name: title for name, title, _lines in cards}
+    titles = {card[0]: card[1] for card in cards}
     links = _links(state)
     lines = ["Прогноз по связям моего кода (мой код):"]
     for one in found[:SHOWN_BRICKS]:
