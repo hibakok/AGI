@@ -136,6 +136,14 @@ class Sandbox:
                            "сама (проверки зелёные: {} из {})".format(
                                blueprint.subject, green,
                                len(blueprint.checks)))
+            # Этап 139 (ступень R20 — шаг 1: мера петли): замкнутый
+            # оборот «спрос → кирпичик» пишется в журнал живых петель
+            # (возраст — от первого известного спроса до принятия,
+            # моими часами; все точки принятия — здесь и врождённые
+            # чертежи, и чертежи из знания — countlearn зовёт этот
+            # же кирпичик).
+            state.loopmeter.spun_skill(blueprint.subject,
+                                       blueprint.aliases)
             for alias in blueprint.aliases:
                 state.cantdo.resolve(alias)
             # Этап 138 (петля R19 — третья правка): принятый кирпичик —

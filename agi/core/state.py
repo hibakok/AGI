@@ -24,6 +24,7 @@ from .goals import Goals
 from .insights import Insights
 from .journal import Journal
 from .lessons import Lessons
+from .loopmeter import LoopMeter
 from .markers import Markers
 from .meets import Meets
 from .memory import Memory
@@ -98,12 +99,23 @@ class AppState:
         # медленно» и строка в «статусе» показывают находку).
         self.slowmap = (SlowMap() if ram
                         else SlowMap(path=paths.slowmap_path()))
+        # Мера петли самоулучшения: журнал живых оборотов «находка →
+        # правка» в data/loopmeter.json (этап 139 docs/ROADMAP.md,
+        # ступень R20 — шаг 1: знание закрыло зоны, цель закрыта,
+        # способность написана и принята самой; обороты на встречу
+        # и возраст делают рост петли числом — «как быстро ты
+        # самоулучшаешься» отвечает по журналу).
+        self.loopmeter = (LoopMeter() if ram
+                          else LoopMeter(path=paths.loopmeter_path()))
         # Собственные цели Агни: пробел со спросом становится целью,
         # в data/owngoals.json (этап 98 docs/ROADMAP.md, ступень R11 —
         # шаг 1: сама ставит цель, напоминает в баннере, наученное
-        # закрывает цель событием).
-        self.owngoals = (OwnGoals() if ram
-                         else OwnGoals(path=paths.owngoals_path()))
+        # закрывает цель событием). meter — журнал петель (этап 139,
+        # R20 — шаг 1): петля цели «постановка → закрытие» меряется
+        # от постановки до закрытия, календарём через перезапуски.
+        self.owngoals = (OwnGoals(meter=self.loopmeter) if ram
+                         else OwnGoals(path=paths.owngoals_path(),
+                                       meter=self.loopmeter))
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам
@@ -150,7 +162,11 @@ class AppState:
         # шаг 1: просьба способности («считай римские числа») честно
         # признаётся пробелом с точным названием, спрос копится —
         # из просьб вырастают кандидаты на новые кирпичики).
-        self.cantdo = CantDo() if ram else CantDo(path=paths.cantdo_path())
+        # meter — журнал петель (этап 139, R20 — шаг 1): время спроса
+        # копится для возраста оборота «спрос → кирпичик принят».
+        self.cantdo = (CantDo(meter=self.loopmeter) if ram
+                       else CantDo(path=paths.cantdo_path(),
+                                   meter=self.loopmeter))
         # Песочница новичка: кирпичики новых способностей в
         # data/кирпичики (этап 123 docs/ROADMAP.md, ступень R18 —
         # шаг 2: система сама пишет способность по чертежу, сама

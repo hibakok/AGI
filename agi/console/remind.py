@@ -165,6 +165,11 @@ def close_answered_list(state: AppState, fresh=None) -> List[Tuple[str, int]]:
     state.memory.drop_fresh()
     state.insights.erase_unknown(state.memory)
     note_closed(state, len(closed))
+    # Этап 139 (ступень R20 — шаг 1: мера петли): замкнутый оборот
+    # «пробел знания → знание» пишется в журнал живых петель — все
+    # источники замыкания (разговор, файл опыта, команда, гигиена)
+    # проходят эту точку, оборот один на закрытие, не на источник.
+    state.loopmeter.zones_closed(len(closed))
     return closed
 
 

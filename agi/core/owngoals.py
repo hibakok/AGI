@@ -59,12 +59,16 @@ MAX_GOALS = 10
 class OwnGoals:
     """Собственные цели Агни: пробелы со спросом, обязательство до закрытия."""
 
-    def __init__(self, path: Optional[PathLike] = None):
+    def __init__(self, path: Optional[PathLike] = None, meter=None):
         """path=None — цели только в ОЗУ (так работают проверки);
         иначе — долговременные: грузятся при старте, сохраняются
-        при каждом событии.
+        при каждом событии. meter — журнал петель самоулучшения
+        (этап 139, R20 — шаг 1): начало и замыкание петли цели
+        пишутся в него; None — цели живут без меры (проверки
+        маленьких состояний).
         """
         self._path = path
+        self._meter = meter
         self._items: Dict[str, int] = {}
         if self._path is not None:
             self._items = self._parse(files.read_text(self._path))
@@ -88,8 +92,14 @@ class OwnGoals:
             return False  # уже поставлена с не меньшим спросом
         if not known and len(self._items) >= MAX_GOALS:
             return False  # потолок: чужой файл не тратит память
+        fresh = not known
         self._items[key] = demand
         self._save()
+        # Этап 139 (ступень R20 — шаг 1: мера петли): начало петли
+        # цели — момент постановки запоминается журналом петель
+        # (возраст при закрытии честно переживает перезапуск).
+        if fresh and self._meter is not None:
+            self._meter.goal_opened(key)
         return True
 
     def has(self, word: str) -> bool:
@@ -132,6 +142,13 @@ class OwnGoals:
             del self._items[word]
         if closed:
             self._save()
+            # Этап 139 (ступень R20 — шаг 1: мера петли): замкнутый
+            # оборот «цель → знание» пишется в журнал живых петель
+            # (возраст — от постановки до закрытия, календарём,
+            # честно через перезапуски; метки постановки нет — оборот
+            # без возраста, а не с выдуманным).
+            if self._meter is not None:
+                self._meter.goals_closed(closed)
         return closed
 
     def line(self, state) -> str:

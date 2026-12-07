@@ -51,12 +51,19 @@ values), здесь — только
 памяти», «чем ты слышишь мнения»; разбор карты — codemap, носители
 — carriers, этап 119) идут после пределов и до мнения: сначала
 «я» целиком, потом взгляд по теме, потом мой код — тоже я.
+
+Этап 139 (R20 — шаг 1: мера петли) добавил вопрос о скорости своей
+петли: «как быстро ты самоулучшаешься» (loopmeter — журнал живых
+оборотов «находка → правка»: знание закрыло зоны, цель закрыта,
+способность написана и принята) идёт сразу после отчёта о правке
+(factindex): замер (slowmap), правка (factindex) и мера (loopmeter)
+— одна семья R19–R20.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, codemind, factindex, growth, limits, opinion, selftime, slowmap, unknownmap, values
+from . import bio, codemind, factindex, growth, limits, loopmeter, opinion, selftime, slowmap, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -117,6 +124,14 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     if change_answer is not None:
         return (change_answer[0], change_answer[1], change_answer[2],
                 "сводка")
+    # Этап 139 (ступень R20 — шаг 1: мера петли): «как быстро ты
+    # самоулучшаешься» — журнал живых оборотов «находка → правка»
+    # (знание, цели, способности) сразу после отчёта о правке:
+    # замер (slowmap), правка (factindex) и мера (loopmeter) —
+    # одна семья R19–R20.
+    loop_answer = loopmeter.reply(phrase, state)
+    if loop_answer is not None:
+        return (loop_answer[0], loop_answer[1], loop_answer[2], "сводка")
     code_answer = codemind.reply(phrase, state)
     if code_answer is not None:
         return (code_answer[0], code_answer[1], code_answer[2], "сводка")

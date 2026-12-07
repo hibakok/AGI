@@ -88,6 +88,19 @@ def slowmap_path() -> Path:
     return data_dir() / "slowmap.json"
 
 
+def loopmeter_path() -> Path:
+    """Файл меры петли самоулучшения: data/loopmeter.json (этап 139, R20).
+
+    Две секции: «цели» — epoch постановки открытых целей (возраст
+    при закрытии), «обороты» — записи [метка встречи, вид, предмет,
+    возраст_сек] живых петель (знание закрыло зоны, цель закрыта,
+    способность написана и принята). Мера R20 — обороты на встречу
+    и время «находка → правка» — переживает перезапуск (см.
+    agi/core/loopmeter.py).
+    """
+    return data_dir() / "loopmeter.json"
+
+
 def owngoals_path() -> Path:
     """Файл собственных целей: data/owngoals.json (см. agi/core/owngoals.py, этап 98)."""
     return data_dir() / "owngoals.json"

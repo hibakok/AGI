@@ -200,12 +200,16 @@ def ask_subject(phrase: str) -> str:
 class CantDo:
     """Реестр не-умений: способности, которых нет, и спрос на них."""
 
-    def __init__(self, path: Optional[PathLike] = None):
+    def __init__(self, path: Optional[PathLike] = None, meter=None):
         """path=None — реестр только в ОЗУ (так работают проверки);
         иначе — долговременный: грузится при старте, сохраняется
-        при каждом изменении (см. agi/core/storage.py).
+        при каждом изменении (см. agi/core/storage.py). meter —
+        журнал петель самоулучшения (этап 139, R20 — шаг 1): время
+        спроса копится для возраста оборота «спрос → кирпичик»;
+        None — реестр живёт без меры (проверки маленьких состояний).
         """
         self._path = path
+        self._meter = meter
         self._items: Dict[str, int] = {}
         if self._path is not None:
             self._items = self._parse(files.read_text(self._path))
@@ -217,7 +221,9 @@ class CantDo:
         (возвращает 0). Знакомый предмет — счётчик растёт, предмет
         поднимается наверх свежести (как зоны). Потолок MAX_MISSING:
         новые вытесняют самые неспрашиваемые. Возвращает, сколько
-        раз эту способность просили всего.
+        раз эту способность просили всего. Журнал петель (если он
+        есть) запоминает время спроса — начало оборота «спрос →
+        кирпичик» (этап 139, R20 — шаг 1).
         """
         key = text.normalize(subject)
         if not key:
@@ -225,6 +231,12 @@ class CantDo:
         self._items[key] = self._items.get(key, 0) + 1
         self._trim()
         self._save()
+        # Этап 139 (ступень R20 — шаг 1: мера петли): спрос способности
+        # — начало петли «спрос → кирпичик», время спроса запоминается
+        # журналом петель (принятие посчитает возраст замкнутого
+        # оборота; ОЗУ — спрос не переживает перезапуск честно).
+        if self._meter is not None:
+            self._meter.demand(key)
         return self._items[key]
 
     def count(self) -> int:
