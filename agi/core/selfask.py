@@ -58,12 +58,19 @@ values), здесь — только
 способность написана и принята) идёт сразу после отчёта о правке
 (factindex): замер (slowmap), правка (factindex) и мера (loopmeter)
 — одна семья R19–R20.
+
+Этап 140 (R20 — шаг 2: тренд меры) поселил этот вопрос и его новый
+тренд в looptrend.py — гигиена лимита строк (loopmeter дорос до 516,
+потолок методики — 500; прецедент — selftime из growth.py): журнал
+(данные) и взгляд на журнал (вопрос и тренд) — два модуля одной
+семьи. Маршрут не меняется: looptrend.reply идёт сразу после
+factindex.change_reply — замер, правка, мера и её направление.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, codemind, factindex, growth, limits, loopmeter, opinion, selftime, slowmap, unknownmap, values
+from . import bio, codemind, factindex, growth, limits, looptrend, opinion, selftime, slowmap, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -127,9 +134,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     # Этап 139 (ступень R20 — шаг 1: мера петли): «как быстро ты
     # самоулучшаешься» — журнал живых оборотов «находка → правка»
     # (знание, цели, способности) сразу после отчёта о правке:
-    # замер (slowmap), правка (factindex) и мера (loopmeter) —
-    # одна семья R19–R20.
-    loop_answer = loopmeter.reply(phrase, state)
+    # замер (slowmap), правка (factindex) и мера — одна семья
+    # R19–R20. Этап 140 (шаг 2: тренд меры) поселил вопрос и тренд
+    # в looptrend (гигиена лимита строк loopmeter), порядок тот же.
+    loop_answer = looptrend.reply(phrase, state)
     if loop_answer is not None:
         return (loop_answer[0], loop_answer[1], loop_answer[2], "сводка")
     code_answer = codemind.reply(phrase, state)
