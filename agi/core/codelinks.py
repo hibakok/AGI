@@ -40,7 +40,7 @@ import re
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from . import text
-from .codemap import (REST_WORDS, SHOWN_BRICKS, cached_cards, map_empty,
+from .codemap import (REST_WORDS, SHOWN_BRICKS, code_cards, map_empty,
                       map_missing, map_text, match_modules)
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
@@ -202,8 +202,10 @@ def remove_reply(phrase: str,
         return map_missing()
     # Этап 146 (петля R20 — «ускорение находок»): разбор карты —
     # с кэшем (cached_cards), как у codemind и carriers.
-    cards = [card for card in cached_cards(map_source)
-             if ".py" in card[0] or ".bat" in card[0]]
+    # Этап 149 (второй оборот по указателю): список карточек кода —
+    # code_cards (кэш на карту), подбор — по инвертированному
+    # индексу корней (codemap.card_index), без полного прохода.
+    cards = code_cards(map_source)
     if not cards:
         return map_empty()
     found = match_modules(theme.split(), cards)

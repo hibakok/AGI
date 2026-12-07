@@ -53,8 +53,9 @@ from typing import TYPE_CHECKING, Optional, Tuple
 from . import carriers, codelinks, text
 from .codemap import (REST_WORDS, SHOWN_BRICKS, SKELETON_EDITS,
                       VERB_TAILS, VOWELS, MIN_ROOT_PREFIX, brick_rows,
-                      cached_cards, map_empty, map_missing, map_text,
-                      match_bricks, match_modules, root, same_root, sections)
+                      cached_cards, code_cards, map_empty, map_missing,
+                      map_text, match_bricks, match_modules, root,
+                      same_root, sections)
 # Переэкспорт под прежними именами (этап 118 — проверки мастера
 # работают без правок; прецедент — mind.py из reflexes.py).
 from .codemap import brick_rows as _brick_rows
@@ -160,9 +161,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # Этап 146 (петля R20 — «ускорение находок», пятый оборот):
     # разбор карты — с кэшем (cached_cards): карта не менялась между
     # вопросами — карточки и корни готовы, вопрос не парсит карту
-    # заново; фильтр .py/.bat — на готовых карточках, как раньше.
-    cards = [card for card in cached_cards(map_source)
-             if ".py" in card[0] or ".bat" in card[0]]
+    # заново. Этап 149 (второй оборот по указателю): список карточек
+    # кода — code_cards (кэш на карту), подбор — по инвертированному
+    # индексу корней (codemap.card_index), без полного прохода.
+    cards = code_cards(map_source)
     if not cards:
         return map_empty()
     bricks_total = sum(len(card[3]) for card in cards)

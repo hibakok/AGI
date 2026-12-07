@@ -46,7 +46,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Tuple
 
 from . import text
-from .codemap import (REST_WORDS, SHOWN_BRICKS, cached_cards, map_empty,
+from .codemap import (REST_WORDS, SHOWN_BRICKS, code_cards, map_empty,
                       map_missing, map_text, match_bricks, match_modules)
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
@@ -156,8 +156,10 @@ def tool_reply(phrase: str,
     # Этап 146 (петля R20 — «ускорение находок»): разбор карты —
     # с кэшем (cached_cards): карта не менялась между вопросами —
     # карточки и корни готовы, вопрос не парсит карту заново.
-    cards = [card for card in cached_cards(map_source)
-             if ".py" in card[0] or ".bat" in card[0]]
+    # Этап 149 (второй оборот по указателю): список карточек кода —
+    # code_cards (кэш на карту), подбор — по инвертированному
+    # индексу корней (codemap.card_index), без полного прохода.
+    cards = code_cards(map_source)
     if not cards:
         return map_empty()
     words = theme.split()

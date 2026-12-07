@@ -47,12 +47,19 @@
 общим кэшем морфологии (morph.stem, тот же шаг). Карта не
 поменялась между вопросами — второй вопрос о коде не читает её
 заново и не разбирает: ответ тот же дословно, время — меньше.
+
+Этап 149 (петля R20 — шаг 6, второй оборот по указателю): после
+выноса корней из цикла (topic_stems, этап 148) остался полный
+проход по всем карточкам и строкам — подбор теперь отвечает
+пересечением по инвертированному индексу корней (codeindex.py,
+кэш — card_index по списку code_cards; чужой список — прежний
+полный проход, поведение то же дословно, доказано проверками).
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from . import morph, text
+from . import codeindex, morph, text
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -253,9 +260,8 @@ def same_root(one: str, two: str) -> bool:
         longer_tail = one[prefix:] if len(one) >= len(two) else two[prefix:]
         return (abs(len(one) - len(two)) <= 2
                 and longer_tail[:1] in VOWELS)
-    vowels = "аеиоуыэюя"
-    skeleton_one = "".join(ch for ch in one if ch not in vowels)
-    skeleton_two = "".join(ch for ch in two if ch not in vowels)
+    skeleton_one = "".join(ch for ch in one if ch not in VOWELS)
+    skeleton_two = "".join(ch for ch in two if ch not in VOWELS)
     if len(skeleton_one) != len(skeleton_two) or len(skeleton_one) < 4:
         return False
     if skeleton_one[0] != skeleton_two[0]:
@@ -325,6 +331,54 @@ def topic_stems(topic_words: List[str]) -> List[str]:
             if len(stem) >= morph.MIN_STEM]
 
 
+# Кэш карточек кода с индексом (этап 149, петля R20): [текст карты,
+# карточки .py/.bat, индекс]. Карточки — тот же список, что прежде
+# собирали вызовы (codemind, carriers, codelinks) на каждый вопрос;
+# фильтр и разбор те же — теперь один список на карту, и по нему
+# строится инвертированный индекс корней (codeindex.build).
+# Индекс — производная карточек (как cached_cards — производная
+# текста): карта та же — индекс живёт.
+_CODE_CARDS: List = [None, None, None]
+
+
+def code_cards(map_source: str) -> List[Card]:
+    """Карточки кода (.py/.bat) — один список на карту (этап 149).
+
+    Тот же фильтр и разбор, что прежде собирали три вызова
+    вопросов о коде на каждый вопрос (полный проход строил список
+    заново); карта не менялась между вопросами — готовый список.
+    Карта новая — индекс сбрасывается и строится по новым карточкам.
+    """
+    if _CODE_CARDS[0] != map_source:
+        _CODE_CARDS[0] = map_source
+        _CODE_CARDS[1] = [card for card in cached_cards(map_source)
+                          if ".py" in card[0] or ".bat" in card[0]]
+        _CODE_CARDS[2] = None  # индекс перестроится по новой карте
+    return _CODE_CARDS[1]
+
+
+def card_index(cards: List[Card]) -> Optional[codeindex.Index]:
+    """Индекс подбора для списка карточек / None — чужой список.
+
+    Свой список (code_cards — живой путь вопросов о коде) — индекс
+    строится раз на карту и живёт с кэшем; чужой список (проверки,
+    малые карты) — None, подбор идёт прежним полным проходом.
+    Тождество списка (is), не равенство: кэш держит ссылку — адрес
+    живого списка стабилен, чужой список им не притворится.
+    """
+    if cards is not _CODE_CARDS[1]:
+        return None
+    if _CODE_CARDS[2] is None:
+        _CODE_CARDS[2] = codeindex.build(cards)
+    return _CODE_CARDS[2]
+
+
+def _card_line(name: str, clean_title: str) -> str:
+    """Строка карточки для ответа: «файл — название» / «файл»."""
+    return name if not clean_title else "{} — {}".format(name,
+                                                         clean_title)
+
+
 def match_modules(topic_words: List[str],
                   cards: List[Tuple[str, str, List[str]]]) -> List[str]:
     """Модули карты, подходящие теме вопроса: список «файл — название».
@@ -342,7 +396,18 @@ def match_modules(topic_words: List[str],
     по указателю): корни слов темы считаются ОДИН РАЗ на вопрос
     (topic_stems) — не пересчитываются в цикле по карточкам;
     совпадение то же дословно (any по тем же парам корней).
+    Этап 149 (второй оборот по указателю): свой список карточек
+    (code_cards) — подбор по инвертированному индексу корней без
+    полного прохода (codeindex.module_cards), порядок — тот же
+    (позиции отсортированы, как у прохода); чужой список — прежний
+    полный проход.
     """
+    index = card_index(cards)
+    if index is not None:
+        positions = codeindex.module_cards(
+            topic_stems(topic_words), index, same_root)
+        return [_card_line(cards[pos][0], cards[pos][1])
+                for pos in positions]
     stems = topic_stems(topic_words)
     found: List[str] = []
     for card in cards:
@@ -356,8 +421,7 @@ def match_modules(topic_words: List[str],
             header_roots = [root(one) for one in stem_source.split()]
         if any(same_root(stem, one) for stem in stems
                for one in header_roots):
-            found.append(name if not clean_title
-                         else "{} — {}".format(name, clean_title))
+            found.append(_card_line(name, clean_title))
     return found
 
 
@@ -375,7 +439,19 @@ def match_bricks(topic_words: List[str],
     считаются ОДИН РАЗ на вопрос (topic_stems), не в цикле по
     строкам кирпичиков; совпадение то же дословно (any по тем же
     парам корней, потолок показа прежний).
+    Этап 149 (второй оборот по указателю): свой список карточек
+    (code_cards) — подбор по индексу корней без полного прохода
+    (codeindex.brick_rows), пары (карточка, строка) отсортированы
+    — тот же порядок, что у прохода; потолок SHOWN_BRICKS прежний;
+    чужой список — прежний полный проход.
     """
+    index = card_index(cards)
+    if index is not None:
+        pairs = codeindex.brick_rows(
+            topic_stems(topic_words), index, same_root)
+        return ["{} — {}".format(cards[card_pos][3][brick_pos][0],
+                                 cards[card_pos][3][brick_pos][1])
+                for card_pos, brick_pos in pairs[:SHOWN_BRICKS]]
     stems = topic_stems(topic_words)
     lines: List[str] = []
     for card in cards:
