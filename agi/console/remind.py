@@ -127,8 +127,8 @@ def close_answered(state: AppState, fresh=None) -> int:
     return len(close_answered_list(state, fresh))
 
 
-def close_answered_list(state: AppState, fresh=None) -> List[Tuple[str, int]]:
-    """Закрывает отвечающиеся зоны: [(фраза, счётчик)] (этап 99).
+def close_answered_list(state: AppState, fresh=None) -> List[Tuple[str, int, float]]:
+    """Закрывает отвечающиеся зоны: [(фраза, счётчик, возраст_сек)] (этап 99).
 
     Единая последовательность закрытия (одно правило на все источники —
     прецедент этапа 13): новое знание — факт («запомни»), пара синонимов,
@@ -154,6 +154,11 @@ def close_answered_list(state: AppState, fresh=None) -> List[Tuple[str, int]]:
     этим же закрытием и копятся заново. Какой бы путь ни прошёл,
     журнал свежих фактов подрезается: полный прогон учёл всё, что было
     в памяти, инкрементальный — всё, что прочитал (memory.drop_fresh).
+    Этап 145 (R20 — шаг 3 «рост тренда живьём»): каждая закрытая зона
+    несёт возраст «находка → правка» (gaps.close_if, час рождения
+    из note) — он передаётся журналу петель (zones_closed ниже);
+    читателям счётчиков (список в lines, обёртка close_answered) возраст
+    не виден, формат прежний.
     """
     if fresh is not None:
         words = reach.hint(fresh, state.synonyms) | state.fresh.take()
@@ -169,7 +174,10 @@ def close_answered_list(state: AppState, fresh=None) -> List[Tuple[str, int]]:
     # «пробел знания → знание» пишется в журнал живых петель — все
     # источники замыкания (разговор, файл опыта, команда, гигиена)
     # проходят эту точку, оборот один на закрытие, не на источник.
-    state.loopmeter.zones_closed(len(closed))
+    # Этап 145 (R20 — шаг 3): оборот несёт возраст закрытых зон —
+    # «от находки до правки» моими часами; зона, пережившая перезапуск,
+    # несёт честный 0 — как спрос способностей у loopmeter.
+    state.loopmeter.zones_closed([age for _phrase, _count, age in closed])
     return closed
 
 
@@ -183,8 +191,7 @@ def _asked_words(phrase: str, goals: Iterable[str]) -> bool:
     return any(goal in phrase.split() for goal in goals)
 
 
-def lines(closed: List[Tuple[str, int]],
-          goals: Iterable[str] = ()) -> str:
+def lines(closed, goals: Iterable[str] = ()) -> str:
     """Строки напоминания о закрытых зонах: «» — напоминать не о чем.
 
     Один текст на все моменты показа (баннер при старте, ответ при
@@ -197,6 +204,10 @@ def lines(closed: List[Tuple[str, int]],
     честным числом. Зоны со словами закрытых целей (goals) не
     дублируют благодарность этапа 98. Все темы закрыты целями или
     список пуст — пустая строка: напоминание не шумит.
+    Этап 145 (R20 — шаг 3): закрытие несёт тройки (фраза, счётчик,
+    возраст) — возраст здесь не показывается (напоминание — про тему,
+    не про мои часы) и не роняет старые пары: показ читает первые
+    два поля любого кортежа.
     """
     fresh = [item for item in closed if not _asked_words(item[0], goals)]
     if not fresh:
@@ -205,8 +216,8 @@ def lines(closed: List[Tuple[str, int]],
                      key=lambda pair: (-pair[1][1], -pair[0]))
     top = [item for _, item in ordered[:SHOWN]]
     result = ["Вы спрашивали — теперь я знаю, спросите:"]
-    result += ["— «{}» (спрашивали {})".format(phrase, _times_word(count))
-               for phrase, count in top]
+    result += ["— «{}» (спрашивали {})".format(item[0], _times_word(item[1]))
+               for item in top]
     rest = len(fresh) - len(top)
     if rest > 0:
         result.append("…и ещё {} {} — спросите о них.".format(

@@ -103,7 +103,11 @@ def check_filter() -> None:
         return phrase == "что такое дюна"
 
     closed = gaps.close_if(answered, fresh)
-    ok = closed == [("что такое дюна", 1)]
+    # Этап 145 (R20 — шаг 3): закрытие несёт тройки (фраза, счётчик,
+    # возраст) — возраст сравнивается честно (зона рождена здесь —
+    # известен и больше нуля), не точным равенством кортежа.
+    ok = (len(closed) == 1 and closed[0][:2] == ("что такое дюна", 1)
+          and closed[0][2] > 0)
     ok = ok and asked == ["что такое дюна"]  # только затронутая зона
     ok = ok and gaps.items() == [("что такое море", 1),
                                  ("что такое бархан", 1)]
@@ -168,8 +172,15 @@ def check_equivalence() -> None:
     incremental = remind.close_answered_list(
         one, fresh=[("дюна", "песчаный холм")])
     full = remind.close_answered_list(two)
-    ok = incremental == full == [("что такое дюна", 1)]
-    ok = ok and one.gaps.items() == two.gaps.items()
+    # Этап 145 (R20 — шаг 3): закрытие несёт возраст зоны (третья
+    # поле тройки) — у двух прогонов он разный (жёлтые метки секунд),
+    # поэтому равенство честное: фразы и счётчики дословно, возрасты
+    # известны и положительны в обоих (зоны рождены здесь же).
+    same = ([item[:2] for item in incremental]
+            == [item[:2] for item in full]
+            == [("что такое дюна", 1)])
+    same = same and all(item[2] > 0 for item in incremental + full)
+    ok = same and one.gaps.items() == two.gaps.items()
     ok = ok and one.memory.fresh_since(0) == []  # журнал потреблён
     expect("эквивалентность: инкрементальное == полный прогон", ok, "")
 

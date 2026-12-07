@@ -48,8 +48,10 @@ def check_journal() -> None:
     ok = empty.count() == 0 and empty.lines() == []
     ok = ok and empty.average_age() is None and empty.meets() == []
     # Оборот с возрастом и без: неизвестное не выдумывается.
+    # Этап 145 (R20 — шаг 3): закрытие доносит возрасты зон списком;
+    # две зоны без часа (пережили перезапуск) — оборот без возраста.
     card = LoopMeter()
-    card.zones_closed(2)
+    card.zones_closed([0.0, 0.0])
     card.goals_closed(["коралл"])
     ok = ok and card.count() == 2 and card.zones_total() == 2
     ok = ok and card.count_kind("знание") == 1 and card.count_kind("цель") == 1
@@ -60,7 +62,7 @@ def check_journal() -> None:
     try:
         first = LoopMeter(path=path)
         first.goal_opened("риф")
-        first.zones_closed(1)
+        first.zones_closed([0.0])
         again = LoopMeter(path=path)
         ok = ok and again.count() == 1 and again.zones_total() == 1
         ok = ok and again.count_kind("знание") == 1
