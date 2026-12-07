@@ -8,8 +8,9 @@
 из 2 фактов) -> выслушивание определений (этап 57, R5 — знание «из
 разговора» без команды) -> зрение (этап 74, R7 — картинки: класс,
 близость, «что ты видел») -> видео (этап 86, R8 — события во времени,
-источник «из видео») -> оглядка (обратная цепочка, знакомые слова,
-аналогия) -> рефлексы -> запасной ответ.
+источник «из видео») -> оглядка (обратная цепочка) -> рефлексы ->
+ассоциативное поле (этап 150: «чем похожи», «с чем связано» — связи
+слов из всего опыта) -> знакомые слова, аналогия -> запасной ответ.
 Наученное пользователем всегда главнее вычисленного и услышанного;
 доказанное выводом — главнее выслушиваемого.
 
@@ -26,11 +27,10 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, factanswer, facts, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 # Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
 # («почему» называет проигравшие источники) переехало в core/answerwhy.py;
-# старый код и проверки зовут mind._also_matched / mind._priority_note —
-# имена продолжают работать (прецедент — _lesson_reply этапа 55).
+# старый код и проверки зовут mind._also_matched / mind._priority_note.
 _also_matched = answerwhy.also_matched
 _priority_note = answerwhy.priority_note
 from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
@@ -135,9 +135,11 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     увиденный класс — точный источник, оглядка по встречаемости слов —
     периферия)
     -> факт по обратной цепочке
-    -> рефлекс -> знакомые слова фразы (этап 12: слова, о которых есть
-    факты, честно называются со своими фактами, незнакомые — тоже;
-    слабее рефлексов, срабатывают только при знакомых словах)
+    -> рефлекс -> ассоциативное поле (этап 150, ревизия R20:
+    «чем похожи X и Y» / «с чем связано X» — связи слов, выученные
+    совместной встречаемостью из всего опыта) -> знакомые слова
+    фразы (этап 12: слова, о которых есть факты, честно называются
+    со своими фактами, незнакомые — тоже; слабее рефлексов)
     -> запасной ответ.
     """
     learned = state.lessons.lookup(phrase)
@@ -406,8 +408,13 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
             return (reflex.respond(phrase),
                     "врождённый рефлекс «{}»".format(reflex.name),
                     "скорее уверен", "рефлекс")
-    # Знакомые слова — слабее рефлексов (этап 12): здравствуйте важнее
-    # оглядки по словам; срабатывают только когда есть что сказать.
+    # Ассоциативное поле (этап 150, ревизия R20): «чем похожи X и Y»,
+    # «с чем связано X» — связи слов из всего опыта; спрос точен, потому
+    # после рефлексов (не вмешивается в чужие фразы) и до знакомых слов.
+    alike = fieldmind.reply(phrase, state)
+    if alike is not None:
+        return alike[0], alike[1], alike[2], "ассоциации"
+    # Знакомые слова — слабее рефлексов (этап 12), только при знакомых.
     word_reply = wordfacts.word_reply(phrase, state)
     if word_reply is not None:
         return word_reply[0], word_reply[1], word_reply[2], "факт"
@@ -461,17 +468,16 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     if material is not None:
         return material
     parts = composite.split(phrase)
-    # Этап 106 (ступень R14 — шаг 3): точное знание о фразе ЦЕЛИКОМ
-    # и высказывание-определение главнее догадки о составном вопросе —
-    # до деления по «и» фраза проверяется знанием и смыслом: концепция
-    # игры «дар пары ключ и ягода» (и любой факт пользователя со словом
-    # «и» в ключе, «кот и пёс = друзья») отвечает целиком, а сказанное
-    # определение с «и» в субъекте («дар пары ключ и ягода это игра
-    # слов») выслушивается целиком (stated), а не рвётся на части.
-    # Знания и определения нет — обычный путь составного вопроса
-    # (этап 9).
+    # Этап 106 (R14): точное знание о фразе ЦЕЛИКОМ и высказывание-
+    # определение главнее догадки о составном вопросе — концепция игры
+    # «дар пары ключ и ягода» и факт со словом «и» в ключе отвечают
+    # целиком, сказанное определение выслушивается целиком (stated).
+    # Этап 150: вопрос к ассоциативному полю («чем похожи X и Y») —
+    # тоже цельный: «и» в нём — часть спроса. Дальше — обычный путь
+    # составного вопроса (этап 9).
     if len(parts) > 1 and facts.fact_lookup(phrase, state) is None \
-            and stated.statement(phrase) is None:
+            and stated.statement(phrase) is None \
+            and not fieldmind.is_question(phrase):
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"
     reply, reason, confidence, kind = _single_answer(phrase, state)

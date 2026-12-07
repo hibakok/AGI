@@ -121,6 +121,50 @@ def load_records(path: PathLike) -> List[list]:
     return [record for record in data if isinstance(record, list)]
 
 
+def load_pairs(path: PathLike) -> Dict[str, Dict[str, int]]:
+    """Читает взвешенные пары понятий: «слово -> {слово: вес}» (этап 150).
+
+    Формат ассоциативного поля (core/field.py): часть речи живёт
+    в файле как словарь словарей целых весов. Пустой словарь — файла
+    нет / читать нельзя / не JSON / не словарь / не целые веса: битое
+    не превращается в выдуманные связи. Никогда не бросает исключений.
+    """
+    raw = files.read_text(path)
+    if raw is None:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:  # битый JSON
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    pairs: Dict[str, Dict[str, int]] = {}
+    for key, row in data.items():
+        if not isinstance(key, str) or not isinstance(row, dict):
+            continue
+        clean = {}
+        for other, weight in row.items():
+            if isinstance(other, str) and isinstance(weight, int):
+                clean[other] = weight
+        if clean:
+            pairs[key] = clean
+    return pairs
+
+
+def save_pairs(path: PathLike, pairs: Dict[str, Dict[str, int]]) -> bool:
+    """Сохраняет взвешенные пары понятий в JSON-файл (этап 150).
+
+    Зеркало load_pairs: ключи и вложенные слова сортируются по алфавиту
+    (детерминизм файла — один опыт даёт один файл), кириллица пишется
+    как есть, отступ 2 — файл можно читать человеку. True — удалось,
+    False — нет.
+    """
+    data = {key: dict(sorted(row.items()))
+            for key, row in sorted(pairs.items()) if row}
+    text = json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2)
+    return files.write_text(path, text)
+
+
 def save_records(path: PathLike, records: List[list]) -> bool:
     """Сохраняет список записей в JSON-файл (по одному на строке).
 

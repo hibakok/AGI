@@ -387,6 +387,12 @@ def turn(text: str, state: AppState):
         reply, reason, confidence = slowmap.timed(
             "мышление", state,
             lambda: mind.think_with_source(text, state))
+        # Ассоциативное поле (этап 150): употребление слов — тоже
+        # опыт; реплика, СТАВШАЯ знанием (версия памяти выросла),
+        # учит поле своим фактом — одна встреча не считается дважды.
+        # Свои вопросы поля репликой не учатся (field.is_question).
+        if state.memory.version == version:
+            state.field.observe_phrase(text)
         # Самонаблюдение (этап 11): фраза без источника — «слепая зона»,
         # её считают отдельно и запоминают (data/gaps.json): из таких
         # фраз вырастает самообучение («чему научиться»). Ответ

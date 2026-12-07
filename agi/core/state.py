@@ -19,6 +19,7 @@ from .cantdo import CantDo
 from .counters import Counters
 from .counterexamples import Counterexamples
 from .feed import Feed
+from .field import Field
 from .gaps import Gaps
 from .goals import Goals
 from .insights import Insights
@@ -122,6 +123,15 @@ class AppState:
         # становится опытом; прочитанный файл не перечитывается,
         # менялся — читается снова).
         self.feed = Feed() if ram else Feed(path=paths.feed_path())
+        # Ассоциативное поле: связи слов, выученные совместной
+        # встречаемостью из всего опыта, в data/field.json (этап 150,
+        # ревизия направления 07.12.2026 — первый кирпич единого
+        # пространства смысла: факты всех модальностей и живая речь
+        # дают одни и те же взвешенные связи; вопросы «чем похожи X
+        # и Y», «с чем связано X» отвечаются полем). Часть фактов —
+        # производная памяти (ленивая синхронизация), в файле живёт
+        # часть речи: она переживает перезапуск.
+        self.field = Field() if ram else Field(path=paths.field_path())
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают
