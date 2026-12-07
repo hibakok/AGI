@@ -57,9 +57,13 @@ def check_store() -> None:
            stats.count("прочее") == 0
            and stats.count("урок") == 3, str(stats.items()))
     # Переживает перезапуск: новая копия читает тот же файл.
+    # Этап 143 (петля R20 — ленивая запись): событие копится в ОЗУ,
+    # конец оборота/прощание дописывает файл (flush) — проверка
+    # переживания зовёт его сама, как живой оборот (repl.turn).
     path = Path(tempfile.mkdtemp(prefix="agi_stage96_")) / "stats.json"
     long = MethodStats(path=path)
     long.note_answer("урок", "уверен")
+    long.flush()
     reread = MethodStats(path=path)
     expect("хранилище: переживает перезапуск",
            reread.count("урок") == 1 and reread.count("урок", "уверен") == 1,
