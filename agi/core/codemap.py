@@ -131,12 +131,61 @@ def map_text(state: AppState) -> str:
     Чтение — в момент первого вопроса о коде (файл в репозитории,
     не в data/): старт не тяжелее. Не читается — честная пустая
     строка, вызывающий покажет «карты нет».
+
+    С этапа 141 карта живёт частями (docs/части/CODE_MAP_N.md,
+    потолок 500 строк методики): части склеиваются кирпичиком
+    join_parts — каждый маленький шаг читает одну часть,
+    составление целого — одна строка. Прямой файл docs/CODE_MAP.md
+    читается только если частей нет (запас на случай отката).
     """
     if getattr(state, "code_map_text", None) is None:
         from ..system import files, paths
 
-        state.code_map_text = files.read_text(paths.code_map_path()) or ""
+        texts = [files.read_text(part) for part in paths.code_map_parts()]
+        if texts:
+            state.code_map_text = join_parts(texts)
+        else:
+            state.code_map_text = files.read_text(paths.code_map_path()) or ""
     return state.code_map_text
+
+
+def join_parts(texts: List[str]) -> str:
+    """Склейка частей карты в один текст (этап 141).
+
+    У каждой части: навигатор — последняя строка «(продолжение —
+    имя)» или «(конец)» с пустой строкой перед ним; в первой части
+    оглавление частей — строки «Карта разбита…» и «- docs/части/…».
+    Склейка убирает служебные строки и соединяет тексты пустой
+    строкой, восстанавливая исходный markdown (эквивалентность
+    доказана дословной сверкой склейки с прежним цельным файлом —
+    тот же текст, строка в строку).
+    """
+    glued: List[str] = []
+    for index, text in enumerate(texts):
+        lines = text.rstrip("\n").split("\n")
+        # навигатор в хвосте (и пустая строка перед ним)
+        while lines and (lines[-1].startswith("(продолжение")
+                        or lines[-1].startswith("(конец)")
+                        or lines[-1] == ""):
+            lines = lines[:-1]
+        # оглавление частей — только в первой
+        if index == 0:
+            start = next((i for i, line in enumerate(lines)
+                          if line.startswith("Карта разбита")), None)
+            if start is not None:
+                end = start
+                while end < len(lines) and (
+                        lines[end].startswith("Карта разбита")
+                        or lines[end].startswith("- docs/части/")):
+                    end += 1
+                cut = start
+                while cut > 0 and lines[cut - 1] == "":
+                    cut -= 1
+                lines = lines[:cut] + [""] + lines[end:]
+        if glued and glued[-1] != "":
+            glued.append("")
+        glued.extend(lines)
+    return "\n".join(glued) + "\n"
 
 
 def root(word: str) -> str:

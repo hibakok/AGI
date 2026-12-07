@@ -22,6 +22,7 @@ import e2e
 import stage14_check
 import stage_check
 import structure  # гигиена этапа 112: структурная проверка — в своём модуле
+import doclimit  # гигиена этапа 141: потолок 500 строк для документации
 
 
 def check_core() -> None:
@@ -425,6 +426,7 @@ def main() -> int:
     data_folder = isolated_data_dir()
     check_core()
     structure.check()  # этап 111: переопределения имён ловятся целиком
+    doclimit.check()  # этап 141: потолок строк документации
     check_console()
     check_interface()
     check_mind()
