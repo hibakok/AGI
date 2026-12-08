@@ -1,19 +1,25 @@
 # -*- coding: utf-8 -*-
-"""Словарь кирпичей синтеза: одна операция — один кирпич (этапы 156–157).
+"""Словарь кирпичей синтеза: одна операция — один кирпич (этапы 156–159).
 
 Синтез программ из примеров (synthesis.py) собирает новые способности
 поиском композиций маленьких кирпичей-примитивов. Этот модуль — сам
 СЛОВАРЬ: данные, а не логика; один кирпень — одна строка в BRICKS
 (как предмет у позиционных систем — параметр, не копия кода). Этап 157
 (зонт уровня 9 «Глобальных планов», разрыв 4 разбора: «словарь
-кирпичей мал») вырос из 8 строковых операций до трёх семейств:
+кирпичей мал») вырос из 8 строковых операций до трёх семейств,
+этап 159 — до ЧЕТЫРЁХ: добавлено семейство арифметики (числа —
+ДЕЙСТВИЯ над входом, не только признаки):
 
 - строки: переворот, регистр, первый, последний, по алфавиту,
   без повторов;
 - числа: длина, сумма цифр, номер буквы (числа ходят строками —
   та же валюта, что у примеров «мир = 3»);
 - списки и сравнения: слова по алфавиту, гласные, согласные,
-  большее, меньшее.
+  большее, меньшее;
+- арифметика (этап 159): сумма, разность, произведение, частное,
+  остаток — вход «2 3» становится «5»: впервые кирпичи ВЫЧИСЛЯЮТ
+  вход, а не описывают его, и «сложи числа: 2 3 = 5, 4 6 = 10»
+  находит настоящую программу поиском.
 
 Честные правила словаря (одно на всё):
 
@@ -31,7 +37,7 @@
 """
 from __future__ import annotations
 
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 # Гласные и согласные русского языка (кирпичи «гласные»/«согласные»).
 VOWELS = "аеёиоуыэюя"
@@ -122,6 +128,72 @@ def _min_brick(value: str) -> Optional[str]:
     return str(min(numbers)) if numbers else None
 
 
+# ---- семейство арифметики (этап 159: числа — ДЕЙСТВИЯ, не только ----
+# ---- признаки; вход — числа-слова, ответ — число-строка)        ----
+
+# Общий кирпичик разбора: числа входа одним выражением (для лямбд
+# сборки — тот же список в каждом коде; живые функции зовут
+# _numbers_of, коды повторяют выражение — паритет до буквы на пробах
+# держит проверка этапа).
+_NUMBERS_EXPR = "[int(w) for w in value.split() if w.isdigit()]"
+
+
+def _numbers_of(value: str) -> Optional[List[int]]:
+    """Числа входа как список: [2, 3] / None (этап 159).
+
+    Общий кирпичик семейства арифметики (как VOWELS у гласных):
+    «2 3» -> [2, 3], «кот 7» -> [7], «мир» -> None. Каждое число —
+    целое слово из цифр; нецелые и отрицательные записи честно
+    неприменимы (не выдумывать результат).
+    """
+    numbers = [int(word) for word in value.split() if word.isdigit()]
+    return numbers or None
+
+
+def _add_brick(value: str) -> Optional[str]:
+    """Кирпич суммы: сложить все числа входа («2 3» -> «5»)."""
+    numbers = _numbers_of(value)
+    return str(sum(numbers)) if numbers else None
+
+
+def _sub_brick(value: str) -> Optional[str]:
+    """Кирпич разности: из первого вычесть сумму остальных («10 4» -> «6»)."""
+    numbers = _numbers_of(value)
+    return str(numbers[0] - sum(numbers[1:])) if numbers else None
+
+
+def _mul_brick(value: str) -> Optional[str]:
+    """Кирпич произведения: перемножить все числа входа («2 3» -> «6»)."""
+    numbers = _numbers_of(value)
+    if not numbers:
+        return None
+    result = 1
+    for one in numbers:
+        result *= one
+    return str(result)
+
+
+def _div_brick(value: str) -> Optional[str]:
+    """Кирпич частного: первое число нацело на второе («12 3» -> «4»).
+
+    Деление на ноль и одно число без пары — неприменимость (None):
+    кирпич не выдумывает результат. Целочисленное деление — та же
+    валюта, что у примеров «12 3 = 4» (не «4.0»).
+    """
+    numbers = _numbers_of(value)
+    if not numbers or len(numbers) < 2 or numbers[1] == 0:
+        return None
+    return str(numbers[0] // numbers[1])
+
+
+def _mod_brick(value: str) -> Optional[str]:
+    """Кирпич остатка: первое по модулю второго («7 3» -> «1»)."""
+    numbers = _numbers_of(value)
+    if not numbers or len(numbers) < 2 or numbers[1] == 0:
+        return None
+    return str(numbers[0] % numbers[1])
+
+
 # Словарь кирпичей: имя -> (живая функция, код лямбды для сборки).
 # Новый кирпень — одна строка здесь (данные, не логика). Код и живая
 # функция обязаны совпадать до буквы (паритет проверяет мастерская;
@@ -171,4 +243,34 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = {
         "lambda value: str(min(int(word) for word in value.split() "
         "if word.isdigit())) if any(word.isdigit() "
         "for word in value.split()) else None"),
+    # Этап 159 — семейство арифметики (зонт уровня 9 «Глобальных
+    # планов», разрыв 4 разбора: кирпичи синтеза не умели числа-
+    # ДЕЙСТВИЯ). Вход — числа-слова, ответ — число-строка; без чисел,
+    # без пары (частное/остаток) и при делении на ноль — честный None.
+    # Код — ОДНО выражение (протокол лямбд этапа 156: проверка паритета
+    # исполняет код режимом eval); общий разбор чисел — выражение
+    # _NUMBERS_EXPR, живые функции зовут _numbers_of — паритет до
+    # буквы на пробах держит проверка этапа.
+    "сумма чисел": (
+        _add_brick,
+        "lambda value: (lambda ns: str(sum(ns)) if ns else None)"
+        "({})".format(_NUMBERS_EXPR)),
+    "разность чисел": (
+        _sub_brick,
+        "lambda value: (lambda ns: str(ns[0] - sum(ns[1:])) "
+        "if ns else None)({})".format(_NUMBERS_EXPR)),
+    "произведение чисел": (
+        _mul_brick,
+        "lambda value: (lambda ns: str(__import__('math').prod(ns)) "
+        "if ns else None)({})".format(_NUMBERS_EXPR)),
+    "частное чисел": (
+        _div_brick,
+        "lambda value: (lambda ns: str(ns[0] // ns[1]) "
+        "if ns and len(ns) > 1 and ns[1] != 0 else None)"
+        "({})".format(_NUMBERS_EXPR)),
+    "остаток чисел": (
+        _mod_brick,
+        "lambda value: (lambda ns: str(ns[0] % ns[1]) "
+        "if ns and len(ns) > 1 and ns[1] != 0 else None)"
+        "({})".format(_NUMBERS_EXPR)),
 }
