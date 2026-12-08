@@ -5,30 +5,25 @@
 Кратко: точное (урок, правило, карта незнания, сводка, память
 разговора, факт, количества, формы слова/слов, синоним по форме,
 роли R4, опечатка, форма слов урока) -> выводы (наследование, вывод
-из 2 фактов) -> выслушивание определений (этап 57, R5 — знание «из
-разговора» без команды) -> зрение (этап 74, R7 — картинки: класс,
-близость, «что ты видел») -> видео (этап 86, R8 — события во времени,
-источник «из видео») -> оглядка (обратная цепочка) -> рефлексы ->
-ассоциативное поле (этап 150: «чем похожи», «с чем связано» — связи
-слов из всего опыта) -> знакомые слова, аналогия -> знание по смыслу
-(этап 152: сосед по полю делится знанием) -> запасной ответ.
-Наученное пользователем всегда главнее вычисленного и услышанного;
-доказанное выводом — главнее выслушиваемого.
+из 2 фактов) -> выслушивание определений (этап 57, R5) ->
+кросс-модальный поиск (этап 153: «покажи похожее на X» — похожее
+по смыслу во всех модальностях, связями поля) -> зрение (этап 74,
+R7) -> видео (этап 86, R8) -> оглядка -> рефлексы -> ассоциативное
+поле (этап 150) -> знакомые слова, аналогия -> знание по смыслу
+(этап 152) -> запасной ответ. Наученное пользователем главнее
+вычисленного; доказанное выводом — главнее выслушиваемого.
 
 Если к фразе подошло несколько источников сразу, приоритет выбирает
-ответ (как и раньше), а причина дополнительно объясняет выбор: что ещё
-подошло и кто главнее (конфликты, этап 9 docs/ROADMAP.md).
-
-Уверенность ответа по фактам зависит от длины цепочки (этап 10):
-прямой факт — «уверен», каждая ссылка в цепочке снижает уверенность
-(см. facts.chain_confidence). Ответ по опечатке честно уверен меньше —
-«скорее уверен» (см. _lesson_reply).
+ответ, а причина дополнительно объясняет выбор: что ещё подошло
+и кто главнее (конфликты, этап 9). Уверенность по фактам зависит от
+длины цепочки (этап 10); по опечатке — честно меньше («скорее
+уверен»; facts.chain_confidence, _lesson_reply).
 """
 from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
 # Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
 # («почему» называет проигравшие источники) переехало в core/answerwhy.py;
 # старый код и проверки зовут mind._also_matched / mind._priority_note.
@@ -344,6 +339,13 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     heard = stated.reply(phrase, state)
     if heard is not None:
         return heard[0], heard[1], heard[2], "факт"
+    # Кросс-модальный поиск (этап 153, шаг 3 столпа единого смысла):
+    # «покажи похожее на X» — сущности всех модальностей ищутся связями
+    # поля, не метрикой пикселей; спрос о похожем главнее вопросов
+    # восприятия о самой сущности (порядок — в crossmodal.reply).
+    similar = crossmodal.reply(phrase, state)
+    if similar is not None:
+        return similar[0], similar[1], similar[2], "ассоциации"
     # Зрение (этап 74, ступень R7 — шаг 1: картинки как опыт): фраза
     # называет картинку из альбома («что на картинке кот3») — класс
     # назван, ответ знанием; не назван — классификация по близости
@@ -475,7 +477,8 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     # составного вопроса (этап 9).
     if len(parts) > 1 and facts.fact_lookup(phrase, state) is None \
             and stated.statement(phrase) is None \
-            and not fieldmind.is_question(phrase):
+            and not fieldmind.is_question(phrase) \
+            and not crossmodal.is_question(phrase):
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"
     reply, reason, confidence, kind = _single_answer(phrase, state)

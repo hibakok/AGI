@@ -144,7 +144,7 @@ def about(state: AppState, word: str) -> Optional[str]:
     known = classes(state)
     if not known:
         return None
-    found = _class_word_match(word, known)
+    found = class_word_match(word, known)
     if found is None:
         return None
     members = known[found]
@@ -174,13 +174,16 @@ def _referenced(words: List[str], state: AppState) -> Optional[str]:
     return None
 
 
-def _class_word_match(word: str, classes: Dict[str, List[str]]) -> Optional[str]:
+def class_word_match(word: str, classes: Dict[str, List[str]]) -> Optional[str]:
     """Класс по слову вопроса: точное имя или форма одного слова.
 
     «что ты видел про кот» — класс «кот»; «про кота» — та же форма
     корнем (morph.alike — тот же кирпичик, что у форм фактов).
     Многословные классы узнаются только точно: корень фразы из
-    нескольких слов — гадание, честнее молчание.
+    нескольких слов — гадание, честнее молчание. Публичный
+    кирпичик (этап 154): одно правило узнавания класса на всё
+    зрение и смысл — crossmodal узнаёт классы-ассоциаты тем же
+    правилом, что и прямой вопрос.
     """
     if word in classes:
         return word
@@ -368,7 +371,7 @@ def _seen_reply(state: AppState, word: Optional[str]) -> Tuple[str, str, str]:
     known = classes(state)
     total = state.album.count()
     if word is not None:
-        found = _class_word_match(word, known)
+        found = class_word_match(word, known)
         if found is not None:
             members = known[found]
             names = ", ".join("«{}»".format(one) for one in members)
@@ -392,6 +395,16 @@ def _seen_reply(state: AppState, word: Optional[str]) -> Tuple[str, str, str]:
                                       "картинок")),
                     "изображения без классов: альбом есть, знаний нет",
                     "не уверен")
+        # Смысл поля, когда точного класса нет (этап 154): «что ты
+        # видел про животное» показывает классы-ассоциаты (кот,
+        # собака) с честной пометкой «вывод, не факт». Ответ строит
+        # crossmodal — модуль смысла над восприятием; импорт
+        # в момент вызова (прецедент — cinemind выше: crossmodal сам
+        # зовёт visionmind, верхний импорт закольцевал бы ветви).
+        from . import crossmodal
+        by_meaning = crossmodal.seen_by_meaning(state, word, known)
+        if by_meaning is not None:
+            return by_meaning
         known_names = ", ".join("«{}»".format(one) for one in known)
         return ("Картинок с классом «{}» я не видел. Знаю классы: "
                 "{}.".format(word, known_names),

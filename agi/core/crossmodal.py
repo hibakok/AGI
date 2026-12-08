@@ -1,0 +1,425 @@
+# -*- coding: utf-8 -*-
+"""Кросс-модальный поиск по смыслу: «покажи похожее на это» (этап 153).
+
+Шаг 3 столпа «Единое семантическое пространство» (docs/Критический
+разбор.md, разрыв 2): до сих пор картинки, видео и звук жили каждый
+в своём хранилище, а «похожесть» была метрикой пикселей — «кот»
+на картинке и «кот» в тексте связывались только строковым ключом,
+и «покажи похожее на кот3» отвечало классом самой картинки, не
+показывая похожего вовсе. Этот модуль — первый поиск ПО СМЫСЛУ через
+все модальности сразу: сущности опыта (картинки, видео, звуки)
+находятся связями ассоциативного поля, выученными из всего опыта.
+«Покажи похожее на море» находит и картинку класса «океан», и звук
+«шум волн», если опыт связал их со «море» через общие слова («вода»,
+«волны»): одна сущность во всех модальностях — механизм, а не
+декларация.
+
+Как ищется (кирпичиками, каждый честно маленький):
+
+- обороты «покажи/найди похожее на X» узнаются по началу нормализо-
+  ванной фразы; обороты живут в field.SEARCH_LEADS — один источник
+  правды, по нему и поле узнаёт собственный вопрос и не учится ему
+  (спрос о похожем — не опыт смысла, как у своих оборотов поля);
+- субъект X — имя сущности (картинка/видео/звук, устные формы —
+  общий кирпичик visionmind.spoken_forms) или просто слово; смысловые
+  слова субъекта — слова имени + смысловой центр: класс картинки
+  (из памяти), классы сцен видео (по похожести на названные картинки,
+  те же пороги зрения — одна честность на всё зрение) или только
+  имя звука (содержимое звука — громкости: смысла в них нет, выдумы-
+  вать нельзя);
+- кандидаты — все НАЗВАННЫЕ сущности опыта: у неназванной картинки
+  нет смысла, только пиксели — честный предел этого шага (пиксельная
+  близость — дело классификации зрения, не поиска по смыслу);
+- похожесть по полю: прямая встреча слов субъекта со словами канди-
+  дата (field.related) и общие ассоциаты (field.common — «кот»
+  и «собака» встречались рядом со «животное»); счёт — сумма весов,
+  порядок показа детерминирован (счёт по убыванию, дальше модальность
+  опыта, дальше алфавит имён);
+- исключения честные: сама сущность-субъект не «похожа на себя»;
+  кандидат, чьи смысловые слова не дают ни одного нового слова
+  против субъекта, — то же самое, а не похожее (звук «море» для
+  спроса «похожее на море» — и есть море, не похожее на него).
+
+Честность ответа (прецедент — поле, этап 150): ассоциация — не
+знание; ответ помечен «вывод, не факт», уверенность «не уверен»,
+источник назван точно («кросс-модальный поиск по смыслу»). Пустота
+честна вдвойне: опыта восприятия нет — так и сказано с приглашением
+положить файлы в папку опыта; опыт есть, а связей нет — названо,
+что есть (классы, счёт видео и звуков), и путь научить: связи
+вырастают сами, без всяких команд.
+
+Модуль — ветвь мышления (прецедент — fieldmind.py): знает field
+(обороты и мера связей), visionmind (устные формы, классы, ближайший
+класс, пороги — общие кирпичи зрения), passage.plural, text и
+AppState; ни про консоль, ни про хранение. Мышление зовёт ветвь
+после выслушивания определений и ДО ветвей восприятия: «покажи
+похожее на кот3» — точный спрос о похожем, а не вопрос о самой
+картинке (порядок — комментарий в mind._single_answer). Вторая
+грань модуля (этап 154): seen_by_meaning — ответ «что ты видел
+про X» классами-ассоциатами поля, когда точного класса нет
+(зовом visionmind._seen_reply — тот строит свою речь).
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Tuple
+
+from . import field, text, visionmind
+from .passage import plural
+from .state import AppState
+
+# Обороты вопроса — общие с полем (field.SEARCH_LEADS): один источник
+# правды, чтобы наблюдение поля и разбор мышления не разошлись
+# (прецедент — COMMON_LEADS у fieldmind).
+SEARCH_LEADS = field.SEARCH_LEADS
+
+# Сколько сущностей показывать в одном ответе: человек просит похожее,
+# а не опись хранилищ — пять находок видны сразу (потолок поля
+# field.TOP_LIMIT; здесь своя строка, чтобы текст ответа не зависел
+# от внутренностей поля — изоляция ветвей).
+SHOW_LIMIT = 5
+
+# Сколько классов показывать в «что ты видел про X» по смыслу (этап
+# 154): три класса видны сразу, больше — не значит полезнее.
+MEANING_CLASSES = 3
+
+# Сколько ассоциатов слова просматривать в поиске классов: глубже
+# по списку связь тоньше шума (потолок назван числом, как SEARCH_CAP
+# у поля).
+MEANING_SCAN = 20
+
+# Порядок модальностей опыта в показе: картинки раньше видео раньше
+# звука — порядок просмотра мира (сначала предмет, потом его время,
+# потом звук рядом); при равном счёте он даёт детерминизм.
+_MODALITY_ORDER = ("картинка", "видео", "звук")
+
+
+def is_question(phrase: str) -> bool:
+    """Правда ли, что фраза — вопрос о похожем (для мышления).
+
+    Мышление спрашивает перед делением составного вопроса: «покажи
+    похожее на москва и париж» — цельный спрос о похожем на ОБА слова,
+    «и» в нём — часть субъекта, а не разделитель (прецедент — вопрос
+    поля, этап 106).
+    """
+    norm = text.normalize(phrase)
+    return any(norm.startswith(lead) for lead in SEARCH_LEADS)
+
+
+def _words(part: str) -> List[str]:
+    """Смысловые слова фразы: нормализация без служебных слов поля."""
+    return [word for word in text.normalize(part).split()
+            if word not in field.FILLER]
+
+
+def _name_words(name: str) -> List[str]:
+    """Смысловые слова имени файла: слова корня без формы («кот3.ppm»
+    -> «кот3»; суффикс формата — не смысл, шум)."""
+    forms = visionmind.spoken_forms(name)
+    return _words(forms[-1]) if forms else []
+
+
+def _referenced(state: AppState, subject: str) -> Optional[Tuple[str, str]]:
+    """Сущность, названная субъектом: (модальность, имя) / None.
+
+    Точная устная форма имени (полная «кот3 ppm» или корень «кот3»,
+    общий кирпичик зрения) — без догадок по корням слов субъекта:
+    поиск по смыслу честно требует, чтобы назвали именно сущность.
+    Порядок опроса хранилищ — порядок просмотра мира
+    (_MODALITY_ORDER); первой встреченной сущности хватает (прецедент
+    — предел совпадающих имён у зрения: выдумывать различие не
+    будем).
+    """
+    norm = text.normalize(subject)
+    storages = (("картинка", state.album.names()),
+                ("видео", state.videolib.names()),
+                ("звук", state.soundlib.names()))
+    for kind, names in storages:
+        for name in names:
+            if norm in visionmind.spoken_forms(name):
+                return kind, name
+    return None
+
+
+def _scene_words(state: AppState, name: str,
+                 classes: Dict[str, List[str]]) -> List[str]:
+    """Смысловые слова сцен видео: классы кадров-представителей.
+
+    Те же пороги, что у зрения (STRONG_ALIKE + MIN_EXAMPLES — одна
+    честность на всё зрение): сцена, похожая на названный класс при
+    достаточных примерах, несёт слова этого класса; слабая похожесть
+    — без слов (выдумывать нельзя). Возвращает слова без повторов.
+    """
+    words: List[str] = []
+    scenes = state.videolib.scenes(name)
+    vectors = state.videolib.vectors(name)
+    if scenes is None or vectors is None:
+        return words
+    for start in scenes:
+        if start >= len(vectors):
+            continue
+        found = visionmind.nearest_vector(state, vectors[start], classes)
+        if found is None:
+            continue
+        alike, kind, _member = found
+        examples = len(classes.get(kind, []))
+        if alike <= visionmind.STRONG_ALIKE \
+                and examples >= visionmind.MIN_EXAMPLES:
+            for word in _words(kind):
+                if word not in words:
+                    words.append(word)
+    return words
+
+
+def _entity_words(state: AppState, kind: str, name: str,
+                  classes: Dict[str, List[str]]) -> List[str]:
+    """Смысловые слова сущности: имя + смысловой центр (класс).
+
+    Картинка — класс из памяти (назвали в разговоре); видео — классы
+    сцен по похожести; звук — честно только имя: громкости смысла
+    не несут. Слова без повторов, порядок детерминирован.
+    """
+    words = list(_name_words(name))
+    if kind == "картинка":
+        cls = visionmind.image_class(state, name)
+        source = _words(cls) if cls is not None else []
+    elif kind == "видео":
+        source = _scene_words(state, name, classes)
+    else:
+        source = []
+    for word in source:
+        if word not in words:
+            words.append(word)
+    return words
+
+
+def _line(kind: str, name: str, tail: str) -> str:
+    """Показ сущности одной скобкой: «картинка «кот4» (кот)».
+
+    tail — смысловой центр («кот» / «сцены: кот» / «» для звука:
+    честный звук без выдуманного смысла показывается именем).
+    """
+    return "{} «{}»{}".format(kind, name,
+                             " ({})".format(tail) if tail else "")
+
+
+def _candidates(state: AppState, classes: Dict[str, List[str]]
+                ) -> List[Tuple[str, str, List[str], str]]:
+    """Кандидаты поиска: (модальность, имя, слова, показ).
+
+    Названные картинки (класс из памяти — общий кирпичик зрения),
+    все видео (имя + классы сцен), все звуки (имя). Неназванные
+    картинки — не кандидаты: без класса у них нет смысла, только
+    пиксели; это честный предел поиска ПО СМЫСЛУ (пиксельная
+    близость — дело классификации зрения).
+    """
+    items: List[Tuple[str, str, List[str], str]] = []
+    for name in state.album.names():
+        cls = visionmind.image_class(state, name)
+        if cls is None:
+            continue
+        words = _entity_words(state, "картинка", name, classes)
+        items.append(("картинка", name, words, _line("картинка", name, cls)))
+    for name in state.videolib.names():
+        words = _entity_words(state, "видео", name, classes)
+        scenes = _scene_words(state, name, classes)
+        tail = "сцены: {}".format(", ".join(scenes)) if scenes else ""
+        items.append(("видео", name, words, _line("видео", name, tail)))
+    for name in state.soundlib.names():
+        items.append(("звук", name, _name_words(name),
+                      _line("звук", name, "")))
+    return items
+
+
+def _times(count: int) -> str:
+    """Число встреч рядом человеческим словом (как у поля)."""
+    return "{} {}".format(
+        count, plural(count, "встреча рядом", "встречи рядом", "встреч рядом"))
+
+
+def _why(state: AppState, subject_words: List[str],
+         entity_words: List[str]) -> Optional[Tuple[int, str, str]]:
+    """Похожесть по полю: (счёт, строка для ответа, строка для причины)
+    / None (связей нет).
+
+    Прямая встреча слов и общие ассоциаты — оба честных вида похожести
+    (как у «чем похожи X и Y»); общий ассоциат главнее в показе —
+    он и называется словом, и число встреч честно посчитано.
+    """
+    shared = state.field.common(subject_words, entity_words)
+    direct = state.field.related(subject_words, entity_words)
+    if not shared and direct == 0:
+        return None
+    score = direct + sum(weight for _word, weight in shared)
+    if shared:
+        word, weight = shared[0]
+        return (score, "общее «{}» ({})".format(word, _times(weight)),
+                "общее «{}»".format(word))
+    return (score, "слова встречались рядом ({})".format(_times(direct)),
+            "прямая встреча слов")
+
+
+def _experience_line(state: AppState, classes: Dict[str, List[str]]) -> str:
+    """Что есть в опыте восприятия — для честного «не нашлось»."""
+    parts: List[str] = []
+    if classes:
+        parts.append("классы картинок: {}".format(", ".join(classes)))
+    if state.videolib.count():
+        parts.append("видео: {}".format(state.videolib.count()))
+    if state.soundlib.count():
+        parts.append("звуки: {}".format(state.soundlib.count()))
+    if not parts:
+        return ""
+    return " Мой опыт восприятия: {}.".format("; ".join(parts))
+
+
+def _no_experience_reply() -> Tuple[str, str, str]:
+    """Совсем пустой опыт: искать не в чем — честно сказано."""
+    return ("Искать похожее мне пока не в чем: картинок, видео "
+            "и звуков я ещё не видел. Положите их в папку опыта "
+            "(data/опыт) — и поиск по смыслу заработает.",
+            "кросс-модальный поиск: опыта восприятия нет",
+            "не уверен")
+
+
+def _no_links_reply(subject_label: str, stem: str,
+                    state: AppState,
+                    classes: Dict[str, List[str]]) -> Tuple[str, str, str]:
+    """Субъект без смысла: у имени нет связей в опыте — не по чему искать."""
+    known = _experience_line(state, classes)
+    reply = ("Похожее на {} мне искать не по чему: связей с этим именем "
+             "в моём опыте нет. Скажите «{} это …» — и поиск "
+             "заработает.{}".format(subject_label, stem, known))
+    return reply, "кросс-модальный поиск: у субъекта нет смысла", \
+        "не уверен"
+
+
+def _not_found_reply(subject_label: str, state: AppState,
+                     classes: Dict[str, List[str]]) -> Tuple[str, str, str]:
+    """Опыт есть, похожего не нашлось: карта опыта и путь научить."""
+    known = _experience_line(state, classes)
+    invite = (" Классы картинок мне ещё не назвали — скажите "
+              "«имя это …», и я начну искать похожее."
+              if not classes else "")
+    reply = ("Похожего на {} по смыслу не нашлось: в моём опыте нет "
+             "слов, встречавшихся рядом и с ним, и с другими предметами."
+             "{}{} Расскажите, что с чем связано, — связи появятся "
+             "сами.".format(subject_label, known, invite))
+    return reply, "кросс-модальный поиск: похожего не нашлось", \
+        "не уверен"
+
+
+def seen_by_meaning(state: AppState, word: str,
+                    known: Dict[str, List[str]]) -> Optional[Tuple[str, str, str]]:
+    """Ответ «что ты видел про X» по смыслу: классы-ассоциаты поля.
+
+    Перевод ветви «увиденного» на поле (этап 154, продолжение столпа
+    после кросс-модального поиска): прямой класс точнее смысла —
+    кирпичик зовётся visionmind._seen_reply только когда точного
+    совпадения класса нет; классы-ассоциаты слова узнаются тем же
+    visionmind.class_word_match (одно правило узнавания класса на всё
+    зрение и смысл), ассоциаты — связями из всего опыта. Честность:
+    пометка «вывод, не факт», уверенность «не уверен», причина
+    начинается «изображения по смыслу» (no_answer — зона живёт до
+    точного класса: назовите «имя это животное», и ответ станет
+    точным). None — ассоциатов-классов нет: ветвь отвечает прежним
+    честным «не видел» с известными классами.
+    """
+    state.field.sync(state.memory)
+    found: List[Tuple[str, int, int]] = []
+    for other, weight in state.field.associates(word)[:MEANING_SCAN]:
+        kind = visionmind.class_word_match(other, known)
+        if kind is None or kind in [row[0] for row in found]:
+            continue
+        found.append((kind, len(known[kind]), weight))
+        if len(found) >= MEANING_CLASSES:
+            break
+    if not found:
+        return None
+    parts = ["{} — {} {}".format(kind, count,
+                                 plural(count, "картинку", "картинки",
+                                        "картинок"))
+             for kind, count, _weight in found]
+    weights = ", ".join("«{}» ({})".format(kind, _times(weight))
+                        for kind, _count, weight in found)
+    reply = ("Картинок с классом «{}» я не видел, но по смыслу "
+             "близко видел: {} — ассоциации из моего опыта ({}), "
+             "вывод, не факт.".format(word, ", ".join(parts), weights))
+    return reply, "изображения по смыслу: классы-ассоциаты поля", \
+        "не уверен"
+
+
+def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
+    """Ответ поиском по смыслу: (ответ, причина, уверенность) / None.
+
+    Сначала синхронизирует поле с памятью фактов (лениво: обычный
+    диалог факт-частью не платит, вопрос — платит один раз; прецедент
+    fieldmind). Чужая фраза — None (ветвь молчит, мышление идёт
+    дальше); субъект из одних служебных слов — тоже. Ничего похожего —
+    честный пустой ответ с картой опыта; нашлось — сущности всех
+    модальностей, каждая со своей причиной похожести.
+    """
+    norm = text.normalize(phrase)
+    subject = None
+    for lead in SEARCH_LEADS:
+        if norm.startswith(lead):
+            subject = norm[len(lead):].strip()
+            break
+    if not subject:
+        return None
+    # Субъект из одних служебных слов («на и на») — не спрос о похожем:
+    # ветвь молчит, мышление идёт дальше (проверка до пустоты опыта —
+    # честнее молчать, чем звать положить файлы в ответ на бессмыслицу).
+    entity = _referenced(state, subject)
+    if entity is None and not _words(subject):
+        return None
+    state.field.sync(state.memory)
+    classes = visionmind.classes(state)
+    if state.album.count() == 0 and state.videolib.count() == 0 \
+            and state.soundlib.count() == 0:
+        return _no_experience_reply()
+    if entity is not None:
+        kind, name = entity
+        subject_words = _entity_words(state, kind, name, classes)
+        stem = " ".join(_name_words(name))
+        # Подпись — как сказал человек, сущность — в скобках: «похожее
+        # на море» остаётся про «море», даже если морем назван и звук.
+        if kind == "картинка":
+            cls = visionmind.image_class(state, name)
+            tail = ("картинка: {}".format(cls) if cls is not None
+                    else "картинка без класса")
+        elif kind == "видео":
+            scenes = _scene_words(state, name, classes)
+            tail = ("видео: сцены {}".format(", ".join(scenes))
+                    if scenes else "видео")
+        else:
+            tail = "звук «{}»".format(name)
+        label = "«{}» ({})".format(subject, tail)
+        if not subject_words:
+            return _no_links_reply(label, stem, state, classes)
+    else:
+        kind, name = None, None
+        subject_words = _words(subject)
+        if not subject_words:
+            return None
+        label = "«{}»".format(subject)
+    found: List[Tuple[int, str, str, str, str]] = []
+    for modality, item, words, shown in _candidates(state, classes):
+        if (modality, item) == (kind, name):
+            continue  # сама сущность не похожа на себя
+        if not any(word not in subject_words for word in words):
+            continue  # те же слова — то же самое, не похожее
+        alike = _why(state, subject_words, words)
+        if alike is None:
+            continue
+        score, detail, _reason = alike
+        found.append((score, modality, item, detail, shown))
+    if not found:
+        return _not_found_reply(label, state, classes)
+    found.sort(key=lambda one: (-one[0], _MODALITY_ORDER.index(one[1]),
+                                one[2]))
+    lines = ["{} — {}".format(one[4], one[3]) for one in found[:SHOW_LIMIT]]
+    reply_text = ("Похожее на {}: {}. Это поиск по смыслу из всего "
+                  "моего опыта — вывод, не факт.".format(
+                      label, "; ".join(lines)))
+    reason = "кросс-модальный поиск по смыслу: {}".format(found[0][3])
+    return reply_text, reason, "не уверен"
