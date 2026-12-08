@@ -15,6 +15,7 @@ from ..perception.videolib import VideoLib
 from ..system import paths
 from ..worlds.player import Player
 from .bio import Bio
+from .branchpredict import BranchPredictor
 from .cantdo import CantDo
 from .counters import Counters
 from .counterexamples import Counterexamples
@@ -153,6 +154,20 @@ class AppState:
         # не меняя (модель и счётчики переживают перезапуск).
         self.selfpredict = (SelfPredictor() if ram
                             else SelfPredictor(path=paths.selfpredict_path()))
+        # Модель ветвей: вид СОБСТВЕННОГО ответа до мышления в
+        # data/branchpredict.json (этап 173, разрыв 7 — углубление
+        # модели себя по ПРИЧИНЕ ответа): третий предсказатель опыта,
+        # предмет — КАКАЯ ВЕТВЬ мышления ответит. До мышления честный
+        # прогноз вида будущего ответа (контекст — хвост вопроса и вид
+        # своего прошлого ответа), после — сверка с настоящей причиной
+        # (answerkind.kind). Способность растёт от опыта в рантайме;
+        # ответ и выбор ветвей прогноз не меняет (мера растёт тихо).
+        # Модель переживает перезапуск своим файлом; вид живёт только
+        # в живом обороте (журнал хранит текст, а не причину — без
+        # ключевых слов текст вида не выдаёт).
+        self.branchpredict = (BranchPredictor() if ram
+                              else BranchPredictor(
+                                  path=paths.branchpredict_path()))
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают

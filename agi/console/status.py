@@ -99,6 +99,15 @@ def cmd_status(args: str, state: AppState) -> str:
                 state.selfpredict.status_line())]
             if state.selfpredict.total() else []
         ),
+        # Этап 173 (модель ветвей): третья растущая мера — сколько
+        # ответов угадано СВОЕЙ ВЕТВЬЮ заранее (какая ветвь мышления
+        # ответит): модель себя знает, что скажу, модель ветвей —
+        # какой ветвью; три честных числа. Ответов не было — тишина.
+        *(
+            ["— предсказание ветви: {}".format(
+                state.branchpredict.status_line())]
+            if state.branchpredict.total() else []
+        ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),
