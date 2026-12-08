@@ -65,15 +65,18 @@ def check_bricks() -> None:
     """Кирпичи: паритет кода и функций, честная неприменимость."""
     from agi.core import synbricks
 
-    expect("синтез 162: словарь вырос до 23 кирпичей",
-           len(synbricks.BRICKS) == 23, str(len(synbricks.BRICKS)))
+    # Этап 165 дорос словарь до 25 — счётчик этапа 162 (23) был
+    # ВЫРОЖДЕННЫМ (ломался ростом, прецедент — «минимум 20» этапа 159):
+    # переписан ростобезопасно «не меньше 23 на момент этапа».
+    expect("синтез 162: словарь вырос — не меньше 23 кирпичей",
+           len(synbricks.BRICKS) >= 23, str(len(synbricks.BRICKS)))
     ok = True
     for name, (fn, code) in sorted(synbricks.BRICKS.items()):
         compiled = eval(compile(code, "<кирпич>", "eval"))
         for probe in PROBES:
             if fn(probe) != compiled(probe):
                 ok = False
-    expect("синтез 162: паритет 23 кирпичей", ok,
+    expect("синтез 162: паритет всех кирпичей", ok,
            "код и живые функции совпадают на всех пробах")
     # Предикаты честно неприменимы к пустоте (None — не «да» о ней).
     from agi.core.synbricks import (
@@ -200,7 +203,12 @@ def check_generational() -> None:
     from agi.core import synbricks, synthesis
 
     new_names = ("равные слова", "одинаковые первые",
-                 "одинаковые последние")
+                 "одинаковые последние",
+                 # Этап 165 добавил семейство порядка слов — исключаем
+                 # и его: «слова с конца» разворачивает порядок, но
+                 # суждений «да/нет» не даёт (примерам этапа не мешает,
+                 # счётчик прошлого словаря остаётся честным — 20).
+                 "слова с конца", "первые слова")
     past = {name: synbricks.BRICKS[name] for name in synbricks.BRICKS
             if name not in new_names}
     expect("синтез 162: словарь прошлого — 20 кирпичей",
