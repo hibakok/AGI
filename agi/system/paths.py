@@ -218,6 +218,17 @@ def predict_path() -> Path:
     return data_dir() / "predict.json"
 
 
+def selfpredict_path() -> Path:
+    """Файл модели себя: data/selfpredict.json (этап 172).
+
+    Модель порядка слов СОБСТВЕННЫХ ответов «слово -> {следующее: вес}»
+    и счётчики честной меры (ответов всего, прогнозов, попаданий):
+    модель себя учится на живых ответах и на журнале прошлых встреч,
+    переживает перезапуск (см. agi/core/selfpredict.py).
+    """
+    return data_dir() / "selfpredict.json"
+
+
 def views_path() -> Path:
     """Файл мнений: data/views.json (этап 112, R16 — шаг 1).
 

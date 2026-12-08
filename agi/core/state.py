@@ -34,6 +34,7 @@ from .opinion import Views
 from .owngoals import OwnGoals
 from .predict import Predictor
 from .reach import Fresh
+from .selfpredict import SelfPredictor
 from .sandbox import Sandbox
 from .scripts import Scripts
 from .slowmap import SlowMap
@@ -141,6 +142,17 @@ class AppState:
         # и при старте на журнале прошлых встреч; ни одного ключевого
         # слова — любой речи). Модель и счётчики переживают перезапуск.
         self.predict = Predictor() if ram else Predictor(path=paths.predict_path())
+        # Модель себя: порядок слов СОБСТВЕННЫХ ответов в
+        # data/selfpredict.json (этап 172, разрыв 7 — шаг 3): второй
+        # предсказатель опыта, предмет — собственные ответы. Перед
+        # мышлением честный прогноз слов того, что программа скажет
+        # через секунду (контекст — хвост реплики пользователя и своего
+        # прошлого ответа), после — сверка с реально сказанным; учится
+        # на живых ответах и при старте на журнале прошлых встреч.
+        # Мера «насколько я предсказываю себя» растёт тихо, ответ
+        # не меняя (модель и счётчики переживают перезапуск).
+        self.selfpredict = (SelfPredictor() if ram
+                            else SelfPredictor(path=paths.selfpredict_path()))
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают

@@ -90,6 +90,15 @@ def cmd_status(args: str, state: AppState) -> str:
             ["— предсказание речи: {}".format(state.predict.status_line())]
             if state.predict.total() else []
         ),
+        # Этап 172 (модель себя): вторая растущая мера — сколько
+        # СОБСТВЕННЫХ ответов предсказано себе заранее (контекст —
+        # вопрос и свой прошлый ответ); три честных числа, без
+        # процентов-выдумок. Ответов не было — тишина, как у речи.
+        *(
+            ["— предсказание себя: {}".format(
+                state.selfpredict.status_line())]
+            if state.selfpredict.total() else []
+        ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),
