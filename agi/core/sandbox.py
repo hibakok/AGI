@@ -232,6 +232,29 @@ class Sandbox:
                                       self._example(blueprint)))
         return text, self._reason(blueprint.subject, green), "уверен"
 
+    def unmake(self, subject: str) -> bool:
+        """Снимает способность: размонтирует и удаляет файл. True / False.
+
+        Этап 160 (переучивание синтеза): путь «назад» — смонтированный
+        кирпичик снимается, файл в data/кирпичики удаляется, следующий
+        make пишет заново. Неснятый предмет и врождённые чертежи —
+        честный False (код системы — константа, не опыт); чужие ошибки
+        удаления не роняют снятие.
+        """
+        self._ensure()
+        if subject not in self._mounted:
+            return False
+        if blueprints.find(subject) is not None:
+            return False  # врождённый чертёж — не снимается
+        del self._mounted[subject]
+        if self._path is not None:
+            try:
+                (self._path / (subject.replace(" ", "_") + ".py")).unlink(
+                    missing_ok=True)
+            except OSError:
+                pass  # файл мог пропасть — снятие честно состоялось
+        return True
+
     def mounted_count(self) -> int:
         """Сколько способностей принято (скан папки — лениво)."""
         self._ensure()

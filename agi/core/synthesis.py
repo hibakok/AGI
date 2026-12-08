@@ -112,6 +112,11 @@ from .synbricks import BRICKS  # noqa: F401
 # Переэкспорт: restore и reply зовут build, внешние вызовы — тоже.
 from .synmake import build  # noqa: F401
 
+# Реестр синтеза — свой модуль (гигиена этапа 160: потолок строк
+# ростом переучивания; прецедент synmake). Переэкспорт: sandbox зовёт
+# restore по старому пути, проверки мастерской — тоже.
+from . import synregistry  # noqa: F401
+
 # Потолки поиска (честные числа, как SEARCH_CAP у поля): глубина
 # композиции, сколько композиций перебрать, сколько слов во входе
 # примера. Этап 157 поднял потолок 400 → 4000 (уровень 3 из 15
@@ -325,63 +330,18 @@ def _clean_example(raw: str) -> str:
 
 def _remember(state: AppState, subject: str, program: Tuple[str, ...],
               examples: List[Tuple[str, str]]) -> None:
-    """Сохраняет программу в реестр (переживает перезапуск).
+    """Сохраняет программу в реестр: тонкая обёртка synregistry.remember."""
+    synregistry.remember(state, subject, program, examples)
 
-    Реестр — данные, не код: предмет, врождённые имена кирпичей
-    программы (развёрнутой — этап 158: запись самодостаточна, работает
-    и без других записей) и примеры. Чертёж пересобирается из них
-    детерминированно (build), поэтому код в реестре не хранится.
-    Путь берётся из песочницы состояния (registry): проверки
-    и ОЗУ-состояния чужой опыт не пишут. Неудачная запись не роняет
-    ветвь: способность живёт в этой встрече (ОЗУ).
-    """
-    path = state.sandbox.registry_path()
-    if path is None:
-        return  # ОЗУ-песочница — реестра нет, способность жива встречей
-    try:
-        raw = files.read_text(path) or "{}"
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            data = {}
-        data[subject] = {
-            "program": list(program),
-            "examples": [[given, expected] for given, expected in examples],
-        }
-        files.write_text(path,
-                         json.dumps(data, ensure_ascii=False, indent=1))
-    except Exception:  # реестр — память, не механизм: тихо живём дальше
-        pass
+
+def _forget(state: AppState, subject: str) -> None:
+    """Убирает запись из реестра: тонкая обёртка synregistry.forget."""
+    synregistry.forget(state, subject)
 
 
 def restore(sandbox, path) -> None:
-    """Восстанавливает синтезированные способности из реестра.
-
-    Зовётся песочницей состояния при первом скане (restore_synthesized
-    передаёт свой путь реестра): для каждого предмета реестра чертёж
-    пересобирается (build) и монтируется тем же путём (make без
-    state — восстановление не событие роста, летопись не шумит).
-    Битая запись пропускается честно: одна испорченная способность
-    не роняет остальные.
-    """
-    try:
-        raw = files.read_text(path)
-        data = json.loads(raw) if raw else {}
-    except Exception:
-        return
-    if not isinstance(data, dict):
-        return
-    for subject in sorted(data):
-        entry = data[subject]
-        try:
-            program = tuple(entry["program"])
-            examples = [(one, two) for one, two in entry["examples"]]
-            if not program or len(examples) < MIN_EXAMPLES:
-                continue
-            if any(name not in BRICKS for name in program):
-                continue  # кирпич незнаком (словарь менялся) — честно мимо
-            sandbox.make(build(subject, program, examples))
-        except Exception:  # битая запись не роняет восстановление
-            continue
+    """Восстанавливает способности из реестра: обёртка synregistry.restore."""
+    synregistry.restore(sandbox, path)
 
 
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
@@ -406,12 +366,28 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if parsed is None:
         return None
     subject, examples = parsed
+    # Этап 160 — переучивание поправкой: принятая способность
+    # проверяется на НОВЫХ примерах ДО ответа «уже есть». Прежняя
+    # программа, не воспроизводящая примеры, — опровергнута (прецедент
+    # отката вывода при «неправда», этап 50): способность снимается
+    # и ищется заново по ВСЕМ примерам — старым из реестра не верим,
+    # верим только тем, что человек назвал сейчас (его примеры —
+    # единственная правда синтеза). Поправок не было (программа
+    # воспроизводит новые примеры) — прежнее честное «уже есть».
+    old_program = state.sandbox.program_of(subject) \
+        if subject in state.sandbox.subjects() else None
+    if old_program is not None and any(
+            _apply(old_program, given) != expected
+            for given, expected in examples):
+        state.sandbox.unmake(subject)
+        _forget(state, subject)
     if subject in state.sandbox.subjects():
         return ("Способность «{}» у меня уже есть — я нашла её раньше "
                 "поиском по примерам. Спросите «{}: {}» — вычислю "
                 "программой.".format(subject, subject, examples[0][0]),
                 "синтез: способность уже принята ({})".format(subject),
                 "уверен")
+    relearned = old_program is not None
     vocab = vocabulary(state)
     program = search(examples, vocab)
     flat = flatten(program, vocab) if program is not None else None
@@ -446,6 +422,24 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     _module, green, _fresh = made
     _remember(state, subject, flat, examples)
     state.cantdo.resolve(subject)
+    if relearned:
+        # Поправка состоялась: старая программа не воспроизводила
+        # новые примеры — снята, новая найдена и принята. Ответ
+        # честно называет обе программы: человек видит, ЧТО изменилось
+        # (прецедент отката факта: откат не молчалив). Поиск честно
+        # идёт по новым примерам: старые хранились реестром снятой
+        # программы — им больше нельзя верить (они её и породили).
+        return ("Моя прежняя программа «{}» не воспроизводила новые "
+                "примеры — я сняла её и НАШЛА другую поиском: {} ({} "
+                "из {} примеров сошлись). Было: {} — стало: {}. Спросите "
+                "«{}: {}» — вычислю новой.".format(
+                    subject, " → ".join(program), green, len(examples),
+                    " → ".join(old_program), " → ".join(program),
+                    subject, examples[0][0]),
+                "мой перепринятый кирпичик «{}»: было {} — стало {}"
+                .format(subject, " → ".join(old_program),
+                        " → ".join(program)),
+                "уверен")
     return ("Такой способности у меня не было — и я НАШЛА её сама "
             "поиском: «{}» = {} ({} из {} примеров сошлись). Программа "
             "сохранена — переживёт перезапуск. Теперь спросите "
