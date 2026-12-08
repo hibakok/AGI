@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, gapthink, lessonreply, numbers, passage, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -307,6 +307,22 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     proof = proofthink.reply(state.memory, phrase)
     if proof is not None:
         return proof[0], proof[1], proof[2], "факт"
+    # Мост-незнание (этап 168, разрыв 6 разбора): «каких фактов
+    # не хватает, чтобы связать X и Y» — рассуждение над
+    # НЕЗАКОНЧЕННЫМ знанием: мост ищется с обеих сторон (соседи троек
+    # и ассоциаты поля), каждый мост честно называет ДВЕ недостающие
+    # связи («москва это столица» и «столица это берлин»); путь уже
+    # есть — «недостающих фактов нет». Идёт сразу после «докажи»
+    # (один граф знания, пятый вопрос — о НЕДОСТАЮЩИХ рёбрах: вывод,
+    # истоки, причина, доказательство смотрели готовое знание —
+    # этот спрашивает, какого не хватает) и ДО выслушивания: до этапа
+    # фраза уходила в оглядку по знакомым словам, карта незнания
+    # в рассуждении не участвовала вовсе. Ответ зондирование, а не
+    # знание — фразу не закрывает (no_answer: зона живёт до научения
+    # прямым фактом, как у всех выводов).
+    gap = gapthink.reply(phrase, state)
+    if gap is not None:
+        return gap[0], gap[1], gap[2], "факт"
     # Выслушивание определений (этап 57, ступень R5 — шаг 1: знание
     # без команды): «москва это столица россии», сказанное обычной
     # фразой, само становится знанием с источником «из разговора»
@@ -457,7 +473,8 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     if len(parts) > 1 and facts.fact_lookup(phrase, state) is None \
             and stated.statement(phrase) is None \
             and not fieldmind.is_question(phrase) \
-            and not crossmodal.is_question(phrase):
+            and not crossmodal.is_question(phrase) \
+            and gapthink.gap_question(phrase) is None:
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"
     reply, reason, confidence, kind = _single_answer(phrase, state)
