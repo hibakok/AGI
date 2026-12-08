@@ -93,13 +93,19 @@ def _checks_word(count: int) -> str:
 class Sandbox:
     """Песочница новичка: кирпичики, которые система написала сама."""
 
-    def __init__(self, path: Optional[PathLike] = None):
+    def __init__(self, path: Optional[PathLike] = None,
+                 registry: Optional[PathLike] = None):
         """path=None — только ОЗУ (так работают проверки и «статус»):
         кирпичики исполняются без файлов и живут до конца запуска.
         Иначе — папка data/кирпичики: написанные файлы переживают
         перезапуск, монтаж ленивый (первый скан — в момент вопроса).
+        registry — путь реестра синтезированных способностей
+        (data/synthesis.json, этап 156): только песочница состояния
+        получает его (чужие песочницы проверок изолированы от чужого
+        опыта); None — восстановление синтеза не зовётся вовсе.
         """
         self._path = Path(path) if path is not None else None
+        self._registry = Path(registry) if registry is not None else None
         self._mounted: Dict[str, Tuple[types.ModuleType, int]] = {}
         self._scanned = False
 
@@ -237,6 +243,15 @@ class Sandbox:
         self._ensure()
         return list(self._mounted)
 
+    def registry_path(self):
+        """Путь реестра синтезированных способностей / None (этап 156).
+
+        Реестр есть только у песочницы состояния; ОЗУ-песочница
+        (проверки, «статус») возвращает None — её способности живут
+        встречей и чужой опыт не трогают.
+        """
+        return self._registry
+
     def _reason(self, subject: str, green: int) -> str:
         """Источник ответа кирпичика: живое число зелёных проверок."""
         return "мой новый кирпичик «{}», проверен {} {}".format(
@@ -356,34 +371,52 @@ class Sandbox:
         return module, green
 
     def _ensure(self) -> None:
-        """Ленивый скан папки кирпичиков (один раз на запуск).
+        """Ленивый скан папки кирпичиков (один раз на запуск) + реестр синтеза.
 
-        Каждый файл с маркером исполняется, его предмет ищется
-        в каталоге чертежей, и проверки прогоняются заново — битый
-        или испорченный файл не монтируется (иммунная система).
+        Каждый файл с маркером исполняется, предмет ищется в каталоге
+        чертежей, проверки прогоняются заново (иммунная система).
+        После скана — восстановление синтезированных способностей
+        (restore_synthesized): папки может не быть, а реестр есть.
         """
-        if self._scanned or self._path is None:
-            self._scanned = True
+        if self._scanned:
             return
         self._scanned = True
-        folder = self._path
-        try:
-            names = sorted(one.name for one in folder.glob("*.py"))
-        except OSError:
-            return
-        for name in names:
-            path = folder / name
-            if not self._marked(path):
-                continue
-            module = self._import(path, name)
-            subject = getattr(module, "SUBJECT", None) if module else None
-            blueprint = blueprints.find(subject) if subject else None
-            if blueprint is None or \
-                    blueprint.subject in self._mounted:
-                continue
-            green, _total = self._verify(module, blueprint)
-            if green == len(blueprint.checks):
-                self._mounted[blueprint.subject] = (module, green)
+        if self._path is not None:
+            folder = self._path
+            try:
+                names = sorted(one.name for one in folder.glob("*.py"))
+            except OSError:
+                names = []
+            for name in names:
+                path = folder / name
+                if not self._marked(path):
+                    continue
+                module = self._import(path, name)
+                subject = getattr(module, "SUBJECT", None) if module else None
+                blueprint = blueprints.find(subject) if subject else None
+                if blueprint is None or \
+                        blueprint.subject in self._mounted:
+                    continue
+                green, _total = self._verify(module, blueprint)
+                if green == len(blueprint.checks):
+                    self._mounted[blueprint.subject] = (module, green)
+        self.restore_synthesized()
+
+    def restore_synthesized(self) -> None:
+        """Монтирует синтезированные способности из реестра (этап 156).
+
+        Реестр data/synthesis.json хранит программы, найденные поиском
+        из примеров (synthesis.restore пересобирает чертёж и монтирует
+        тем же make — без state: восстановление не событие роста).
+        Зовётся ТОЛЬКО песочницей состояния (registry передан в
+        конструкторе): чужие песочницы проверок изолированы от чужого
+        реестра (находка отладки этапа 156: глобальный путь протекал
+        в изолированные проверки).
+        """
+        from . import synthesis  # лениво: sandbox не знает о синтезе
+
+        if self._registry is not None:
+            synthesis.restore(self, self._registry)
 
     def _verify(self, module: types.ModuleType,
                 blueprint: "Blueprint") -> Tuple[int, int]:

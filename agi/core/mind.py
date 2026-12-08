@@ -23,39 +23,18 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, text, topics, triples, visionmind, wordfacts, wordsummary
-# Переэкспорт (гигиена этапа 101, лимит строк): объяснение конфликтов
-# («почему» называет проигравшие источники) переехало в core/answerwhy.py;
-# старый код и проверки зовут mind._also_matched / mind._priority_note.
-_also_matched = answerwhy.also_matched
-_priority_note = answerwhy.priority_note
-from .reflexes import Reflex, REFLEXES, _matches  # переэкспорт: старый код зовёт mind.REFLEXES
+from . import analogy, answerwhy, answerkind, cantdo, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, wordfacts, wordsummary
 from .state import AppState
 
-# Переэкспорт этапа 42 (гигиена лимита строк): разбор составных вопросов
-# переехал в core/composite.py, старый код и проверки зовут
-# mind._split_composite — имя продолжает работать.
-_split_composite = composite.split
-
-# Переэкспорт (гигиена этапа 55, лимит строк): ответы по урокам переехали
-# в core/lessonreply.py, старый код и проверки зовут mind._lesson_reply
-# и mind._form_lesson_reply — имена продолжают работать (прецедент —
-# _split_composite = composite.split этапа 42). Этап 122: рядом ответы
-# частей составного вопроса (composite.answers_for) — mind._answers_for.
-_lesson_reply = lessonreply.lesson_reply
-_form_lesson_reply = lessonreply.form_reply
-_answers_for = composite.answers_for
-
-
-# Переэкспорт (гигиена этапа 55, лимит строк): запасной ответ и правила
-# «ответил ли ответ» (вид ответа по причине) переехали в core/
-# answerkind.py, старый код зовёт mind.fallback / is_fallback /
-# no_answer / is_farewell — имена продолжают работать (прецедент —
-# _split_composite = composite.split этапа 42).
-fallback = answerkind.fallback
-is_fallback = answerkind.is_fallback
-no_answer = answerkind.no_answer
-is_farewell = answerkind.is_farewell
+# Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
+# в свои модули (этапы 42, 55, 101, 122), живут в core/mindimports.py —
+# mind.py импортирует их одной строкой, старый код и проверки зовут
+# mind.<имя> как раньше. Перенос без изменений смысла: прецедент —
+# сами ветви (lessonreply этапа 55, answerwhy этапа 101).
+from .mindimports import (  # noqa: F401 — переэкспорт для старого кода
+    REFLEXES, Reflex, _also_matched, _answers_for, _form_lesson_reply,
+    _lesson_reply, _matches, _priority_note, _split_composite, fallback,
+    is_fallback, is_farewell, no_answer)
 
 
 def answered(phrase: str, state: AppState) -> bool:
@@ -229,6 +208,18 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     crafted = sandbox.reply(phrase, state)
     if crafted is not None:
         return crafted[0], crafted[1], crafted[2], "кирпичик"
+    # Синтез программ из примеров (этап 156, разрыв 4 разбора — выход
+    # песочницы из шаблонов): просьба с примерами («посчитай буквы:
+    # мир = 3, соль = 4»), для которой чертежа нет, — система ищет
+    # программу сама: перебор композиций кирпичей, все примеры
+    # обязаны сойтись, найденное монтируется в песочницу и живёт
+    # по её правилам. Идёт сразу после песочницы (врождённые чертежи
+    # и принятые кирпичики отвечают раньше — тот же порядок) и до
+    # кирпичика из знания: синтез слушает примеры, countlearn —
+    # носители счёта, они не пересекаются.
+    synthesized = synthesis.reply(phrase, state)
+    if synthesized is not None:
+        return synthesized[0], synthesized[1], synthesized[2], "кирпичик"
     # Знание рождает способность (этап 130, ступень R18 — шаг 9):
     # носитель счёта, которого нет в данных чертежей, но который
     # система ВЫУЧИЛА (список коротких элементов из разговора —

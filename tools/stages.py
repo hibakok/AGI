@@ -73,6 +73,8 @@ STAGE_MODULES = (
     "stage152_check",
     "stage153_check",
     "stage154_check",
+    "stage155_check",
+    "stage156_check",
 )
 
 
