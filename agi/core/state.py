@@ -32,6 +32,7 @@ from .memory import Memory
 from .methodstats import MethodStats
 from .opinion import Views
 from .owngoals import OwnGoals
+from .predict import Predictor
 from .reach import Fresh
 from .sandbox import Sandbox
 from .scripts import Scripts
@@ -132,6 +133,14 @@ class AppState:
         # производная памяти (ленивая синхронизация), в файле живёт
         # часть речи: она переживает перезапуск.
         self.field = Field() if ram else Field(path=paths.field_path())
+        # Предсказатель опыта: порядок слов живой речи в data/predict.json
+        # (этап 170, ревизия 08.12.2026 — первый механизм, чья способность
+        # растёт от опыта в рантайме: перед репликой честно прогнозирует
+        # её смысловые слова из контекста прошлой речи, после — сверяет
+        # прогноз с репликой и копит точность; учится на живых репликах
+        # и при старте на журнале прошлых встреч; ни одного ключевого
+        # слова — любой речи). Модель и счётчики переживают перезапуск.
+        self.predict = Predictor() if ram else Predictor(path=paths.predict_path())
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают

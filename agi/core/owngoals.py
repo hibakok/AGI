@@ -13,11 +13,23 @@
 же кирпичик) зовёт узнать; наученное закрывает цель событием
 («Моя цель выполнена: «X» — спасибо!»).
 
+Этап 171 (разрыв 7 разбора, «Глобальные планы» — уровень 10, шаг 2):
+у цели появляется ПРИЧИНА — спрос (пользователь спрашивал) или
+ИНТЕРЕС (моя речь дважды удивилась слову — сюрприз предсказателя,
+стал целью изнутри, без всякого спроса: автономность без человека-
+спрашивателя). Цели интереса ставятся в тишине спроса: спрос
+главнее (пользователь важнее моего любопытства), открытая цель
+не меняется — те же правила честности.
+
 Правила честности:
 
-- цель ставится только из настоящих данных: слово спрашивали
-  (спрос слепых зон ≥ GOAL_DEMAND), а ответа нет (unknownvalue.best —
-  мера ценности этапа 94; контрпримеры и поднятые уважаются);
+- цель ставится только из настоящих данных: спрос слепых зон
+  ≥ GOAL_DEMAND (спрос) или удивлений речи ≥ CURIOSITY_DEMAND
+  (интерес, у предсказателя), а ответа нет (unknownvalue.best /
+  предсказатель.curious; контрпримеры и поднятые уважаются);
+- одна причина у цели и одна причина на постановку: цель со спросом
+  не переименовывается в интерес и наоборот (цель — обязательство,
+  не показ);
 - одна цель за раз: точность важнее охвата (прецедент — один вопрос
   по одному слову у ценного пробела); открытая цель не меняется
   на «более ценную» — цель это обязательство, а не показ;
@@ -29,9 +41,11 @@
 - битый файл молча отбрасывается: потеря целей не роняет программу —
   худшее, что случится, цель будет поставлена заново из той же карты.
 
-Формат файла data/owngoals.json — {слово: спрос}:
+Формат файла data/owngoals.json (этап 171 — с причиной):
+{слово: {"demand": спрос, "why": "спрос"|"интерес"}}; прежний
+{слово: спрос} читается как спрос (совместимость без слома):
 
-    {"коралл": 2}
+    {"коралл": {"demand": 2, "why": "спрос"}}
 
 Кирпичик повторяет устройство слепых зон (core/gaps.py) и памяти
 о предложенном (core/insights.py): тихие ошибки, ОЗУ без пути —
@@ -42,7 +56,7 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from ..system import files
 from ..system.files import PathLike
@@ -54,6 +68,14 @@ GOAL_DEMAND = 2
 # Потолок открытых целей: по устройству их одна за раз (точность важнее
 # охвата), потолок защищает память от чужого файла.
 MAX_GOALS = 10
+
+# Причины цели (этап 171): WHY_ASK — слово спрашивал пользователь
+# (спрос слепых зон), WHY_INTEREST — моя речь удивлялась слову
+# (сюрприз предсказателя опыта). Причина живёт в файле и честно
+# называется баннером: «спрашивали» и «стало интересно самой» —
+# разные поводы, у цели один.
+WHY_ASK = "спрос"
+WHY_INTEREST = "интерес"
 
 
 class OwnGoals:
@@ -69,31 +91,37 @@ class OwnGoals:
         """
         self._path = path
         self._meter = meter
-        self._items: Dict[str, int] = {}
+        # Слово -> (спрос/удивлений, причина): причина — WHY_ASK
+        # (спрос пользователя) или WHY_INTEREST (удивление речи,
+        # этап 171); прежний формат {слово: спрос} читается
+        # как спрос — совместимость без слома.
+        self._items: Dict[str, Tuple[int, str]] = {}
         if self._path is not None:
             self._items = self._parse(files.read_text(self._path))
 
-    def set_goal(self, word: str, demand: int) -> bool:
+    def set_goal(self, word: str, demand: int, why: str = WHY_ASK) -> bool:
         """Ставит цель на слово со спросом: True — новая цель.
 
         Слово нормализуется (как ключи фактов); пустое не ставится.
         Спрос честно хранится максимальным из известных (цель уже
-        поставлена — спрос не прячется). Потолок MAX_GOALS: новых
-        целей больше потолка не ставится (лишние молча уходят —
-        по устройству их одна за встречу).
+        поставлена — спрос не прячется). Причина у цели одна
+        и не меняется повторной постановкой: цель со спросом
+        не переименовывается в интерес (обязательство, не показ).
+        Потолок MAX_GOALS: новых целей больше потолка не ставится
+        (лишние молча уходят — по устройству их одна за встречу).
         """
         from . import text
 
         key = text.normalize(word)
-        if not key or demand < GOAL_DEMAND:
+        if not key or demand < GOAL_DEMAND or why not in (WHY_ASK, WHY_INTEREST):
             return False
-        known = self._items.get(key, 0)
+        known, known_why = self._items.get(key, (0, why))
         if known >= demand:
             return False  # уже поставлена с не меньшим спросом
         if not known and len(self._items) >= MAX_GOALS:
             return False  # потолок: чужой файл не тратит память
         fresh = not known
-        self._items[key] = demand
+        self._items[key] = (demand, known_why if known else why)
         self._save()
         # Этап 139 (ступень R20 — шаг 1: мера петли): начало петли
         # цели — момент постановки запоминается журналом петель
@@ -112,13 +140,13 @@ class OwnGoals:
         """Спрос слова-цели (0 — цели нет)."""
         from . import text
 
-        return self._items.get(text.normalize(word), 0)
+        return self._items.get(text.normalize(word), (0, WHY_ASK))[0]
 
     def words(self) -> List[str]:
         """Слова открытых целей по спросу (от спрашиваемых к редким,
         потом алфавит — устойчиво от запуска к запуску)."""
         return sorted(self._items,
-                      key=lambda word: (-self._items[word], word))
+                      key=lambda word: (-self._items[word][0], word))
 
     def count(self) -> int:
         """Сколько открытых целей."""
@@ -154,7 +182,9 @@ class OwnGoals:
     def line(self, state) -> str:
         """Строка баннера об открытой цели: напоминание + точный вопрос.
 
-        «Моя цель — узнать, что такое «X» (спрашивали в N зонах).»
+        Причина цели честно названа (этап 171): «спрашивали в N зонах»
+        (спрос пользователя) или «моя речь N раз удивлялась этому
+        слову — стало интересно самой» (интерес изнутри, без спроса).
         + точный вопрос по делу (unknownvalue.question — тот же
         кирпичик, что у ценного пробела этапа 94: гипотеза соседей —
         подтверждение, её нет — прямой вопрос). Пустая строка —
@@ -165,10 +195,21 @@ class OwnGoals:
         if not self._items:
             return ""
         word = self.words()[0]
-        demand = self._items[word]
-        zones = "зоне" if demand == 1 else "зонах"
-        head = ("Моя цель — узнать, что такое «{}» (спрашивали в {} "
-                "{}).".format(word, demand, zones))
+        demand, why = self._items[word]
+        if why == WHY_INTEREST:
+            if demand % 10 == 1 and demand % 100 != 11:
+                times = "раз"
+            elif 2 <= demand % 10 <= 4 and not 12 <= demand % 100 <= 14:
+                times = "раза"
+            else:
+                times = "раз"
+            head = ("Моя цель — узнать, что такое «{}» (моя речь {} {} "
+                    "удивлялась этому слову — стало интересно самой)."
+                    .format(word, demand, times))
+        else:
+            zones = "зоне" if demand == 1 else "зонах"
+            head = ("Моя цель — узнать, что такое «{}» (спрашивали в {} "
+                    "{}).".format(word, demand, zones))
         return head + "\n" + unknownvalue.question(state, word)
 
     def set_from_map(self, state) -> Optional[str]:
@@ -193,24 +234,60 @@ class OwnGoals:
         self.set_goal(word, demand)
         return word
 
+    def set_from_curiosity(self, state) -> Optional[str]:
+        """Ставит цель из удивления предсказателя: слово цели / None (этап 171).
+
+        Разрыв 7 разбора, шаг 2 «Глобальных планов»: сюрприз (речь
+        дважды удивилась слову — реплики с ним непредвиденны) —
+        материал для собственной цели изнутри, без всякого спроса
+        пользователя. СПРОС ГЛАВНЕЕ ИНТЕРЕСА ВО ВСЕХ ФОРМАХ: открытая
+        цель (обязательство не меняется) и любой спрашиваемый пробел
+        (unknownvalue.best, даже слабый — его строка «самый важный
+        пробел» зовёт узнать) имеют право первого хода; любопытство
+        живёт в полной тишине спроса. Кандидаты — слова без факта
+        (triples.word_fact, тот же единый взгляд, что у закрытия:
+        цель про Незнаемое, известное закрывалось бы в ту же секунду)
+        в порядке силы удивления. None — спрос жив, сюрприза
+        с порогом нет или всё уже известно.
+        """
+        from . import triples, unknownvalue
+
+        if self._items:
+            return None
+        if unknownvalue.best(state) is not None:
+            return None  # спрос главнее интереса во всех формах
+        for word, count in state.predict.curious():
+            if triples.word_fact(state.memory, word) is not None:
+                continue  # известное — не цель (закрылось бы в ту же секунду)
+            if self.set_goal(word, count, why=WHY_INTEREST):
+                return word
+            if len(self._items) >= MAX_GOALS:
+                return None
+        return None
+
     def _save(self) -> None:
         """Сохраняет цели в файл, если они долговременные.
 
         Неудачное сохранение не роняет программу: цели остаются
-        в ОЗУ.
+        в ОЗУ. Формат с причиной (этап 171): {слово: {"demand": N,
+        "why": "спрос"|"интерес"}}.
         """
         if self._path is not None:
             files.write_text(
                 self._path,
-                json.dumps(self._items, ensure_ascii=False, indent=2,
-                           sort_keys=True))
+                json.dumps({word: {"demand": demand, "why": why}
+                            for word, (demand, why) in self._items.items()},
+                           ensure_ascii=False, indent=2, sort_keys=True))
 
     @staticmethod
-    def _parse(raw: Optional[str]) -> Dict[str, int]:
-        """Текст файла -> цели: только {слово: спрос ≥ GOAL_DEMAND}.
+    def _parse(raw: Optional[str]) -> Dict[str, Tuple[int, str]]:
+        """Текст файла -> цели: {слово: (спрос ≥ GOAL_DEMAND, причина)}.
 
-        Чужой формат (списки, не-числа, малый спрос, битый JSON)
-        молча отбрасывается — потеря целей не роняет программу.
+        Читает оба формата: новый с причиной ({слово: {"demand": N,
+        "why": "спрос"|"интерес"}}, этап 171) и прежний ({слово:
+        спрос} — читается как спрос, совместимость без слома). Чужой
+        формат (списки, не-числа, малый спрос, битый JSON, неизвестная
+        причина) молча отбрасывается — потеря целей не роняет программу.
         """
         if raw is None:
             return {}
@@ -220,10 +297,20 @@ class OwnGoals:
             return {}
         if not isinstance(data, dict) or len(data) > MAX_GOALS:
             return {}
-        items: Dict[str, int] = {}
-        for word, demand in data.items():
-            if (isinstance(word, str) and word
-                    and isinstance(demand, int) and not isinstance(demand, bool)
-                    and demand >= GOAL_DEMAND):
-                items[word] = demand
+        items: Dict[str, Tuple[int, str]] = {}
+        for word, entry in data.items():
+            if not isinstance(word, str) or not word:
+                continue
+            # Прежний формат: слово -> спрос (числом) — спрос пользователя.
+            if (isinstance(entry, int) and not isinstance(entry, bool)
+                    and entry >= GOAL_DEMAND):
+                items[word] = (entry, WHY_ASK)
+                continue
+            # Новый формат: слово -> {"demand": спрос, "why": причина}.
+            if (isinstance(entry, dict)
+                    and isinstance(entry.get("demand"), int)
+                    and not isinstance(entry.get("demand"), bool)
+                    and entry.get("demand") >= GOAL_DEMAND
+                    and entry.get("why") in (WHY_ASK, WHY_INTEREST)):
+                items[word] = (entry["demand"], entry["why"])
         return items

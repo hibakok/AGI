@@ -207,6 +207,17 @@ def field_path() -> Path:
     return data_dir() / "field.json"
 
 
+def predict_path() -> Path:
+    """Файл предсказателя опыта: data/predict.json (этап 170).
+
+    Модель порядка речи «слово -> {следующее: вес}» и счётчики
+    честной меры (реплик всего, прогнозов, попаданий): предсказатель
+    учится на живых репликах и на журнале прошлых встреч, переживает
+    перезапуск (см. agi/core/predict.py).
+    """
+    return data_dir() / "predict.json"
+
+
 def views_path() -> Path:
     """Файл мнений: data/views.json (этап 112, R16 — шаг 1).
 
