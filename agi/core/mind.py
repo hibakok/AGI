@@ -4,8 +4,8 @@
 (то же место, что и сам порядок: комментарий не расходится с кодом).
 Кратко: точное (урок, правило, карта незнания, сводка, память
 разговора, факт, количества, формы слова/слов, синоним по форме,
-роли R4, опечатка, форма слов урока) -> выводы (наследование, вывод
-из 2 фактов, цепной вывод этапа 161) -> выслушивание определений
+роли R4, опечатка, форма слов урока) -> выводы (наследование, вывод из
+2 фактов, цепной 161, обратный 163) -> выслушивание
 (этап 57, R5) -> кросс-модальный поиск (этап 153) -> зрение
 (этап 74, R7) -> видео (этап 86, R8) -> оглядка -> рефлексы ->
 ассоциативное поле (этап 150) -> знакомые слова, аналогия ->
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -103,9 +103,7 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     которому не учили, отвечается соединением двух выученных фактов
     «X это M» + «M это Y» — с честным показом пути «вывод из 2
     фактов»; идёт до обратной цепочки: ответ важнее оглядки)
-    -> цепной вывод (этап 161: путь по графу знания длиннее двух
-    шагов — «мой вывод из N фактов», кратчайший путь, потолки
-    модуля chainthink)
+    -> цепной вывод (этап 161: путь по графу знания)
     -> зрение (этап 74, ступень R7 — шаг 1: картинки как опыт;
     «что на картинке кот3» — класс по близости признаков альбома,
     «что ты видел про кот» — опыт глазами; идёт до обратной цепочки:
@@ -327,6 +325,9 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     chained = chainthink.reply(state.memory, phrase)
     if chained is not None:
         return chained[0], chained[1], chained[2], "факт"
+    backwards = reversemind.reverse_reply(state.memory, phrase)
+    if backwards is not None:
+        return backwards[0], backwards[1], backwards[2], "факт"
     # Выслушивание определений (этап 57, ступень R5 — шаг 1: знание
     # без команды): «москва это столица россии», сказанное обычной
     # фразой, само становится знанием с источником «из разговора»

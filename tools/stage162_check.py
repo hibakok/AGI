@@ -317,8 +317,12 @@ def check_live_program() -> None:
         ok = ok and "одинаковые последние" in out
         expect("синтез 162: предикаты в живом диалоге двойным кликом",
                ok, out[-400:])
-        expect("синтез 162: версия — 0.155.0",
-               identity.VERSION == "0.155.0", identity.VERSION)
+        # Этап 163 (0.156.0) поднял версию; проверка этапа честно
+        # растёт вместе с ней (счётчик ростобезопасен: версия —
+        # «не ниже нашей», как «минимум 20 кирпичей»).
+        expect("синтез 162: версия — не ниже 0.155.0",
+               [int(part) for part in identity.VERSION.split(".")]
+               >= [0, 155, 0], identity.VERSION)
     finally:
         import shutil as _shutil
 
