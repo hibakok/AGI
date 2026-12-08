@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, gapthink, lessonreply, numbers, passage, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gameplay, gapthink, lessonreply, numbers, passage, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -219,6 +219,46 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
         reply, reason, confidence = facts.synonym_form_reply(
             *by_synonym_form, state)
         return reply, reason, confidence, "факт"
+    # Вопросы причины и доказательства (этапы 166–167, разрыв 6
+    # разбора; порядок переноса — этап 169): «почему X это Y» —
+    # вопрос о ПРИЧИНЕ (путь по графу знания построчно, «мой вывод
+    # из N фактов»; прямой факт — «потому что вы мне сказали»),
+    # «докажи что X это Y» — просьба показать путь целиком
+    # («Доказательство: … что и требовалось доказать»). ДО фикса
+    # этапа 166 эти фразы писались мусором в память («почему москва
+    # = место»), этап 167 отрезал и глаголы повеления. Перенос
+    # сюда (после форм-синонима, ПЕРЕД ролями — этап 169): вопрос
+    # причины/доказательства — СПЕЦИФИЧЕСКИЙ синтаксис со своей
+    # ветвью, он точнее вопроса-по-ролям про субъект; а выученный
+    # маркер near_miss (этап 66: непонятое слово вопроса — кандидат
+    # в маркеры) не должен поглощать вопрос причины чужой веткой
+    # («почему москва место» после первой пробы: «место» стало
+    # маркером — и roles ответила фактом вместо пути-причины).
+    # Выведенный путь фразу не закрывает (no_answer: зона живёт
+    # до научения прямым фактом).
+    why = whythink.reply(state.memory, phrase)
+    if why is not None:
+        return why[0], why[1], why[2], "факт"
+    proof = proofthink.reply(state.memory, phrase)
+    if proof is not None:
+        return proof[0], proof[1], proof[2], "факт"
+    # Свободное «почему»/«докажи» без связки (этап 169, разрыв 6
+    # разбора): «почему москва место», «докажи москва место» — та же
+    # причина и то же доказательство, но живая речь опустила связку.
+    # Стороны узнаются РОЛЯМИ слов из опыта (meaninglisten: «москва»
+    # видела роль субъекта, «место» — значения), собираются в полный
+    # оборот и отвечают ТЕ ЖЕ whythink/proofthink — путь по графу
+    # знания, без второй логики. Идёт сразу после вопросов со связкой
+    # (их синтаксис точнее), ДО ролей: выученный маркер не должен
+    # поглощать и эти вопросы; мусора вопрос не рождает (stated
+    # молчит на маркерах в начале, этап 167). Выведенный путь фразу
+    # не закрывает (no_answer: зона живёт до научения прямым фактом).
+    free = freethink.why_free(phrase, state)
+    if free is not None:
+        return free[0], free[1], free[2], "факт"
+    free = freethink.proof_free(phrase, state)
+    if free is not None:
+        return free[0], free[1], free[2], "факт"
     # Вопрос по ролям (этапы 63–65, ступень R4: смысл без ключевых
     # слов): все точные пути молчат, а во фразе знакомое слово
     # в окружении маркеров вопроса («москву опиши», «москва это
@@ -281,32 +321,6 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     backwards = reversemind.reverse_reply(state.memory, phrase)
     if backwards is not None:
         return backwards[0], backwards[1], backwards[2], "факт"
-    # Объяснение «почему» (этап 166, разрыв 6 разбора): «почему X это
-    # Y» — вопрос о ПРИЧИНЕ: путь по графу знания показан построчно
-    # («мой вывод из 3 фактов»), прямой факт — «потому что вы мне
-    # сказали». Идёт после обратного вывода (истоки названы — причину
-    # спрашивают дальше) и ДО выслушивания: до фикса этапа 166 фраза
-    # писалась мусором «почему москва = место» — вопрос терялся вовсе;
-    # теперь stated молчит на вопросной роли в начале, сюда фраза
-    # доходит вопросом и отвечает путём. Выведенный путь фразу не закрывает
-    # (no_answer: зона живёт до научения прямым фактом).
-    why = whythink.reply(state.memory, phrase)
-    if why is not None:
-        return why[0], why[1], why[2], "факт"
-    # Доказательство (этап 167, разрыв 6 разбора): «докажи что X это
-    # Y» — просьба показать путь целиком: «Доказательство: мой вывод
-    # из N фактов» с построчной лестницей и итогом «что и требовалось
-    # доказать». Идёт сразу после «почему» (один граф знания, третий
-    # вопрос о пути: «что» — вывод, «почему» — причина, «докажи» —
-    # доказательство) и ДО выслушивания: до фикса этапа 167 фраза
-    # писалась мусором «докажи что москва = место» (маркер речи
-    # в начале субъекта — не определение с этапа 167), отравляя чужие
-    # ветви («что является местом» показывала мусор соседом). Выведенный
-    # путь фразу не закрывает (no_answer: зона живёт до научения прямым
-    # фактом).
-    proof = proofthink.reply(state.memory, phrase)
-    if proof is not None:
-        return proof[0], proof[1], proof[2], "факт"
     # Мост-незнание (этап 168, разрыв 6 разбора): «каких фактов
     # не хватает, чтобы связать X и Y» — рассуждение над
     # НЕЗАКОНЧЕННЫМ знанием: мост ищется с обеих сторон (соседи троек
