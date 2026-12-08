@@ -35,7 +35,7 @@ from checklib import expect, flat, repl_turn, run_program
 
 def check_equivalence() -> None:
     """Кэшированная проба узнаёт те же фразы, что свежий код."""
-    from agi.core import blueprints, sandbox
+    from agi.core import blueprints, sanstext, sandbox
 
     box = sandbox.Sandbox()
     for blueprint in blueprints.ALL:
@@ -45,15 +45,17 @@ def check_equivalence() -> None:
         ok = cached is not None and fresh is not None
         for phrase in ("сколько будет XIV + VI", "напиши заглавными мир",
                        "считай фрустум", "море гром свитер"):
-            same = (box._phrase(cached, phrase) is None) == \
-                   (box._phrase(fresh, phrase) is None)
+            # Гигиена этапа 174: фраза глазами кирпичика живёт
+            # в sanstext.phrase (текст перенесён дословно).
+            same = (sanstext.phrase(cached, phrase) is None) == \
+                   (sanstext.phrase(fresh, phrase) is None)
             if not same:
                 ok = False
         # свои фразы чертежа узнаёт и проба, и свежий код
         example = getattr(blueprint, "example", "") or \
             "сколько будет XIV + VI"
-        if box._phrase(cached, example) is None and \
-                box._phrase(fresh, example) is None:
+        if sanstext.phrase(cached, example) is None and \
+                sanstext.phrase(fresh, example) is None:
             ok = ok and True  # пример не каждой семьи — фраза вопроса
         expect("эквивалентность: проба «{}» = свежий код".format(
             blueprint.subject), ok, "")

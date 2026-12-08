@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gameplay, gapthink, lessonreply, numbers, passage, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, chainthink, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gapthink, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, stated, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -348,58 +348,18 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     heard = stated.reply(phrase, state)
     if heard is not None:
         return heard[0], heard[1], heard[2], "факт"
-    # Кросс-модальный поиск (этап 153, шаг 3 столпа единого смысла):
-    # «покажи похожее на X» — сущности всех модальностей ищутся связями
-    # поля, не метрикой пикселей; спрос о похожем главнее вопросов
-    # восприятия о самой сущности (порядок — в crossmodal.reply).
-    similar = crossmodal.reply(phrase, state)
-    if similar is not None:
-        return similar[0], similar[1], similar[2], "ассоциации"
-    # Зрение (этап 74, ступень R7 — шаг 1: картинки как опыт): фраза
-    # называет картинку из альбома («что на картинке кот3») — класс
-    # назван, ответ знанием; не назван — классификация по близости
-    # признаков («вывод по похожести, не факт»); «что ты видел …» —
-    # опыт глазами с источником «из изображений». Идёт после
-    # выслушивания: назвали картинку («кот1 это кот») — знание уже
-    # написано, вопрос о ней видит его; до обратной цепочки —
-    # увиденный класс точнее оглядки по встречаемости слов.
-    # Этап 89 (R8 — шаг 5а): ЗВУК идёт РАНЬШЕ зрения — фраза с формой
-    # слова «звук» («что происходит в звуке пение») или оборотом
-    # «что ты слышал …» называет намерение слуха явно: не угадывать
-    # по имени картинку, когда человек спросил про звук.
-    heard = soundmind.reply(phrase, state)
-    if heard is not None:
-        return heard[0], heard[1], heard[2], "факт"
-    seen = visionmind.reply(phrase, state)
-    if seen is not None:
-        return seen[0], seen[1], seen[2], "факт"
-    # Видео (этап 86, R8 — шаг 2): «что происходит в видео X» — сцены
-    # со временем и именами по похожести на названные картинки, источник
-    # «из видео»; после зрения (классы готовы), до оглядки.
-    watched = cinemind.reply(phrase, state)
-    if watched is not None:
-        return watched[0], watched[1], watched[2], "факт"
-    # Игра (этап 101, ступень R13 — шаг 1: действие как опыт): «поиграй»
-    # — серия партий в мире-испытателе, «как ты играешь» — честный
-    # рассказ об опыте действия с источником «из игры». Идёт после
-    # видео и звука (этаж один — время и действие как опыт), до
-    # оглядки: собственное действие точнее встречаемости слов.
-    played = gameplay.reply(phrase, state)
-    if played is not None:
-        return played[0], played[1], played[2], "факт"
-    # Не-умение (этап 122, ступень R18 — шаг 1: честное «не умею»
-    # перед кирпичиком): просьба СПОСОБНОСТИ («считай римские числа»),
-    # которой у системы нет, отвечает точным названием пробела —
-    # не безликим запасным отказом; спрос копится в реестре
-    # не-умений (data/cantdo.json), из просьб вырастают кандидаты
-    # на новые кирпичики (петля «пробел → сама пишу → сама проверяю
-    # → сама принимаю», этап 123). Идёт после игры (живая ветвь
-    # действия уже ответила бы — поиграй не пробел) и до оглядки:
-    # честный пробел умения точнее встречаемости слов; фраза-зона
-    # закрывается (пробел умения — не слепая зона знания).
-    cant = cantdo.reply(phrase, state)
-    if cant is not None:
-        return cant[0], cant[1], cant[2], "не-умение"
+    # Группа ветвей восприятия и действия (гигиена этапа 174,
+    # прецедент — reflection.py этапа 173): кросс-модальный поиск
+    # (этап 153), звук (89), зрение (74), видео (86), игра (101)
+    # и не-умение (122) — одним кирпичиком agi/core/perceive.py;
+    # порядок ветвей и тексты ответов не изменились (детали —
+    # в докстроке модуля). Идёт после выслушивания (назвали
+    # картинку («кот1 это кот») — знание уже написано, вопрос о ней
+    # видит его), до обратной цепочки (увиденный класс точнее
+    # оглядки по встречаемости слов) — то же место порядка.
+    perceived = perceive.reply(phrase, state)
+    if perceived is not None:
+        return perceived
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)

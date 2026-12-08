@@ -71,7 +71,7 @@ from pathlib import Path
 
 from checklib import expect, flat, run_program
 
-from agi.core import blueprints, cantdo, composite, mind, sandbox
+from agi.core import blueprints, cantdo, composite, mind, sanstext, sandbox
 from agi.core.state import AppState
 
 
@@ -149,7 +149,9 @@ def check_make_unit() -> None:
                count.ask("посчитай буквы в слове мир"), tuple)
            and len(count.ask("посчитай буквы в слове мир")) == 3)
     # Протокол песочницы: фраза глазами кирпичика — render(*кортеж).
-    seen = sandbox.Sandbox._phrase(count, "посчитай буквы в слове мир")
+    # Гигиена этапа 174: кирпичик текстов живёт в sanstext (тексты
+    # перенесены дословно, прежний Sandbox._phrase — там же).
+    seen = sanstext.phrase(count, "посчитай буквы в слове мир")
     expect("петля: разбор идёт в render целиком",
            seen is not None and seen[0] == "текст"
            and seen[1] == ("буквы", "в слове", "мир")

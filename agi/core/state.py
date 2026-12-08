@@ -36,6 +36,7 @@ from .owngoals import OwnGoals
 from .predict import Predictor
 from .reach import Fresh
 from .selfpredict import SelfPredictor
+from .sensepredict import SensePredictor
 from .sandbox import Sandbox
 from .scripts import Scripts
 from .slowmap import SlowMap
@@ -168,6 +169,20 @@ class AppState:
         self.branchpredict = (BranchPredictor() if ram
                               else BranchPredictor(
                                   path=paths.branchpredict_path()))
+        # Предсказатель восприятия: порядок событий чувств в
+        # data/sensepredict.json (этап 174, разрыв 7 — шаг 5): четвёртый
+        # предсказатель опыта, предмет — ПОТОК ВОСПРИЯТИЯ. События
+        # файлов опыта («текст», «картинка», …), кадров видео («смена»,
+        # «продолжение») и отрезков звука («громче», «тише», «тишина») —
+        # один поток единого опыта: перед каждым событием честный
+        # прогноз по прошлому событию, после — сверка и учёт порядка.
+        # Способность расти от опыта впервые выходит ЗА ПРЕДЕЛЫ ТЕКСТА;
+        # чтение файлов и сам поток восприятия прогноз не меняет
+        # (зеркало, не руль). Модель переживает перезапуск своим файлом;
+        # консолидации журнала нет (журнал — текст диалога).
+        self.sensepredict = (SensePredictor() if ram
+                             else SensePredictor(
+                                 path=paths.sensepredict_path()))
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают

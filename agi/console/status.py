@@ -108,6 +108,16 @@ def cmd_status(args: str, state: AppState) -> str:
                 state.branchpredict.status_line())]
             if state.branchpredict.total() else []
         ),
+        # Этап 174 (предсказатель восприятия): четвёртая растущая мера —
+        # сколько событий ЧУВСТВ предсказано заранее (файлы опыта,
+        # кадры видео, отрезки звука — один поток единого опыта):
+        # рост способности впервые ЗА ПРЕДЕЛАМИ ТЕКСТА. Событий не
+        # было — тишина, как у речи.
+        *(
+            ["— предсказание восприятия: {}".format(
+                state.sensepredict.status_line())]
+            if state.sensepredict.total() else []
+        ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),

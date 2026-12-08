@@ -68,6 +68,11 @@ def read_sound(path: Path, stamp: Tuple[int, float],
         path.name,
         (path.name, heard.total_ms, heard.heard_ms, heard.windows),
         heard.levels, heard.segments, heard.pauses)
+    # Этап 174 (предсказатель восприятия): громче/тише/ровно/тишина —
+    # события отрезков звука по порядку границы (прогноз каждого
+    # следующего события строится до его раскрытия). Порог тишины —
+    # тот же SILENCE_LEVEL, что у живого разбора слуха.
+    state.sensepredict.sound_events(heard)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, heard), []
 

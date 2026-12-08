@@ -67,7 +67,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from ..system import files
 from ..system.files import PathLike
-from . import blueprints, cantdo, sandboxload
+from . import blueprints, cantdo, sanstext, sandboxload
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .blueprint import Blueprint
@@ -78,15 +78,11 @@ if TYPE_CHECKING:  # только для подсказок типов — ци�
 # летописи и снятие не-умения звучат один раз, не на каждом старте.
 Crafted = Tuple[types.ModuleType, int, bool]
 
-
-def _checks_word(count: int) -> str:
-    """«Проверка» в творительном падеже после числа: 1 проверкой,
-    2–4 проверками, 5+ проверок (смотри всё число: 21 проверкой)."""
-    if count % 100 in (11, 12, 13, 14):
-        return "проверками"
-    if count % 10 == 1:
-        return "проверкой"
-    return "проверками"
+# Тексты ответов песочницы (источник с числом проверок, фраза глазами
+# кирпичика, ответ по виду, пример-подсказка, честный отказ) — свой
+# модуль (гигиена этапа 174, прецедент reflection.py этапа 173):
+# sanstext.reason / phrase / answer / example / refused; тексты
+# перенесены дословно, вызовы — sanstext.<имя>.
 
 
 class Sandbox:
@@ -182,11 +178,11 @@ class Sandbox:
         self._ensure()
         # 1. Принятые кирпичики: фраза их предмета.
         for subject, (module, green) in list(self._mounted.items()):
-            found = self._phrase(module, phrase)
+            found = sanstext.phrase(module, phrase)
             if found is None:
                 continue
-            return (self._answer(module, subject, green, found),
-                    self._reason(subject, green), "уверен")
+            return (sanstext.answer(module, subject, green, found),
+                    sanstext.reason(subject, green), "уверен")
         # 2. Проба чертежей: фраза, которую чертёж узнаёт сам.
         for blueprint in blueprints.ALL:
             if blueprint.subject in self._mounted:
@@ -194,20 +190,20 @@ class Sandbox:
             probe = self._probe(blueprint)
             if probe is None:
                 continue
-            found = self._phrase(probe, phrase)
+            found = sanstext.phrase(probe, phrase)
             if found is None:
                 continue
             made = self.make(blueprint, state)
             if made is None:
-                return self._refused(blueprint)
+                return sanstext.refused(blueprint)
             module, green, _fresh = made
             return ("Такой способности у меня не было — написала "
                     "кирпичик сама: «{}», проверки зелёные: {} из {}. "
                     "{}".format(blueprint.subject, green,
                                 len(blueprint.checks),
-                                self._answer(module, blueprint.subject,
-                                             green, found)),
-                    self._reason(blueprint.subject, green), "уверен")
+                                sanstext.answer(module, blueprint.subject,
+                                                green, found)),
+                    sanstext.reason(blueprint.subject, green), "уверен")
         # 3. Просьба способности, у которой есть чертёж.
         subject = cantdo.ask_subject(phrase)
         blueprint = blueprints.find(subject) if subject else None
@@ -215,7 +211,7 @@ class Sandbox:
             return None
         made = self.make(blueprint, state)
         if made is None:
-            return self._refused(blueprint)
+            return sanstext.refused(blueprint)
         module, green, fresh = made
         if fresh:
             text = ("Такой способности у меня не было — и я написала "
@@ -223,14 +219,14 @@ class Sandbox:
                     "Теперь спросите «{}» — вычислю своим кирпичиком."
                     .format(blueprint.subject, green,
                             len(blueprint.checks),
-                            self._example(blueprint)))
+                            sanstext.example(blueprint)))
         else:
             text = ("«{}» — моя способность: кирпичик я написала сама, "
                     "проверки зелёные ({} из {}). Спросите «{}» — "
                     "вычислю.".format(blueprint.subject, green,
                                       len(blueprint.checks),
-                                      self._example(blueprint)))
-        return text, self._reason(blueprint.subject, green), "уверен"
+                                      sanstext.example(blueprint)))
+        return text, sanstext.reason(blueprint.subject, green), "уверен"
 
     def unmake(self, subject: str) -> bool:
         """Снимает способность: размонтирует и удаляет файл. True / False.
@@ -290,84 +286,9 @@ class Sandbox:
         program = getattr(mounted[0], "PROGRAM", None)
         return tuple(program) if program else None
 
-    def _reason(self, subject: str, green: int) -> str:
-        """Источник ответа кирпичика: живое число зелёных проверок."""
-        return "мой новый кирпичик «{}», проверен {} {}".format(
-            subject, green, _checks_word(green))
-
-    @staticmethod
-    def _phrase(module: types.ModuleType,
-                phrase: str) -> Optional[Tuple[str, str, str]]:
-        """Фраза глазами кирпичика: (вид, разбор, текст ответа) / None.
-
-        Три протокола семейств кирпичиков (этап 129: каталог вырос
-        до третьего семейства — счёт, у каждого свой честный разбор):
-        - числа (римские, позиционные): expression(phrase) ->
-          (a, op, b), ответ render(a, op, b) с переводом сторон;
-        - текст (регистр, переворот): ask(phrase) -> предмет-строка,
-          ответ render(предмет) с преобразованием рядом;
-        - составная просьба (шифр Цезаря — этап 128: предмет + число
-          способа; подсчёт — этап 129: носитель счёта + фраза-носитель
-          + предмет): ask(phrase) -> кортеж значений, ответ
-          render(*кортеж) — состав кортежа свой у каждого семейства,
-          песочница честно передаёт его целиком.
-        None — фраза не про этот предмет: кирпичик не перехватывает
-        чужие просьбы и вопросы (изоляция семейств).
-        """
-        if hasattr(module, "expression"):
-            found = module.expression(phrase)
-            if found is None:
-                return None
-            a, op, b = found
-            return ("число", found, module.render(a, op, b))
-        subject = module.ask(phrase)
-        if subject is None:
-            return None
-        if isinstance(subject, tuple):
-            # Составная просьба: кортеж значений идёт в render
-            # целиком — состав у семейства свой (этап 129: обобщение
-            # протокола этапа 128 с двух значений на любую длину).
-            return ("текст", subject, module.render(*subject))
-        return ("текст", subject, module.render(subject))
-
-    @staticmethod
-    def _answer(module: types.ModuleType, subject: str, green: int,
-                found: Tuple[str, str, str]) -> str:
-        """Текст ответа кирпичика по виду фразы (число / текст).
-
-        Числа честно показывают перевод сторон («XIV это 14, VI
-        это 6 — …»), текст — преобразование рядом («Мир заглавными —
-        МИР»); заголовок называет кирпичик и живое число проверок.
-        """
-        kind, _parsed, rendered = found
-        if kind == "число":
-            return "Мой кирпичик «{}» вычислил: {}".format(
-                subject, rendered)
-        return rendered
-
-    @staticmethod
-    def _example(blueprint: "Blueprint") -> str:
-        """Предметный пример-подсказка после принятия кирпичика.
-
-        Этап 124 (каталог растёт): «Теперь спросите …» — пример
-        ОБЯЗАН быть про предмет чертежа (римским — «сколько будет
-        XIV + VI», двоичным — «переведи из двоичной 101»), иначе
-        подсказка двоичной способности зовёт спросить римские —
-        подсказка лжёт. Пример — данные чертежа (пример вопроса,
-        который кирпичик узнает): у римского и двоичного задан
-        в модуле чертежа константой EXAMPLE.
-        """
-        return getattr(blueprint, "example", "") or "сколько будет XIV + VI"
-
-    def _refused(self, blueprint: "Blueprint") -> Tuple[str, str, str]:
-        """Честный отказ: проверки не зелёные — не принимаю."""
-        return ("Я попыталась написать кирпичик «{}» сама, но мои "
-                "проверки на нём не стали зелёными — не принимаю его "
-                "в себя: способность с красными проверками была бы "
-                "выдумкой о себе.".format(blueprint.subject),
-                "мой кирпичик «{}» не прошёл проверки".format(
-                    blueprint.subject),
-                "не уверен")
+    # Тексты ответов (_reason, _phrase, _answer, _example, _refused)
+    # живут в sanstext.py — гигиена этапа 174 (прецедент reflection.py);
+    # тексты перенесены дословно, класс зовёт их без self.
 
     def _write_and_load(self, blueprint: "Blueprint"
                         ) -> Optional[Tuple[types.ModuleType, int]]:

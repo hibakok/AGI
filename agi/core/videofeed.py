@@ -82,6 +82,11 @@ def read_video(path: Path, stamp: Tuple[int, float],
         (path.name, watched.total, watched.watched, watched.step,
          watched.skipped),
         watched.scenes, watched.vectors)
+    # Этап 174 (предсказатель восприятия): смена и продолжение сцен —
+    # события потока чувств по кадрам ПО ПОРЯДКУ (прогноз каждого
+    # следующего события строится до его раскрытия — модель не видит
+    # будущего кадра). Чтение и сами сцены прогноз не меняет.
+    state.sensepredict.video_events(watched)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, watched), []
 
