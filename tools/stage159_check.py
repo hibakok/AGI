@@ -69,15 +69,15 @@ def check_bricks() -> None:
     """Кирпичи: паритет кода и функций, честная неприменимость."""
     from agi.core import synbricks
 
-    expect("синтез 159: словарь вырос до 20 кирпичей",
-           len(synbricks.BRICKS) == 20, str(len(synbricks.BRICKS)))
+    expect("синтез 159: словарь вырос (20 на этапе 159 — минимум)",
+           len(synbricks.BRICKS) >= 20, str(len(synbricks.BRICKS)))
     ok = True
     for name, (fn, code) in sorted(synbricks.BRICKS.items()):
         compiled = eval(compile(code, "<кирпич>", "eval"))
         for probe in PROBES:
             if fn(probe) != compiled(probe):
                 ok = False
-    expect("синтез 159: паритет 20 кирпичей", ok,
+    expect("синтез 159: паритет всех кирпичей", ok,
            "код и живые функции совпадают на всех пробах")
     # Арифметика честно неприменима (None — не выдумка).
     from agi.core.synbricks import (
@@ -202,10 +202,15 @@ def check_generational() -> None:
     from agi.core import synbricks, synthesis
 
     new_names = ("сумма чисел", "разность чисел", "произведение чисел",
-                 "частное чисел", "остаток чисел")
+                 "частное чисел", "остаток чисел",
+                 # Этап 162 добавил предикаты — они тоже НЕ входят
+                 # в словарь этапа 159 (15 кирпичей), исключаем и их:
+                 # иначе ложная «равные слова» решала бы примеры.
+                 "равные слова", "одинаковые первые",
+                 "одинаковые последние")
     past = {name: synbricks.BRICKS[name] for name in synbricks.BRICKS
             if name not in new_names}
-    expect("синтез 159: словарь прошлого — 15 кирпичей",
+    expect("синтез 159: словарь прошлого этапа — без арифметики",
            len(past) == 15, str(len(past)))
     examples = [
         [("2 3", "5"), ("20 30", "50")],
@@ -283,7 +288,7 @@ def check_speed() -> None:
     spent = time.perf_counter() - start
     expect("синтез 159: полный уровень 3 — честное число",
            found is None and spent < 1.0,
-           "{:.0f} мс на полный перебор 20 кирпичей".format(
+           "{:.0f} мс на полный перебор словаря".format(
                spent * 1000))
 
 
