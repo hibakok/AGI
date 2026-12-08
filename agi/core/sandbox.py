@@ -61,14 +61,13 @@ AGI.md, этаж 6 «Собственный код» — столп миссии
 """
 from __future__ import annotations
 
-import importlib.util
 import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from ..system import files
 from ..system.files import PathLike
-from . import blueprints, cantdo
+from . import blueprints, cantdo, sandboxload
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .blueprint import Blueprint
@@ -252,6 +251,22 @@ class Sandbox:
         """
         return self._registry
 
+    def program_of(self, subject: str) -> Optional[Tuple[str, ...]]:
+        """Программа синтезированного кирпичика: базовые имена / None.
+
+        Бутстрап синтеза (этап 158): способность, найденная поиском
+        из примеров, становится КИРПИЧЕМ нового поиска — мышлению
+        нужен её рецепт. Только синтезированные модули несут PROGRAM
+        (кортеж имён врождённых кирпичей, build пишет программу
+        развёрнутой); у врождённых чертежей программы нет — None.
+        """
+        self._ensure()
+        mounted = self._mounted.get(subject)
+        if mounted is None:
+            return None
+        program = getattr(mounted[0], "PROGRAM", None)
+        return tuple(program) if program else None
+
     def _reason(self, subject: str, green: int) -> str:
         """Источник ответа кирпичика: живое число зелёных проверок."""
         return "мой новый кирпичик «{}», проверен {} {}".format(
@@ -339,7 +354,7 @@ class Sandbox:
             path = self._path / blueprints.file_name(blueprint)
             if not files.write_text(path, source):
                 return None
-            module = self._import(path, blueprint.subject)
+            module = sandboxload.import_from(path, blueprint.subject)
         else:
             module = self._execute(source, blueprint.subject)
         if module is None:
@@ -360,9 +375,9 @@ class Sandbox:
         if self._path is None:
             return None
         path = self._path / blueprints.file_name(blueprint)
-        if not path.exists() or not self._marked(path):
+        if not path.exists() or not sandboxload.marked(path):
             return None
-        module = self._import(path, blueprint.subject)
+        module = sandboxload.import_from(path, blueprint.subject)
         if module is None:
             return None
         green, _total = self._verify(module, blueprint)
@@ -389,9 +404,9 @@ class Sandbox:
                 names = []
             for name in names:
                 path = folder / name
-                if not self._marked(path):
+                if not sandboxload.marked(path):
                     continue
-                module = self._import(path, name)
+                module = sandboxload.import_from(path, name)
                 subject = getattr(module, "SUBJECT", None) if module else None
                 blueprint = blueprints.find(subject) if subject else None
                 if blueprint is None or \
@@ -448,41 +463,14 @@ class Sandbox:
         """
         return blueprint.probe()
 
+    # Загрузка кирпичиков (исполнение, импорт, маркер) живёт в
+    # sandboxload (гигиена этапа 158: потолок строк методики);
+    # тонкая обёртка оставлена старым вызовам мастерской (этап 137
+    # зовёт Sandbox._execute(box, код, имя) — прежняя сигнатура).
     def _execute(self, source: str,
                  name: str) -> Optional[types.ModuleType]:
         """Исполняет код в новый модуль (ОЗУ, без файла)."""
-        try:
-            module = types.ModuleType("кирпичик_{}".format(name))
-            exec(compile(source, "кирпичик {}".format(name), "exec"),
-                 module.__dict__)
-            return module
-        except Exception:  # битый код чертежа не роняет мышление
-            return None
-
-    def _import(self, path: PathLike,
-                name: str) -> Optional[types.ModuleType]:
-        """Импортирует модуль из файла (настоящий путь файла)."""
-        try:
-            spec = importlib.util.spec_from_file_location(
-                "кирпичик_{}".format(name), str(path))
-            if spec is None or spec.loader is None:
-                return None
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module
-        except Exception:  # битый файл не роняет песочницу
-            return None
-
-    @staticmethod
-    def _marked(path: PathLike) -> bool:
-        """Правда ли, что файл — СВОЙ кирпичик (маркер первой строки)."""
-        head = files.read_text(path)
-        if head is None:
-            return False
-        for line in head.splitlines()[:2]:
-            if line.startswith(blueprints.MARK):
-                return True
-        return False
+        return sandboxload.execute(source, name)
 
 
 def reply(phrase: str, state: "AppState") -> Optional[Tuple[str, str, str]]:
