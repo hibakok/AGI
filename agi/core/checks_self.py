@@ -249,7 +249,9 @@ def check_limits() -> Check:
     ok = ok and "Вывод (моё мышление):" in answer \
         and "Знание (моя память):" in answer \
         and "Восприятие (папка опыта):" in answer
-    ok = ok and "ровно два факта" in flat \
+    # Этап 161: предел вывода — цепочка до chainthink.MAX_DEPTH фактов
+    # поиском пути (было «ровно два факта» — потолок снят разрывом 6).
+    ok = ok and "цепочку до" in flat \
         and "{} соседа".format(analogy.MIN_PEERS) in flat \
         and "только с {}".format(analogy.AUTO_COMMIT_PEERS) in flat
     ok = ok and "0 фактов" in flat and "0 уроков" in flat

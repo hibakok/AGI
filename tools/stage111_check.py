@@ -86,8 +86,13 @@ def check_limits_unit() -> None:
     expect("пределы: граница названа без выдумки",
            "дальше — не знаю" in answer and "без выдумки" in answer)
     flat_answer = flat(answer)
-    expect("пределы: вывод из ровно двух фактов",
-           "ровно два факта" in flat_answer)
+    # Этап 161 обновил границу: цепочка до MAX_DEPTH фактов поиском
+    # пути (было «ровно два факта» — починено по прецеденту этапа 143:
+    # устаревшая проверка честно правится под новое поведение).
+    from agi.core import chainthink
+    expect("пределы: вывод — цепочка фактов числом потолка",
+           "цепочку до {} факт".format(chainthink.MAX_DEPTH)
+           in flat_answer)
     expect("пределы: свидетели и вписывание числом",
            "2 соседа" in flat_answer and "только с 3" in flat_answer)
     expect("пределы: одна операция счёта",
