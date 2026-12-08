@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Реестр синтезированных способностей: чтение, запись, забвение (этапы 156, 160).
+"""Реестр синтезированных способностей: чтение, запись, забвение (этапы 156, 160, 164).
 
 Гигиена лимита строк методики (прецедент — synmake.py из synthesis.py,
 этап 158): synthesis.py упёрся в потолок 500 строк ростом этапа 160
@@ -12,6 +12,10 @@
 Этап 160 добавил путь «назад»: _forget — забвение опровергнутой
 записи (снятая программа не воскрешается перезапуском). Запись, чтение
 и забвение живут здесь рядом — один реестр, один модуль.
+
+Этап 164 — деревья выбора: программа может быть кортежем из трёх
+кортежей «(условие, ветвь-да, ветвь-нет)»; JSON хранит её списками,
+tuplify (synbranch) возвращает кортежи, валидация имён рекурсивна.
 
 Модуль знает кирпичи (synbricks.BRICKS — фильтр незнакомых имён при
 восстановлении) и сборщик чертежа (synmake.build); ни про фразу,
@@ -44,13 +48,15 @@ def _write(path, data: dict) -> None:
         pass
 
 
-def remember(state, subject: str, program: Tuple[str, ...],
-              examples: List[Tuple[str, str]]) -> None:
+def remember(state, subject: str, program, examples) -> None:
     """Сохраняет программу в реестр (переживает перезапуск).
 
     Путь берётся из песочницы состояния (registry): проверки
     и ОЗУ-состояния чужой опыт не пишут. Неудачная запись не роняет
-    ветвь: способность живёт в этой встрече (ОЗУ).
+    ветвь: способность живёт в этой встрече (ОЗУ). Этап 164:
+    программа может быть ДЕРЕВОМ выбора — JSON не знает кортежей,
+    дерево пишется списками (tuplify при восстановлении возвращает
+    кортежи — та же форма, что нашёл поиск).
     """
     path = state.sandbox.registry_path()
     if path is None:
@@ -89,21 +95,41 @@ def restore(sandbox, path) -> None:
     пересобирается (build) и монтируется тем же путём (make без
     state — восстановление не событие роста, летопись не шумит).
     Битая запись пропускается честно: одна испорченная способность
-    не роняет остальные.
+    не роняет остальные. Этап 164: запись может быть ДЕРЕВОМ выбора
+    (списки после JSON) — tuplify возвращает кортежи, валидация
+    имён рекурсивна (имена условия и обеих ветвей обязаны быть
+    врождёнными кирпичами — самодостаточность записи).
     """
     from .synbricks import BRICKS
     from .synmake import build
+
+    def _valid(node) -> bool:
+        """Имена узла — врождённые кирпичи (дерево или список)."""
+        if isinstance(node, str):
+            return node in BRICKS
+        return all(_valid(one) for one in node)
 
     data = _read(path)
     for subject in sorted(data):
         entry = data[subject]
         try:
-            program = tuple(entry["program"])
+            program = _tuplify(entry["program"])
             examples = [(one, two) for one, two in entry["examples"]]
             if not program or len(examples) < 2:
                 continue
-            if any(name not in BRICKS for name in program):
+            if not _valid(program):
                 continue  # кирпич незнаком (словарь менялся) — честно мимо
             sandbox.make(build(subject, program, examples))
         except Exception:  # битая запись не роняет восстановление
             continue
+
+
+def _tuplify(node) -> Optional[tuple]:
+    """Узел реестра к кортежам: дерево / линейный кортеж / None.
+
+    JSON хранит кортежи списками; tuplify (synbranch) возвращает
+    кортежи — форму, которую нашёл поиск (linear или дерево).
+    """
+    from .synbranch import tuplify
+
+    return tuplify(node)
