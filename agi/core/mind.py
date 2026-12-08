@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, cantdo, chainthink, cinemind, composite, countlearn, crossmodal, factanswer, facts, fieldmind, gameplay, lessonreply, numbers, passage, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, soundmind, stated, synthesis, text, topics, triples, visionmind, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -57,7 +57,7 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
 
     Вид — короткое имя источника («урок», «правило», «факт», «сводка»,
     «журнал», «рефлекс» или «запасной»); он нужен объяснению конфликтов
-    (см. _also_matched). Полный порядок источников (этапы 1–166,
+    (см. _also_matched). Полный порядок источников (этапы 1–167,
     та же последовательность, что и вызовы ниже) — константа
     mindorder.ORDER_DOC (гигиена этапа 166: длинное описание порядка
     переехало в свой модуль по прецеденту mindimports; ДОКУМЕНТАЦИЯ
@@ -65,9 +65,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     Кратко: точное (урок, правило, карта незнания, автобиография,
     сводка, журнал) -> количество -> кирпичики -> формы слов ->
     синоним по форме -> роли -> опечатка/форма урока -> выводы
-    (наследование, 2 факта, цепной, обратный, «почему») -> выслушивание
-    -> поиск по смыслу (кросс-модальный, зрение, видео, оглядка) ->
-    рефлексы -> поле -> знакомые слова/аналогия -> запасной.
+    (наследование, 2 факта, цепной, обратный, «почему», «докажи»)
+    -> выслушивание -> поиск по смыслу (кросс-модальный, зрение,
+    видео, оглядка) -> рефлексы -> поле -> знакомые слова/аналогия
+    -> запасной.
     Наученное пользователем главнее вычисленного; доказанное выводом —
     главнее выслушиваемого.
     """
@@ -292,6 +293,20 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     why = whythink.reply(state.memory, phrase)
     if why is not None:
         return why[0], why[1], why[2], "факт"
+    # Доказательство (этап 167, разрыв 6 разбора): «докажи что X это
+    # Y» — просьба показать путь целиком: «Доказательство: мой вывод
+    # из N фактов» с построчной лестницей и итогом «что и требовалось
+    # доказать». Идёт сразу после «почему» (один граф знания, третий
+    # вопрос о пути: «что» — вывод, «почему» — причина, «докажи» —
+    # доказательство) и ДО выслушивания: до фикса этапа 167 фраза
+    # писалась мусором «докажи что москва = место» (маркер речи
+    # в начале субъекта — не определение с этапа 167), отравляя чужие
+    # ветви («что является местом» показывала мусор соседом). Выведенный
+    # путь фразу не закрывает (no_answer: зона живёт до научения прямым
+    # фактом).
+    proof = proofthink.reply(state.memory, phrase)
+    if proof is not None:
+        return proof[0], proof[1], proof[2], "факт"
     # Выслушивание определений (этап 57, ступень R5 — шаг 1: знание
     # без команды): «москва это столица россии», сказанное обычной
     # фразой, само становится знанием с источником «из разговора»
