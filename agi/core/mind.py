@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, chainthink, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -395,30 +395,16 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
             return (reflex.respond(phrase),
                     "врождённый рефлекс «{}»".format(reflex.name),
                     "скорее уверен", "рефлекс")
-    # Ассоциативное поле (этап 150, ревизия R20): «чем похожи X и Y»,
-    # «с чем связано X» — спрос точен: после рефлексов, до знакомых слов.
-    alike = fieldmind.reply(phrase, state)
-    if alike is not None:
-        return alike[0], alike[1], alike[2], "ассоциации"
-    # Знакомые слова — слабее рефлексов (этап 12), только при знакомых.
-    word_reply = wordfacts.word_reply(phrase, state)
-    if word_reply is not None:
-        return word_reply[0], word_reply[1], word_reply[2], "факт"
-    # Вывод по аналогии (этап 33): незнакомое слово стоит в одном списке
-    # с ключами одного признака («города = москва париж берлин» + факты
-    # о москва/париж — «возможно, и берлин — столица?»); помечен «вывод
-    # по аналогии», фразу не закрывает (no_answer) — зовёт научить факт.
-    hypothesis = analogy.phrase_reply(phrase, state.memory,
-                                      exclude=state.counterexamples.words())
-    if hypothesis is not None:
-        return hypothesis[0], hypothesis[1], hypothesis[2], "факт"
-    # Знание по смыслу (этап 152): запасной ответ честен, но опыт уже
-    # связывает слова фразы со знакомыми — сосед по полю делится тем,
-    # что знает («вывод, не факт»); после аналогии (её вывод главнее),
-    # до запасного: молчать при живом смысле нечестно.
-    by_meaning = wordfacts.meaning_reply(phrase, state)
-    if by_meaning is not None:
-        return by_meaning[0], by_meaning[1], by_meaning[2], "факт"
+    # Группа ветвей смысла по опыту (гигиена этапа 179, прецедент —
+    # perceive.py этапа 174: группа ветвей переехала целиком): поле
+    # ассоциаций (этап 150), нейро-основа опыта (этап 179 — «что
+    # рядом по смыслу с X» соседями обучаемых векторов), знакомые
+    # слова (этап 12), аналогия (этап 33) и знание по смыслу
+    # (этап 152) — одним кирпичиком associations.reply; порядок
+    # ветвей и тексты ответов не изменились.
+    experienced = associations.reply(phrase, state)
+    if experienced is not None:
+        return experienced
     return fallback(phrase), "ничего не подошло — запасной ответ", "не уверен", "запасной"
 
 
@@ -469,6 +455,7 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
             and stated.statement(phrase) is None \
             and not fieldmind.is_question(phrase) \
             and not crossmodal.is_question(phrase) \
+            and not embedmind.is_question(phrase) \
             and synapply.reply(phrase, state) is None \
             and gapthink.gap_question(phrase) is None:
         return "\n".join(_answers_for(parts, state)), \

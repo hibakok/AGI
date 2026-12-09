@@ -253,6 +253,18 @@ def predict_path() -> Path:
     return data_dir() / "predict.json"
 
 
+def embed_path() -> Path:
+    """Файл нейро-основы опыта: data/embed.json (этап 179).
+
+    Обучаемая модель смысла: векторы слов (входные и выходные),
+    индекс продолжений и счётчики честной меры. Запись ленивая
+    (не чаще, чем раз в FLUSH_EVERY реплик, и при прощании) — файл
+    вырос до сотен килобайт; модель переживает перезапуск
+    (см. agi/core/embed.py).
+    """
+    return data_dir() / "embed.json"
+
+
 def selfpredict_path() -> Path:
     """Файл модели себя: data/selfpredict.json (этап 172).
 

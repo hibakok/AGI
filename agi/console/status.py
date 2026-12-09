@@ -118,6 +118,16 @@ def cmd_status(args: str, state: AppState) -> str:
                 state.sensepredict.status_line())]
             if state.sensepredict.total() else []
         ),
+        # Этап 179 (нейро-основа опыта): ПЯТАЯ растущая мера — и первый
+        # ОБЧАНАЕМЫЙ механизм (векторы слов обновляются ошибкой
+        # предсказания градиентным шагом, не подсчётом совпадений):
+        # те же три честных числа, что у предсказателя, плюс словарь
+        # модели и своя речь (шаг 2 — ученик слышит собственные
+        # ответы). Реплик и ответов не было — тишина.
+        *(
+            ["— нейро-предсказание: {}".format(state.embed.status_line())]
+            if state.embed.total() or state.embed.own_count() else []
+        ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
         ),
