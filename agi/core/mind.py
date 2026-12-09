@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, chainthink, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gapthink, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, stated, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, chainthink, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gapthink, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -360,6 +360,22 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     perceived = perceive.reply(phrase, state)
     if perceived is not None:
         return perceived
+    # Свободное применение способностей (этап 176, честный остаток
+    # этапа 175): «сколько букв в слове стол» при ПРИНЯТОЙ
+    # способности «посчитай буквы» отвечалась запасным отказом —
+    # способность, которая у системы ЕСТЬ, была недостижима
+    # естественной речью (живая проба сессии по коду). Вопрос
+    # связывается со своей программой по СМЫСЛУ корней («сколько
+    # БУКВ…» — корень «букв» совпал с корнем слова предмета
+    # «посчитай БУКВЫ»), программа применяется к материалу,
+    # ответ называет источник и предмет применения. Идёт после
+    # группы восприятия (знание о «стол» главнее вычисления над
+    # «стол») и до обратной цепочки (применение точнее оглядки):
+    # свободный вопрос естественнее запасного пути, но глупее
+    # знания.
+    applied = synapply.reply(phrase, state)
+    if applied is not None:
+        return applied[0], applied[1], applied[2], "кирпичик"
     reverse = facts.reverse_lookup(phrase, state)
     if reverse is not None:
         reply, reason, confidence = facts.reverse_reply(*reverse)
@@ -448,6 +464,7 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
             and stated.statement(phrase) is None \
             and not fieldmind.is_question(phrase) \
             and not crossmodal.is_question(phrase) \
+            and synapply.reply(phrase, state) is None \
             and gapthink.gap_question(phrase) is None:
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"
