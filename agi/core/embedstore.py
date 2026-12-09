@@ -9,14 +9,16 @@
 
 Формат файла: {"dim": D, "vocab": [слова], "in": [[векторы]],
 "out": [[векторы]], "follows": {слово: {слово: встречи}},
-счётчики (в том числе "own" — свои ответы, "sense" — события
-восприятия, этап 181)}. Веса при записи квантуются четырьмя знаками
-(честная потеря точности названа: файл — сотни килобайт при полном
-словаре). Битый JSON, чужая размерность, чужой формат — пустая
-модель: потеря файла не роняет программу, худшее — нейро-основа
-выучится заново из живой речи (тихие ошибки, прецедент — все
-хранилища). Отсутствующие счётчики старого файла читаются нулями
-(эволюция формата, не слом).
+счётчики (в том числе "sense" — события восприятия, этап 181;
+"own" — {hits, tried, total} модель себя, этап 187: слияние
+selfpredict в нейро-основу; старый файл с целым "own" читается
+нулями — эволюция формата, не слом)}. Веса при записи квантуются
+четырьмя знаками (честная потеря точности названа: файл — сотни
+килобайт при полном словаре). Битый JSON, чужая размерность, чужой
+формат — пустая модель: потеря файла не роняет программу, худшее —
+нейро-основа выучится заново из живой речи (тихие ошибки, прецедент
+— все хранилища). Отсутствующие счётчики старого файла читаются
+нулями (эволюция формата, не слом).
 """
 from __future__ import annotations
 
@@ -36,7 +38,7 @@ _CURIOUS_CAP = 256
 def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          vec_out: List[List[float]], follows: Dict[str, Dict[str, int]],
          hits: int, tried: int, total: int, pairs: int,
-         own: int = 0, sense: int = 0,
+         sense: int = 0, own: Optional[Dict[str, int]] = None,
          curious: Optional[Dict[str, int]] = None) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -45,7 +47,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
     оборот реплики. Неудача тихая: модель живёт дальше в ОЗУ.
     Поле "curious" — слова удивления нейро-основы (этап 182, шаг 4
     столпа «Обучаемая основа»: ошибка предсказания как голос
-    любопытства); старый файл без поля читается пустым.
+    любопытства); поле "own" — счётчики модели себя (этап 187):
+    {hits, tried, total}; старый файл без полей читается пустым.
     """
     files.write_text(
         path,
@@ -56,7 +59,9 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "out": [[round(value, 4) for value in row] for row in vec_out],
             "follows": {word: dict(row) for word, row in follows.items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
-            "own": own, "sense": sense,
+            "own": dict(own) if own else {"hits": 0, "tried": 0,
+                                          "total": 0},
+            "sense": sense,
             "curious": dict(curious) if curious else {}},
             ensure_ascii=False, sort_keys=True))
 
@@ -97,11 +102,22 @@ def load(path: PathLike, dim: int,
                     for other, count in row.items()):
                 follows[word] = dict(row)
     counters = {}
-    for name in ("hits", "tried", "total", "pairs", "own", "sense"):
+    for name in ("hits", "tried", "total", "pairs", "sense"):
         value = data.get(name)
         if isinstance(value, int) and not isinstance(value, bool) \
                 and value >= 0:
             counters[name] = value
+    # Счётчики модели себя (этап 187): {hits, tried, total} — целые
+    # числа; старое поле-число (тихая учёба этапа 179) и чужой мусор
+    # читаются нулями (эволюция формата, не слом).
+    own = {"hits": 0, "tried": 0, "total": 0}
+    raw_own = data.get("own")
+    if isinstance(raw_own, dict):
+        for name in ("hits", "tried", "total"):
+            value = raw_own.get(name)
+            if isinstance(value, int) and not isinstance(value, bool) \
+                    and value >= 0:
+                own[name] = value
     # Слова удивления (этап 182): {слово: промахов} — целые числа,
     # потолок EMBED_CURIOUS_CAP честен и файлу (чужой мусор
     # отбрасывается, как у curiosity таблиц этапа 171).
@@ -119,7 +135,7 @@ def load(path: PathLike, dim: int,
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
             "pairs": counters.get("pairs", 0),
-            "own": counters.get("own", 0),
+            "own": own,
             "sense": counters.get("sense", 0),
             "curious": curious}
 
@@ -127,7 +143,8 @@ def load(path: PathLike, dim: int,
 def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
-            "hits": 0, "tried": 0, "total": 0, "pairs": 0, "own": 0,
+            "hits": 0, "tried": 0, "total": 0, "pairs": 0,
+            "own": {"hits": 0, "tried": 0, "total": 0},
             "sense": 0, "curious": {}}
 
 

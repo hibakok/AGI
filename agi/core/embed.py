@@ -22,12 +22,13 @@ embedtrain.py, данные и честные протоколы — здесь)
 его встреч, а не только из прямых соседей.
 
 Единый ученик слышит ТРИ потока одной валютой векторов (шаг 2
-столпа: речь, свои ответы этапа 179, поток восприятия этапа 181 —
-цепочки контекста честно разделены, та же тихая учёба без меры).
-Этап 182 (шаг 4 столпа): ошибка предсказания стала ГОЛОСОМ
-ЛЮБОПЫТСТВА — слово, чью встречу модель предсказывала плохо
-при живом опыте, копится материалом собственной цели
-(_note_surprise / curious / owngoals.WHY_EMBED).
+столпа: речь, поток восприятия этапа 181 — цепочки контекста честно
+разделены; собственные ответы — этап 187: модель себя ownmodel
+слилась сюда, её протокол с мерой живёт в own.ownmodel). Этап 182
+(шаг 4 столпа): ошибка предсказания стала ГОЛОСОМ ЛЮБОПЫТСТВА —
+слово, чью встречу модель предсказывала плохо при живом опыте,
+копится материалом собственной цели (_note_surprise / curious /
+owngoals.WHY_EMBED).
 
 Честные границы:
 - словарь с потолком VOCAB_CAP; веса — дробные с квантованием
@@ -44,7 +45,7 @@ import math
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import embedstore, embedtrain, morph, text
+from . import embedstore, embedtrain, morph, ownmodel, text
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
 # (тот же состав, что у предсказателя этапа 170) ПЛЮС слова вопросной
@@ -161,12 +162,12 @@ class Embed:
         self._hits = 0
         # Последние смысловые слова речи — контекст следующего прогноза.
         self._last: List[str] = []
-        # Последние смысловые слова СОБСТВЕННОГО ответа — контекст
-        # обучения на своей речи (шаг 2: потоки честно разделены).
-        self._own_tail: List[str] = []
-        # Сколько ответов самой программы услышала модель (тихая
-        # учёба без меры: не экзамен, а материал).
-        self._own_count = 0
+        # Модель себя (этап 187, шаг 6в столпа «Обучаемая основа»):
+        # слияние табличного предсказателя собственных ответов
+        # (selfpredict.py, этап 172) в единый обучаемый субстрат —
+        # протокол с мерой живёт в ownmodel.OwnModel, словарь и градиент
+        # общие с речью (один ученик на все потоки опыта).
+        self.own = ownmodel.OwnModel(self)
         # Последние смысловые слова ПОТОКА ВОСПРИЯТИЯ — контекст
         # обучения на чувствах (этап 181: третья цепочка, потоки
         # разделены честно — речь, свои ответы, восприятие).
@@ -218,24 +219,36 @@ class Embed:
         if self._total % FLUSH_EVERY == 0:
             self._save()
 
-    def heard_answer(self, reply: str) -> None:
-        """Услышал собственный ответ: тихая учёба без меры (шаг 2).
-
-        Единый ученик слушает и СЕБЯ (собственные ответы тоже опыт;
-        ребёнок учится, слыша свою речь). Тот же градиентный кирпичик,
-        своя цепочка контекста ответов; мера НЕ считается: материал,
-        не экзамен. Ответы со спросом о смысле не учатся — ветвь
-        не кормит сама себя своими догадками.
+    def content(self, phrase: str) -> List[str]:
+        """Смысловые слова фразы — публичный кирпичик для учеников
+        над моделью (модель себя ownmodel, поток восприятия embedsense):
+        одна чистка слов на все потоки, без повторения логики.
         """
-        if DEMAND_MARK in text.normalize(reply):
-            return
-        words = _content(reply)
-        if not words:
-            return
-        self._own_count += 1
-        self._trainer.learn_stream(self, self._own_tail, words)
-        self._own_tail = words[-embedtrain.CONTEXT:]
+        return _content(phrase)
+
+    def teach(self, context: List[str], words: List[str]) -> None:
+        """Учит поток слов контекстом — публичный кирпичик двигателя
+        для учеников над моделью (модель себя ownmodel): тот же
+        градиентный шаг, что живая речь, тем же двигателем. Протокол
+        порядка честен живому обороту: контекст (хвост ответа + слово
+        вопроса) уже услышан речью (hear реплики идёт раньше) — слово
+        вопроса уже в словаре, и пара «вопрос -> ответ» не теряется.
+        """
+        self._trainer.learn_stream(self, context, words)
         self._dirty = True
+
+    def touch(self) -> None:
+        """Отмечает модель изменённой (счётчики учеников растут — файл
+        отстаёт; сохранение остаётся ленивым, раз в FLUSH_EVERY)."""
+        self._dirty = True
+
+    def is_demand(self, phrase: str) -> bool:
+        """Фраза спрашивает о смысле — не опыт для модели (DEMAND_MARK).
+
+        Спрос К модели не есть опыт ДЛЯ модели: ветвь смысла не кормит
+        сама себя своими догадками (тот же принцип, что у hear).
+        """
+        return DEMAND_MARK in text.normalize(phrase)
 
     def hear_words(self, words: List[str]) -> None:
         """Услышал поток слов (восприятие, этап 181): тихая учёба.
@@ -378,14 +391,9 @@ class Embed:
         """Сколько слов живёт в модели (для проверок потолка)."""
         return len(self._words)
 
-    def own_count(self) -> int:
-        """Сколько собственных ответов услышала модель (шаг 2, тихая
-        учёба; для «статуса» и проверок — мера материала, не точности)."""
-        return self._own_count
-
     def sense_count(self) -> int:
         """Сколько событий восприятия услышала модель (этап 181,
-        тихая учёба; мера материала, не точности — как own_count)."""
+        тихая учёба; мера материала, не точности — как у речи)."""
         return self._sense_count
 
     def curious(self) -> List[Tuple[str, int]]:
@@ -429,16 +437,17 @@ class Embed:
         return list(self._words)
 
     def status_line(self) -> str:
-        """Строка для «статуса»: три честных числа, словарь и своя речь.
+        """Строка для «статуса»: три честных числа, словарь, чувства.
 
         Доля не печатается как «качество»: молчание — не промах
         (то же правило честности, что у предсказателя этапа 170).
         Этап 181: поток восприятия — третий материал (тихая учёба),
-        число рядом с собственной речью. Реплик и ответов не было —
-        пустая строка: статус не шумит.
+        число рядом с мерой речи. Этап 187: собственные ответы —
+        своя строка «предсказание себя» (own.status_line), здесь
+        их дублировать нечестно. Реплик и событий не было — пустая
+        строка: статус не шумит.
         """
-        if not self._total and not self._own_count \
-                and not self._sense_count:
+        if not self._total and not self._sense_count:
             return ""
         line = ""
         if self._total:
@@ -446,14 +455,8 @@ class Embed:
                     "{}; слов со смыслом: {})".format(
                         self._hits, self._tried, self._total,
                         len(self._words)))
-            if self._own_count:
-                line += "; своих ответов услышала: {}".format(
-                    self._own_count)
         else:
             line = "слов со смыслом: {}".format(len(self._words))
-            if self._own_count:
-                line += "; своих ответов услышала: {}".format(
-                    self._own_count)
         if self._sense_count:
             line += "; событий восприятия услышала: {}".format(
                 self._sense_count)
@@ -474,7 +477,7 @@ class Embed:
         embedstore.save(self._path, self._words, self._vec_in,
                         self._vec_out, self._follows, self._hits,
                         self._tried, self._total, self._trainer.pairs,
-                        self._own_count, self._sense_count,
+                        self._sense_count, self.own.pack(),
                         self._curiosity)
 
     def _load(self) -> None:
@@ -495,6 +498,6 @@ class Embed:
         self._tried = data["tried"]
         self._total = data["total"]
         self._trainer.pairs = data["pairs"]
-        self._own_count = data["own"]
         self._sense_count = data["sense"]
+        self.own.restore(data["own"])
         self._curiosity = data["curious"]

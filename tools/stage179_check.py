@@ -350,14 +350,21 @@ def check_caps_and_determinism() -> None:
 
 
 def check_own_answers_learned() -> None:
-    """Шаг 2: собственные ответы — тоже материал единого ученика."""
+    """Шаг 2: собственные ответы — тоже материал единого ученика.
+
+    Этап 187 (шаг 6в столпа «Обучаемая основа»): тихая учёба
+    heard_answer слилась в протокол модели себя (embed.own.done) —
+    собственные ответы учат ту же нейро-основу С МЕРОЙ «предсказание
+    себя» (прогноз до мышления, сверка после): один ученик, одна
+    валюта векторов.
+    """
     state = _fresh_state()
     repl_turn("москва это столица россии", state)
     repl_turn("париж это столица франции", state)
     expect(
-        "нейро: свой ответ услышан (материал, не экзамен)",
-        state.embed.own_count() == 2,
-        str(state.embed.own_count()))
+        "нейро: свой ответ услышан (теперь с мерой себя)",
+        state.embed.own.total() == 2,
+        str(state.embed.own.total()))
     expect(
         "нейро: слова своего ответа живут в словаре",
         state.embed.knows("запомнил"),
@@ -367,9 +374,9 @@ def check_own_answers_learned() -> None:
         state.embed.total() == 2,
         str(state.embed.total()))
     expect(
-        "нейро: статус честен про свою речь",
-        "своих ответов услышала" in state.embed.status_line(),
-        state.embed.status_line())
+        "нейро: статус честен про свои ответы (своя строка)",
+        "предсказал себе заранее" in state.embed.own.status_line(),
+        state.embed.own.status_line())
 
 
 def check_live_program() -> None:

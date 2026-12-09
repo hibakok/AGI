@@ -254,17 +254,6 @@ def embed_path() -> Path:
     return data_dir() / "embed.json"
 
 
-def selfpredict_path() -> Path:
-    """Файл модели себя: data/selfpredict.json (этап 172).
-
-    Модель порядка слов СОБСТВЕННЫХ ответов «слово -> {следующее: вес}»
-    и счётчики честной меры (ответов всего, прогнозов, попаданий):
-    модель себя учится на живых ответах и на журнале прошлых встреч,
-    переживает перезапуск (см. agi/core/selfpredict.py).
-    """
-    return data_dir() / "selfpredict.json"
-
-
 def branchpredict_path() -> Path:
     """Файл модели ветвей: data/branchpredict.json (этап 173).
 
