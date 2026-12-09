@@ -19,15 +19,16 @@ EMBED_CURIOUS_DEMAND, owngoals.set_from_curiosity слышит голос
 1. УДИВЛЕНИЕ КОПИТСЯ НА ПРОМАХАХ: слово непредсказанной реплики —
    кандидат; угаданное и молчание — не удивление;
 2. ТОЧНОСТЬ ВЕКТОРНОГО ГОЛОСА: промах НЕ на любом слове — только
-   на слове, чью встречу модель оценила хуже всего (прогноз называл
-   других, а пришло это слово); пример ниже — «музыка»/«флейта»
-   в контексте речевых связей, где «дельфин» предсказан хорошо;
+   на слове вне прогноза. Этап 186 (глубина 3): коллокация одной
+   фразы («флейта -> играет») выучивается сразу и предсказывается —
+   сюрприз честно остаётся у слова при МЕНЯЮЩИХСЯ продолжениях
+   («флейта» — начало фраз, никогда ничьё продолжение), а фраза
+   с предсказанным словом не удивляет никого;
 3. ПОРОГ ЧЕСТЕН: один промах — шум, два — закономерность
    (прецедент CURIOSITY_DEMAND таблиц этапа 171);
 4. ГОЛОС ГЛАВНЕЕ ТАБЛИЦ: голос нейро-основы слышится первым —
-   «столица» становится целью с причиной «интерес модели», когда
-   таблицы удивились тем же словом (живой сценарий этапа 171
-   отвечает НОВОЙ причиной, той же петлёй);
+   «люблю» (этап 186: слово при меняющихся продолжениях в мнениях)
+   становится целью с причиной «интерес модели», той же петлёй;
 5. ПРИЧИНА ЧЕСТНА: баннер называет свою причину («моя нейро-модель
    смысла N раз ошибалась в этом слове»), не подменяя речь;
    причина у цели одна и не переименовывается; чужая причина
@@ -101,40 +102,49 @@ def check_vector_voice_honest() -> None:
     """Голос векторов слышит СВОЮ ошибку: промах на слове, не на реплике."""
     from agi.core import embed
 
-    # Модель знает морскую речь; сюрпризные реплики про флейту.
+    # Этап 186 (глубина 3): коллокация внутри одной фразы
+    # («флейта -> играет») выучивается сразу — фраза с ТЕМ ЖЕ
+    # продолжением («флейта играет тихо») больше не промах
+    # (модель честно предсказывает второе слово). Непредсказанным
+    # остаётся слово при МЕНЯЮЩИХСЯ продолжениях: «флейта» — начало
+    # фраз, никогда ничьё продолжение. Спутники — по одному промаху:
+    # порог не пройден (шум). Попадание не удивляет никого.
     state = _fresh_state()
     _teach_speech(state)
-    # Первая сюрпризная реплика: прогноз называл «море» — пришла «флейта».
     state.embed.hear("флейта играет музыку")
-    state.embed.hear("флейта играет тихо")
+    state.embed.hear("флейта поёт тихо")
     curious = dict(state.embed.curious())
     ok = curious.get("флейта") == 2
-    # Слово «играет» тоже дважды непредсказано — оно кандидат тоже
-    # (голос честен по каждому слову промаха; отличие от таблиц —
-    # не «любое слово реплики», а «слово вне прогноза»).
-    ok = ok and curious.get("играет") == 2
-    # «музыку» и «тихо» — по одному промаху: шум, порог не пройден.
-    ok = ok and "музыку" not in curious and "тихо" not in curious
+    ok = ok and all(curious.get(word, 0) < 2
+                    for word in ("играет", "музыку", "поёт", "тихо"))
+    # Попадание не удивляет: фраза с предсказанным продолжением
+    # («играет» — выученная коллокация «флейта») — знакомая.
+    state.embed.hear("флейта играет ноты")
+    again = dict(state.embed.curious())
+    ok = ok and again.get("флейта") == 2
+    ok = ok and "ноты" not in again
     expect("нейро-любопытство: голос векторов считает порог честно", ok,
-           str(curious))
+           str(again))
 
 
 def check_goal_from_embed_voice() -> None:
-    """Голос нейро-основы главнее таблиц: цель ставится с WHY_EMBED."""
+    """Голос нейро-основы ставит цель: WHY_EMBED (сценарий этапа 186)."""
     from agi.core.owngoals import WHY_EMBED, WHY_INTEREST
     from agi.core.state import AppState
 
     state = AppState(ram=True)
-    # Живой сценарий этапа 171: определения отвечены (спроса нет),
-    # речь вокруг «столица» непредвиденна — удивился ОДИН ученик
-    # (этап 185: голос таблиц ушёл вместе с предсказателем 170).
-    repl_turn("москва это столица россии", state)
-    repl_turn("париж это столица франции", state)
-    repl_turn("берлин это столица германии", state)
+    # Этап 186: городские определения предсказываются после одной
+    # реплики (коллокация из эха ответа) — честный сюрприс глубины 3
+    # «люблю» при меняющихся продолжениях (мнения; обоснование —
+    # stage171, check_curiosity_goal). Реплики мнений отвечены —
+    # зон спроса нет, голос модели работает в тишине спроса.
+    repl_turn("я люблю флейту", state)
+    repl_turn("я люблю море", state)
+    repl_turn("я люблю горы", state)
     ok = state.embed.curious()
     word = state.owngoals.set_from_curiosity(state)
-    ok = ok and word == "столица"
-    ok = ok and state.owngoals.demand("столица") == 2
+    ok = ok and word == "люблю"
+    ok = ok and state.owngoals.demand("люблю") == 2
     # Причина — интерес обучаемого субстрата (голос слышан первым).
     line = state.owngoals.line(state)
     ok = ok and "нейро-модель смысла 2 раза ошибалась" in line
@@ -191,12 +201,17 @@ def check_known_not_goal() -> None:
     from agi.core.state import AppState
 
     state = AppState(ram=True)
-    repl_turn("москва это столица россии", state)
-    repl_turn("париж это столица франции", state)
-    repl_turn("берлин это столица германии", state)
-    repl_turn("столица это главный город", state)  # факт о «столице»
+    # Этап 186: «люблю» набрал порог удивлений в мнениях (детали —
+    # check_goal_from_embed_voice), и у слова появился факт.
+    repl_turn("я люблю флейту", state)
+    repl_turn("я люблю море", state)
+    repl_turn("я люблю горы", state)
+    repl_turn("люблю это сильное чувство", state)  # факт у «люблю»
     # Сюрпризное слово с фактом — не цель (закрылось бы в ту же секунду).
-    ok = state.owngoals.set_from_curiosity(state) is None
+    ok = state.embed.curious() is not None
+    ok = ok and state.owngoals.set_from_curiosity(state) is None
+    ok = ok and state.owngoals.count() == 0
+    ok = ok and not state.owngoals.has("люблю")
     expect("нейро-любопытство: известное — не цель", ok,
            "слово с фактом пропущено кандидатом")
 
@@ -206,12 +221,14 @@ def check_loop_closes() -> None:
     from agi.core.state import AppState
 
     state = AppState(ram=True)
-    repl_turn("москва это столица россии", state)
-    repl_turn("париж это столица франции", state)
-    repl_turn("берлин это столица германии", state)
+    # Этап 186: «люблю» при меняющихся продолжениях (мнения —
+    # обоснование в check_goal_from_embed_voice).
+    repl_turn("я люблю флейту", state)
+    repl_turn("я люблю море", state)
+    repl_turn("я люблю горы", state)
     word = state.owngoals.set_from_curiosity(state)
-    ok = word == "столица" and state.owngoals.count() == 1
-    reply = repl_turn("столица это главный город", state)
+    ok = word == "люблю" and state.owngoals.count() == 1
+    reply = repl_turn("люблю это сильное чувство", state)
     ok = ok and "Моя цель выполнена" in reply
     ok = ok and state.owngoals.count() == 0
     expect("нейро-любопытство: петля «ошибка → цель → знание» замкнута",
@@ -226,25 +243,26 @@ def check_persistence() -> None:
     data = isolated_data_dir()
     try:
         state = AppState()
-        repl_turn("москва это столица россии", state)
-        repl_turn("париж это столица франции", state)
-        repl_turn("берлин это столица германии", state)
+        # Этап 186: «люблю» при меняющихся продолжениях (мнения).
+        repl_turn("я люблю флейту", state)
+        repl_turn("я люблю море", state)
+        repl_turn("я люблю горы", state)
         state.owngoals.set_from_curiosity(state)
         state.embed.flush()
         # Слова удивления — в файле embed.json, поле "curious".
         raw = json.loads(
             __import__("pathlib").Path(data, "embed.json").read_text(
                 encoding="utf-8"))
-        ok = raw.get("curious", {}).get("столица") == 2
+        ok = raw.get("curious", {}).get("люблю") == 2
         # Цель с причиной «интерес модели» — в owngoals.json.
         goals = json.loads(
             __import__("pathlib").Path(data, "owngoals.json").read_text(
                 encoding="utf-8"))
-        entry = goals.get("столица", {})
+        entry = goals.get("люблю", {})
         ok = ok and entry.get("why") == "интерес модели"
         # Рестарт: удивление переживает, цель переживает.
         fresh = AppState()
-        ok = ok and dict(fresh.embed.curious()).get("столица") == 2
+        ok = ok and dict(fresh.embed.curious()).get("люблю") == 2
         ok = ok and fresh.owngoals.count() == 1
         line = fresh.owngoals.line(fresh)
         ok = ok and "нейро-модель смысла 2 раза ошибалась" in line
@@ -270,19 +288,20 @@ def check_live_program() -> None:
 
     data = isolated_data_dir()
     try:
+        # Этап 186: «люблю» при меняющихся продолжениях (мнения).
         first = run_program(
-            "москва это столица россии\n"
-            "париж это столица франции\n"
-            "берлин это столица германии\n"
+            "я люблю флейту\n"
+            "я люблю море\n"
+            "я люблю горы\n"
             "выход\n").stdout
         ok = "Услышал" in first
         second = run_program("статус\nвыход\n").stdout
         # Цель из ошибки нейро-модели — в баннере с честной причиной.
-        ok = ok and "Моя цель — узнать, что такое «столица»" in second
+        ok = ok and "Моя цель — узнать, что такое «люблю»" in second
         ok = ok and "нейро-модель смысла" in second
         third = run_program(
-            "столица это главный город\nвыход\n").stdout
-        ok = ok and "Моя цель выполнена: «столица» — спасибо!" in third
+            "люблю это сильное чувство\nвыход\n").stdout
+        ok = ok and "Моя цель выполнена: «люблю» — спасибо!" in third
         expect("нейро-любопытство: живая петля трёх встреч", ok,
                "ошибка модели → цель → знание живой программой")
     finally:

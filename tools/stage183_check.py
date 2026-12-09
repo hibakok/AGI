@@ -75,7 +75,11 @@ def check_skill_words_link() -> None:
         "прочитай шиворот", [("мир", "РИМ"), ("лом", "МОЛ")])
     for _ in range(25):
         model.hear_words(words)
-    neighbors = model.neighbors("шиворот")
+    # Этап 186: сам-исключение цели чуть отодвинуло предмет от входов
+    # (самопара больше не притягивает их насильно) — ссылка жива
+    # в топ-8 словаря (замер: «мир» 6-й, «лом» 7-й), смотрим шире
+    # топ-5, не теряя смысла проверки: предмет видит СВОИ входы.
+    neighbors = model.neighbors("шиворот", 8)
     ok = ok_before and neighbors is not None
     ok = ok and ("мир" in neighbors or "лом" in neighbors)
     expect("бутстрап: слово предмета видит входы примеров соседями", ok,
