@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, facts, fieldmind, fieldprofile, relquestion, soundmind, text, visionmind
+from . import chain, cinemind, embedprofile, facts, fieldmind, fieldprofile, relquestion, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -262,6 +262,28 @@ def _remember_hint(word: str) -> str:
     return "Просто скажите мне: «{} это значение» — и я буду знать.".format(word)
 
 
+def _embed_profile_lines(word: str, state: AppState) -> List[str]:
+    """Строки профиля по нейро-основе: соседи-векторы и знание о них (этап 180).
+
+    Шаг 3 столпа «Обучаемая основа»: обучаемая модель смысла кормит
+    сводку — соседи-векторы показываются своим рядом («похожи по смыслу»),
+    сосед со знанием — и знание о нём (embedprofile.known_neighbours,
+    тот же тон, что у профиля поля). Пометка «вывод, не факт» — догадка
+    обобщением слабее знания; пусто — модель слова не знает, сводка
+    честно молчит о векторах (прежний текст без изменений).
+    """
+    near = embedprofile.neighbours(state, word)
+    if not near:
+        return []
+    lines = ["Похожи по смыслу (моя нейро-модель опыта): {} — вывод, "
+             "не факт.".format(", ".join("«{}»".format(other)
+                                          for other in near))]
+    for other, value in embedprofile.known_neighbours(state, word):
+        lines.append("Про похожего «{}» я знаю: {} = {}.".format(
+            other, other, value))
+    return lines
+
+
 def _profile_lines(word: str, state: AppState) -> List[str]:
     """Строки профиля понятия: соседи по полю и знание о них (этап 151).
 
@@ -344,15 +366,27 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # о них честно дописываются к «не знаю» (пометка «вывод, не факт»,
         # уверенность прежняя «не уверен» — ассоциация не знание). Поля
         # нет — текст прежний до буквы (регрессий старых сценариев нет).
+        # Этап 180 (шаг 3 столпа «Обучаемая основа»): тот же «не знаю»
+        # дописывается и профилем НЕЙРО-ОСНОВЫ — соседи-векторы и знание
+        # о них (похожесть контекстов, а не только прямые встречи);
+        # источники названы оба — человек видит, откуда догадка.
         profile = _profile_lines(word, state)
+        vectors = _embed_profile_lines(word, state)
         if not zone:
             lines = ["Про «{}» я пока ничего не знаю.".format(word)]
             lines += profile
+            lines += vectors
             lines.append(_remember_hint(word))
-            if not profile:
+            if not profile and not vectors:
                 return "\n".join(lines), reason + " — знания нет", "не уверен"
-            return "\n".join(lines), reason + " (ассоциации поля)", "не уверен"
-        if not profile:
+            notes = []
+            if profile:
+                notes.append("ассоциации поля")
+            if vectors:
+                notes.append("соседи нейро-основы")
+            return "\n".join(lines), \
+                reason + " ({})".format(" + ".join(notes)), "не уверен"
+        if not profile and not vectors:
             lines = ["Про «{}» я пока ничего не знаю — есть только слепые зоны "
                      "со словом:".format(word)]
             lines += zone
@@ -360,11 +394,17 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             return "\n".join(lines), reason + " (зоны)", "не уверен"
         lines = ["Про «{}» я пока ничего не знаю.".format(word)]
         lines += profile
+        lines += vectors
         lines.append("Слепые зоны со словом «{}»:".format(word))
         lines += zone
         lines.append(_remember_hint(word))
-        return "\n".join(lines), reason + " (зоны + ассоциации поля)", \
-            "не уверен"
+        notes = []
+        if profile:
+            notes.append("ассоциации поля")
+        if vectors:
+            notes.append("соседи нейро-основы")
+        return "\n".join(lines), \
+            reason + " (зоны + {})".format(" + ".join(notes)), "не уверен"
     sources = [name for name, lines in (
         ("факты", fact), ("связи", relation),
         ("факты по форме слова", by_form),
