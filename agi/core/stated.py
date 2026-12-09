@@ -217,7 +217,19 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
         guess = meaninglisten.guessed(phrase, state)
         if guess is None:
-            return None
+            # Этап 177: выслушивание связей-глаголов — фраза без
+            # связи «это» и без поддержки ролей («париж находится
+            # в франции»: глагольная связь, не определение). Связь
+            # узнаётся повтором структуры фраз (две фразы с общим
+            # внутренним куском) или разбирается сразу, если уже
+            # выучена; ни то ни другое — фраза кандидат, ответ None
+            # (фраза идёт обычным путём мышления, как раньше).
+            from . import relationlisten  # лениво: тот же прецедент opinion
+
+            heard_relation = relationlisten.heard(phrase, state)
+            if heard_relation is None:
+                return None
+            return heard_relation
         return _guess_reply(guess, state)
     x, y = sides
     key = triples.triple_key(x, y)

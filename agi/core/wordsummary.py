@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, facts, fieldmind, fieldprofile, soundmind, text, visionmind
+from . import chain, cinemind, facts, fieldmind, fieldprofile, relquestion, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -110,6 +110,22 @@ def _fact_lines(word: str, state: AppState) -> List[str]:
     reply, _, _ = facts.fact_reply(key, value, state, via,
                                    subject_question=True)
     return ["— " + line for line in reply.splitlines()]
+
+
+def _relation_lines(word: str, state: AppState) -> List[str]:
+    """Строки фактов-связей субъекта: «— париж — находится в — франции».
+
+    Этап 177 (связи-глаголы): записи «X R Y» — такое же знание о слове,
+    как факты и тройки «это», и сводка без них молчит о том, что
+    знает (живая проба этапа: «что ты знаешь про париж» при факте
+    «париж находится в франции» отвечала «ничего не знаю»). Кирпичик
+    relationlisten.subject_facts — один источник строк; пометка
+    «из разговора» — источник знания, тот же тон, что у фактов.
+    """
+    found = relquestion.subject_facts(word, state)
+    return ["— «{}» — {} — «{}» (из разговора)."
+            .format(word, " ".join(relation), value)
+            for relation, value in found]
 
 
 def _form_fact_lines(word: str, state: AppState) -> List[str]:
@@ -289,7 +305,7 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     список зон тем же текстом.
 
     Причина («почему») называет источники карты: «сводка о слове «кофе»
-    (факты + синонимы + правила + уроки + зоны)» — только присутствующие
+    (факты + связи + синонимы + правила + уроки + зоны)» — только присутствующие
     (факт по форме — «факты по форме слова»).
     Уверенность: прямой факт — «уверен», косвенное знание (включая факт
     по форме — догадка о слове) — «скорее
@@ -299,6 +315,11 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if word is None:
         return None
     fact = _fact_lines(word, state)
+    # Связи-глаголы (этап 177): факты «X R Y» — такое же знание о слове;
+    # раздел независим от фактов (у слова бывают и «это»-тройка,
+    # и связи — «париж это столица франции» + «париж находится
+    # в франции»).
+    relation = _relation_lines(word, state)
     # Формы слов (этап 47): точного факта нет — раздел фактов честно
     # пробует формы («столице» найдёт факт «столица»); точный факт
     # главнее — формы спрашиваются только без него.
@@ -316,7 +337,7 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     mention = [] if (fact or by_form) else _mention_lines(word, state)
     zone = _zone_lines(word, state)
     reason = "сводка о слове «{}»".format(word)
-    if not (fact or by_form or synonym or rule or lesson
+    if not (fact or relation or by_form or synonym or rule or lesson
             or experience or mention):
         # Профиль понятия (этап 151, шаг 2 столпа): прямого знания нет —
         # у слова всё равно есть смысл из опыта: соседи по полю и знание
@@ -345,7 +366,8 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         return "\n".join(lines), reason + " (зоны + ассоциации поля)", \
             "не уверен"
     sources = [name for name, lines in (
-        ("факты", fact), ("факты по форме слова", by_form),
+        ("факты", fact), ("связи", relation),
+        ("факты по форме слова", by_form),
         ("синонимы", synonym), ("правила", rule),
         ("уроки", lesson), ("опыт восприятия", experience),
         ("упоминания", mention), ("зоны", zone)) if lines]
@@ -356,6 +378,9 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     elif by_form:
         lines.append("Факты (по форме слова):")
         lines += by_form
+    if relation:
+        lines.append("Связи:")
+        lines += relation
     if synonym:
         lines.append("Синонимы:")
         lines += synonym

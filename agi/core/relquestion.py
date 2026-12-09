@@ -1,0 +1,275 @@
+# -*- coding: utf-8 -*-
+"""Вопросы по выученным связям: «где R X», «что R Y», «кто R Y» (этап 177).
+
+Вторая половина этапа 177 (первая — выслушивание связей, agi/core/
+relationlisten.py; гигиена лимита строк — разделение по прецеденту
+perceive.py этапа 174): фраза-высказывание выучивает связь повтором
+структуры, а ВОПРОС по этой связи отвечает знанием. Дороги — та же
+валюта, что у графа знания «это»-троек: «что» (вперёд), «что
+является» (назад), «почему» (причина), «докажи» (доказательство),
+«каких фактов не хватает» (мост) — теперь и связь-глагол: «где
+находится париж» — вперёд (значение факта субъекта), «что находится
+в франции» / «кто ест рыбу» — назад (субъекты фактов со значением).
+
+«Что» двусмысленно по словам («что ест кот» — вперёд, хвост
+субъект; «что ест рыбу» — назад, хвост значение): направление
+решает ЗНАНИЕ, не вопросное слово — сперва родная дорога вопросного
+слова, при пустоте вторая. Вопросное слово замещает предлог: «где
+находится париж» держит только первое слово связи («находится»),
+«что находится в франции» — полную («находится в»); совпадение
+по первому слову честно работает.
+
+Правила честности:
+
+- вопросное слово узнаётся СУЩЕСТВУЮЩИМИ словарями roleparse
+  (QUESTION_WORDS и ROLE_WORDS — ни одного нового ключевого слова);
+- знания нет ни в одну сторону — честный зов научить точной фразой;
+  зона живёт (причины «связи нет» в answerkind.no_answer — то же
+  правило, что у обратного вывода);
+- сводка о слове (wordsummary) видит факты-связи субъектом —
+  кирпичик subject_facts (один источник строк для «что ты знаешь
+  про X»: запись «X R Y» — такое же знание о слове, как факт
+  и тройка «это»).
+
+Кирпичики модуля (по методике: вход, выход, функция):
+
+- question_reply(phrase, state) -> (текст, причина, уверенность) /
+  None — вопрос по выученной связи (вперёд/назад/незнание);
+- subject_facts(word, state) -> [(связь, значение)] — факты-связи
+  субъекта для сводки о слове;
+- _relation_in_question(words, relations) -> связь в вопросе /
+  None — совпадение слов связи (полное или по первому слову).
+
+Модуль — ветвь мышления (как whythink/reversemind): знает память,
+текст, роли и склад связей (relationlisten); ни про консоль, ни про
+хранение путей не знает.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, List, Optional, Tuple
+
+from . import relationlisten, roleparse, text
+
+if TYPE_CHECKING:  # AppState — только аннотации: ветвь не тянет состояние
+    from .state import AppState
+
+
+def subject_facts(word: str, state: AppState) -> List[Tuple[Tuple[str, ...], str]]:
+    """Факты-связи субъекта: [(связь, значение)] по ключам «X R Y».
+
+    Скан ключей памяти, начинающихся с «X » и разбираемых известной
+    связью (relationlisten.parse_known): сводка о слове («что ты
+    знаешь про париж») видит записи связей, как видит факты и тройки
+    «это». Порядок — алфавит ключей памяти (как Memory.items):
+    детерминизм. Пусто — связей о слове нет.
+    """
+    word = text.normalize(word)
+    if not word:
+        return []
+    found: List[Tuple[Tuple[str, ...], str]] = []
+    for key, _value in state.memory.items():
+        if not key.startswith(word + " "):
+            continue
+        known = relationlisten.parse_known(key.split(), state.relations)
+        if known is None or known[0] != word:
+            continue
+        _subject, relation, value = known
+        found.append((relation, value))
+    return found
+
+
+def dispute_note(state, subject: str,
+                  relation: Tuple[str, ...]) -> str:
+    """Строка спора фактов-связей при записи: «Мои факты спорят: …» / «».
+
+    Спор — один субъект и одна связь, но РАЗНЫЕ значения: «париж
+    находится в франции» и «париж находится в италии» (обе записи —
+    разные ключи памяти; молчаливое перечисление в вопросе спором
+    не считается — спор называется в момент записи, как у «это»-троек
+    этапа 61: одна честность на всё знание). Одинаковое значение
+    (повтор фразы) — не спор: пустая строка. Порядок сторон — алфавит
+    ключей памяти (устойчив); вид знания помечен скобкой у не-фактов
+    (прецедент — triples.line).
+    """
+    from . import factkind  # лениво: метки вида у прямой зависимости
+
+    link = " ".join(relation)
+    subject = text.normalize(subject)
+    prefix = subject + " " + link + " "
+    sides: List[str] = []
+    values = set()
+    for key, _value in state.memory.items():
+        if not key.startswith(prefix) or len(key) <= len(prefix):
+            continue
+        value_part = key[len(prefix):]
+        values.add(text.normalize(value_part))
+        normalized = factkind.normalize(
+            state.memory.kind(key) or factkind.FACT)
+        if normalized == factkind.INFERENCE:
+            mark = " (мой вывод)"
+        elif normalized == factkind.TALK:
+            mark = " (из разговора)"
+        elif normalized == factkind.TEXT:
+            mark = " (из текста)"
+        elif factkind.is_file(normalized):
+            mark = " (из файла «{}»)".format(factkind.file_name(normalized))
+        else:
+            mark = ""
+        sides.append("«{}» — {} — «{}»{}".format(
+            subject, link, value_part, mark))
+    if len(values) < 2:
+        return ""
+    return (" Мои факты спорят: {} — какой из них верен?"
+            .format(" и ".join(sides)))
+
+
+def _relation_in_question(words: List[str], relations: "relationlisten.Relations"
+                          ) -> Optional[Tuple[Tuple[str, ...], int, List[str]]]:
+    """Связь в вопросе: (полная связь, совпавших слов, хвост) / None.
+
+    Вопросное слово замещает предлог: «где находится париж» держит
+    только первое слово связи («находится»), «что находится
+    в франции» — полную («находится в»). Совпадение ищется от
+    ПОЛНОЙ связи вниз (полное главнее); главнее длиннее совпадение,
+    при равных — более раннее (детерминизм). Позиция 0 — вопросное
+    слово, связь с него не начинается.
+    """
+    best: Optional[Tuple[Tuple[str, ...], int, List[str]]] = None
+    for relation in relations.list_relations():
+        for start in range(1, len(words)):
+            for size in range(len(relation), 0, -1):
+                if start + size > len(words):
+                    continue
+                if tuple(words[start:start + size]) != relation[:size]:
+                    continue
+                tail = words[start + size:]
+                if not tail:
+                    break
+                if best is None or size > best[1]:
+                    best = (relation, size, tail)
+                break
+    return best
+
+
+def question_reply(phrase: str, state: AppState
+                   ) -> Optional[Tuple[str, str, str]]:
+    """Вопрос по выученной связи: (текст, причина, уверенность) / None.
+
+    Дороги: «где R X» — вперёд (факты субъекта X при связи R);
+    «что R Y» / «кто R Y» — назад (факты со значением Y при связи R).
+    «Что» двусмысленно по словам («что ест кот» — вперёд, хвост
+    субъект; «что ест рыбу» — назад, хвост значение): направление
+    решает ЗНАНИЕ, не вопросное слово — сперва дорога вопросного
+    слова, при пустоте вторая (прецедент — двусмысленность
+    meaninglisten честно молчит, здесь память сама называет сторону).
+    Вопросное слово узнаётся существующими словарями roleparse
+    (QUESTION_WORDS и ROLE_WORDS — никаких новых ключей). Знания
+    нет ни в одну сторону — честный зов научить; зона живёт
+    (причины «связи нет» в no_answer, как у обратного вывода).
+    """
+    words = text.normalize(phrase).split()
+    while words and words[0] in roleparse.FILLERS:
+        words = words[1:]
+    if not words or words[0] not in roleparse.QUESTION_WORDS:
+        return None
+    found = _relation_in_question(words, state.relations)
+    if found is None:
+        return None
+    relation, _size, tail = found
+    tail_text = " ".join(tail)
+    role = roleparse.role_word(words[0]) or (
+        "что" if words[0] == "что" else None)
+    if role is None:
+        return None
+    forward = _forward_answer(tail_text, relation, state)
+    reverse = _reverse_answer(tail_text, relation, state)
+    if role == "где":
+        if forward is not None:
+            return forward
+        if reverse is not None:
+            return reverse
+    else:  # «что» / «кто»: назад — родная дорога, вперёд — запасная
+        if reverse is not None:
+            return reverse
+        if forward is not None:
+            return forward
+    return _unknown_reply(role, tail_text, relation)
+
+
+def _forward_answer(subject: str, relation: Tuple[str, ...],
+                    state: AppState) -> Optional[Tuple[str, str, str]]:
+    """Вперёд: факты субъекта X при связи R — значение без связи / None.
+
+    Скан ключей памяти, начинающихся с «X » и содержащих связь:
+    ключи-факты «X R Y» (значение Y — хвост ключа после связи).
+    Ответ называет связь и источник; факта нет — None (звон научить
+    строит question_reply, видевший обе дороги).
+    """
+    link = " ".join(relation)
+    subject = text.normalize(subject)
+    prefix = subject + " "
+    found: List[str] = []
+    for key, _value in state.memory.items():
+        if not key.startswith(prefix):
+            continue
+        rest = key[len(prefix):]
+        if not rest.startswith(link + " ") or len(rest) <= len(link) + 1:
+            continue
+        found.append(rest[len(link) + 1:])
+    if not found:
+        return None
+    listing = "; ".join("«{}»".format(one) for one in sorted(set(found)))
+    return ("«{}» — {} — {} (из разговора).".format(subject, link, listing),
+            "связь: где «{}» — {} из разговора".format(subject, link),
+            "скорее уверен")
+
+
+def _reverse_answer(value: str, relation: Tuple[str, ...],
+                    state: AppState) -> Optional[Tuple[str, str, str]]:
+    """Назад: субъекты фактов со значением Y при связи R / None.
+
+    Скан значений памяти: факт «X R Y» имеет значение Y и ключ,
+    кончающийся на «R Y» — субъект это начало ключа. Ответ
+    перечисляет субъектов; никого — None (звон научить строит
+    question_reply, видевший обе дороги).
+    """
+    link = " ".join(relation)
+    value = text.normalize(value)
+    suffix = " " + link + " " + value
+    found: List[str] = []
+    for key, fact_value in state.memory.items():
+        if text.normalize(fact_value) != value:
+            continue
+        if not key.endswith(suffix):
+            continue
+        subject = key[:len(key) - len(suffix)]
+        if subject:
+            found.append(subject)
+    if not found:
+        return None
+    listing = "; ".join("«{}»".format(one) for one in sorted(set(found)))
+    return ("{} {} «{}» (из разговора): {}.".format(
+        "Один" if len(set(found)) == 1 else "Несколько", link, value,
+        listing),
+        "связь: кто {} «{}» из разговора".format(link, value),
+        "скорее уверен")
+
+
+def _unknown_reply(role: str, tail: str,
+                   relation: Tuple[str, ...]) -> Tuple[str, str, str]:
+    """Честное незнание ни в одну сторону: зов научить точной фразой.
+
+    «где» зовёт фразу-факт субъекта («кот ест …»), «что»/«кто» — фразу
+    со значением («… ест рыбу»); причина «связи нет» — зона живёт
+    (no_answer), как у обратного вывода. Уверенность «не уверен» —
+    знание названо отсутствующим, не угадано.
+    """
+    link = " ".join(relation)
+    tail = text.normalize(tail)
+    if role == "где":
+        return ("Не знаю, где «{}» {} — скажите «{} {} …», и я "
+                "запомню.".format(tail, link, tail, link),
+                "связи нет: где «{}»".format(tail), "не уверен")
+    return ("Никого не знаю, кто {} «{}». Расскажите: «… {} {}» — "
+            "и вопрос сможет ответить.".format(link, tail, link, tail),
+            "связи нет: кто {} «{}»".format(link, tail), "не уверен")

@@ -36,6 +36,7 @@ from .opinion import Views
 from .owngoals import OwnGoals
 from .predict import Predictor
 from .reach import Fresh
+from .relationlisten import Relations
 from .selfpredict import SelfPredictor
 from .sensepredict import SensePredictor
 from .sandbox import Sandbox
@@ -138,6 +139,17 @@ class AppState:
         self.linkgoals = (LinkGoals(meter=self.loopmeter) if ram
                           else LinkGoals(path=paths.linkgoals_path(),
                                          meter=self.loopmeter))
+        # Склад связей-глаголов: фразы-кандидаты и выученные связи
+        # в data/relations.json (этап 177, столп единого пространства
+        # смысла — знания мира с отношениями): «париж находится
+        # в франции» выучивается без связи «это» — связь («находится
+        # в») понимается повтором структуры двух фраз, третья фраза
+        # разбирается сразу; вопросы «где находится X» / «что
+        # находится в Y» отвечаются по фактам связей. Склад
+        # переживает перезапуск (никакого ключевого слова: связь —
+        # то, что повторилось между сторонами).
+        self.relations = (Relations() if ram
+                          else Relations(path=paths.relations_path()))
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам

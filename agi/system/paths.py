@@ -118,6 +118,17 @@ def linkgoals_path() -> Path:
     return data_dir() / "linkgoals.json"
 
 
+def relations_path() -> Path:
+    """Файл склада связей-глаголов: data/relations.json (этап 177).
+
+    Связь-глагол («находится в», «ест») выучивается повтором
+    структуры фраз: общий внутренний кусок двух услышанных фраз
+    становится связью; фразы-кандидаты и выученные связи живут
+    здесь (см. agi/core/relationlisten.py).
+    """
+    return data_dir() / "relations.json"
+
+
 def bio_path() -> Path:
     """Файл летописи роста: data/bio.json (этап 108, ступень R15 — шаг 1).
 

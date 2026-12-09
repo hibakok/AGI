@@ -3,15 +3,15 @@
 Полный порядок источников ответа — документирован в _single_answer
 (то же место, что и сам порядок: комментарий не расходится с кодом).
 Кратко: точное (урок, правило, карта незнания, сводка, память
-разговора, факт, количества, формы слова/слов, синоним по форме,
-роли R4, опечатка, форма слов урока) -> выводы (наследование, вывод из
-2 фактов, цепной 161, обратный 163) -> выслушивание
-(этап 57, R5) -> кросс-модальный поиск (этап 153) -> зрение
-(этап 74, R7) -> видео (этап 86, R8) -> оглядка -> рефлексы ->
-ассоциативное поле (этап 150) -> знакомые слова, аналогия ->
-знание по смыслу (этап 152) -> запасной ответ. Наученное
-пользователем главнее вычисленного; доказанное выводом — главнее
-выслушиваемого.
+разговора, факт, вопросы по связям, количества, формы слова/слов,
+синоним по форме, роли R4, опечатка, форма слов урока) -> выводы
+(наследование, вывод из 2 фактов, цепной 161, обратный 163) ->
+выслушивание (этап 57, R5; связи-глаголы — этап 177) ->
+кросс-модальный поиск (этап 153) -> зрение (этап 74, R7) -> видео
+(этап 86, R8) -> оглядка -> рефлексы -> ассоциативное поле (этап
+150) -> знакомые слова, аналогия -> знание по смыслу (этап 152) ->
+запасной ответ. Наученное пользователем главнее вычисленного;
+доказанное выводом — главнее выслушиваемого.
 
 Если к фразе подошло несколько источников сразу, приоритет выбирает
 ответ, а причина дополнительно объясняет выбор: что ещё подошло
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, chainthink, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gapthink, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, chainthink, composite, countlearn, crossmodal, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -36,20 +36,11 @@ from .mindimports import (  # noqa: F401 — переэкспорт для ст�
     _lesson_reply, _matches, _priority_note, _split_composite, fallback,
     is_fallback, is_farewell, no_answer)
 
-
-def answered(phrase: str, state: AppState) -> bool:
-    """Есть ли теперь полный ответ на фразу (для закрытия слепых зон).
-
-    Кирпичик этапа 13 docs/ROADMAP.md. Правило — то же, что у слепых
-    зон (no_answer): фраза закрыта, если мышление нашло для неё полный
-    ответ — урок, правило, факт (с цепочками и синонимами) или рефлекс.
-    Запасной ответ и оглядка по знакомым словам фразу не закрывают:
-    она остаётся зоной, из которой вырастет урок. Так «запомни»
-    и «синоним» закрывают именно те зоны, которые начали отвечаться:
-    знание, закрывшее фразу, закрывает и её зону (console/remind.py,
-    close_answered).
-    """
-    return not no_answer(think_with_source(phrase, state)[1])
+# Гигиена этапа 177 (лимит строк, прецедент — перенос ветвей
+# lessonreply/answerwhy): предикат «фраза закрыта мышлением» переехал
+# в core/gaps.py — к своему правилу слепых зон; старый код и проверки
+# зовут mind.answered, имя продолжает работать (переэкспорт).
+answered = gaps.answered
 
 
 def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
@@ -57,7 +48,7 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
 
     Вид — короткое имя источника («урок», «правило», «факт», «сводка»,
     «журнал», «рефлекс» или «запасной»); он нужен объяснению конфликтов
-    (см. _also_matched). Полный порядок источников (этапы 1–167,
+    (см. _also_matched). Полный порядок источников (этапы 1–177,
     та же последовательность, что и вызовы ниже) — константа
     mindorder.ORDER_DOC (гигиена этапа 166: длинное описание порядка
     переехало в свой модуль по прецеденту mindimports; ДОКУМЕНТАЦИЯ
@@ -139,6 +130,17 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     answered_fact = factanswer.reply(phrase, state)
     if answered_fact is not None:
         return answered_fact
+    # Вопросы по выученным связям (этап 177, столп единого
+    # пространства смысла): «где находится париж» / «что находится
+    # в франции» — вопрос со связью-глаголом, выученной повтором
+    # структуры фраз (шестая дорога графа знания: вперёд по связи
+    # и назад по значению). Идёт сразу после прямого факта и до
+    # вычислений: вопрос о знании главнее вычислений над словами.
+    # Связь узнаётся складом выученных связей (relquestion), знания
+    # нет — честный зов научить, зона живёт (как у обратного вывода).
+    related = relquestion.question_reply(phrase, state)
+    if related is not None:
+        return related[0], related[1], related[2], "факт"
     # Простые количества (этап 56, ступень R3 — шаг 2): «сколько будет
     # 2+2» — вычислить, а не выдумать (источник «вычислено», уверенность
     # «уверен», фраза закрывается — не слепая зона). Идёт сразу после
@@ -475,6 +477,14 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
             ", ".join(note for _, note in others),
             _priority_note(kind, others),
         )
+    # Этап 177 (гигиена кандидатов связей): фраза, которую выслушивание
+    # связей запомнило кандидатом, но ДРУГОЙ кирпичик ответил по-настоящему
+    # (кирпичик, не-умение, вычисление — не no_answer), — не «неуслышанная»:
+    # кандидат уходит из склада. Кандидат — только то, что осталось без
+    # ответа (как слепая зона: одна философия на оба механизма научения —
+    # зона зовёт человека, кандидат ждёт повтора структуры).
+    if not no_answer(reason):
+        state.relations.forget(phrase)
     return reply, reason, confidence
 
 
