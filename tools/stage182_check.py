@@ -126,11 +126,12 @@ def check_goal_from_embed_voice() -> None:
 
     state = AppState(ram=True)
     # Живой сценарий этапа 171: определения отвечены (спроса нет),
-    # речь вокруг «столица» непредвиденна — удивились ОБЕ модели.
+    # речь вокруг «столица» непредвиденна — удивился ОДИН ученик
+    # (этап 185: голос таблиц ушёл вместе с предсказателем 170).
     repl_turn("москва это столица россии", state)
     repl_turn("париж это столица франции", state)
     repl_turn("берлин это столица германии", state)
-    ok = state.predict.curious() and state.embed.curious()
+    ok = state.embed.curious()
     word = state.owngoals.set_from_curiosity(state)
     ok = ok and word == "столица"
     ok = ok and state.owngoals.demand("столица") == 2
@@ -149,7 +150,9 @@ def check_reason_kept_one() -> None:
 
     state = AppState(ram=True)
     ok = state.owngoals.set_goal("коралл", 2, why=WHY_EMBED)
-    # Таблицы удивились сильнее — причина НЕ меняется (обязательство).
+    # Прежний голос таблиц удивился бы сильнее — причина НЕ меняется
+    # (обязательство этапа 182; WHY_INTEREST с этапа 185 — лишь
+    # легаси старых файлов, новых целей не ставит).
     state.owngoals.set_goal("коралл", 5, why=WHY_INTEREST)
     line = state.owngoals.line(state)
     ok = ok and "нейро-модель" in line and "речь" not in line.split("\n")[0]
