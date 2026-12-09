@@ -34,6 +34,7 @@ from .memory import Memory
 from .methodstats import MethodStats
 from .opinion import Views
 from .owngoals import OwnGoals
+from .pending import Pending
 from .predict import Predictor
 from .reach import Fresh
 from .relationlisten import Relations
@@ -150,6 +151,14 @@ class AppState:
         # то, что повторилось между сторонами).
         self.relations = (Relations() if ram
                           else Relations(path=paths.relations_path()))
+        # Подтверждения цепного вывода: фразы, которые вывод обещал словом
+        # («если верно — просто скажите мне: …»), в data/pending.json
+        # (этап 178, общий кирпичик для цепного «это»-вывода и цепного
+        # вывода по связям): повтор фразы после ответа выводом —
+        # подтверждение, выведенное становится фактом от слов человека;
+        # до этапа обещание было невыполнимым (повтор получал тот же
+        # вывод, факт не записывался). Склад переживает перезапуск.
+        self.pending = Pending() if ram else Pending(path=paths.pending_path())
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам

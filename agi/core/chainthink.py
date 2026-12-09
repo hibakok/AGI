@@ -36,6 +36,12 @@
   derive_reply);
 - фраза не закрывается (no_answer): зона живёт до научения, как у
   всех выводов (этапы 33, 49, 54, 55);
+- обещание подтверждения сдержано (этап 178, кирпичик pending):
+  ответ зовёт «если верно — просто скажите мне: „X это Y“» —
+  и ПОВТОР фразы теперь подтверждение: выведенное становится
+  фактом от слов человека (до этапа 178 повтор получал тот же
+  вывод, обещание было невыполнимым — живая проба тридцать
+  седьмой сессии);
 - кратчайший путь главнее: два пути доказывают то же — вывод один
   (первый по порядку обхода, прецедент derive);
 - потолки названы числами: DEPTH (сколько РЁБЕР-фактов в пути),
@@ -123,7 +129,8 @@ def used_facts(walked: List[Tuple[str, str, str]]) -> int:
 
 
 def reply(memory: Memory,
-          phrase: str) -> Optional[Tuple[str, str, str]]:
+          phrase: str,
+          state=None) -> Optional[Tuple[str, str, str]]:
     """Ответ «вывод из N фактов» на фразу-вопрос «X это Y»: (текст, причина, уверенность) / None.
 
     Фраза-вопрос — «X это Y» (тот же синтаксис, что у derive_reply:
@@ -135,6 +142,13 @@ def reply(memory: Memory,
     пометка «Вывод, не факт» и зов научить — та же валюта, что у
     вывода из 2 фактов (этап 55). None — фраза не «X это Y», пути
     нет или он за потолком.
+
+    Этап 178: повтор фразы после ответа — ПОДТВЕРЖДЕНИЕ (state.pending,
+    общий кирпичик с relthink): ответ звал «если верно — просто
+    скажите мне: „X это Y“», и повтор сдерживает обещание — выведенное
+    становится фактом от слов человека (вид «факт», та же честность,
+    что у подтверждения вывода по аналогии в stated). state=None —
+    без подтверждений (вызовы без состояния, проверки этапа 161).
     """
     key = text.normalize(phrase)
     index = triples._link_index(key)
@@ -142,9 +156,23 @@ def reply(memory: Memory,
         return None
     words = key.split()
     x, y = " ".join(words[:index]), " ".join(words[index + 1:])
+    if state is not None and state.pending.take(key):
+        # Подтверждение повтором (этап 178): обещание снято складом,
+        # фраза пришла словами человека — выведенное становится
+        # фактом (готовое знание не перезаписывается: факт уже есть —
+        # подтверждение честно называет его).
+        if memory.get_fact(triples.triple_key(x, y)) is None:
+            triples.set_triple(memory, x, y, factkind.FACT)
+        return ("Услышал и подтверждаю: «{}» — {} — «{}» — мой вывод "
+                "стал фактом от ваших слов.".format(x, triples.LINK, y),
+                "подтверждение цепного вывода: {} = {}".format(
+                    triples.triple_key(x, y), y),
+                "уверен")
     walked = path(memory, x, y)
     if walked is None or len(walked) < 2:
         return None
+    if state is not None:
+        state.pending.note(key)
     count = len(walked)
     steps = "\n".join(
         "— {}".format(triples.line(one, two, kind or factkind.FACT))

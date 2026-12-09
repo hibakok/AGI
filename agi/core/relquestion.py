@@ -198,29 +198,39 @@ def question_reply(phrase: str, state: AppState
 
 def _forward_answer(subject: str, relation: Tuple[str, ...],
                     state: AppState) -> Optional[Tuple[str, str, str]]:
-    """Вперёд: факты субъекта X при связи R — значение без связи / None.
+    """Вперёд: факты субъекта X при связях СЕМЕЙСТВА R — значения / None.
 
-    Скан ключей памяти, начинающихся с «X » и содержащих связь:
-    ключи-факты «X R Y» (значение Y — хвост ключа после связи).
-    Ответ называет связь и источник; факта нет — None (звон научить
+    Вопросное слово замещает предлог, и связей одного семейства
+    («находится в», «находится на») вопрос не различает: «где
+    находится лондон» спрашивает про место ЦЕЛИКОМ — видны все связи
+    семейства (первое слово связи), не только победитель алфавита
+    (гигиена этапа 178: подтверждённая цепью связь была невидима
+    вопросу — живая находка пробы этапа). Скан ключей памяти,
+    начинающихся с «X » и содержащих связь семейства (ключи-факты
+    «X R Y», значение Y — хвост ключа после связи). Ответ называет
+    каждую связь с её значением; факта нет — None (звон научить
     строит question_reply, видевший обе дороги).
     """
-    link = " ".join(relation)
     subject = text.normalize(subject)
     prefix = subject + " "
+    links = sorted(
+        " ".join(one) for one in state.relations.list_relations()
+        if one and one[0] == relation[0])
     found: List[str] = []
     for key, _value in state.memory.items():
         if not key.startswith(prefix):
             continue
         rest = key[len(prefix):]
-        if not rest.startswith(link + " ") or len(rest) <= len(link) + 1:
-            continue
-        found.append(rest[len(link) + 1:])
+        for link in links:
+            if rest.startswith(link + " ") and len(rest) > len(link) + 1:
+                found.append("{} — «{}»".format(link, rest[len(link) + 1:]))
+                break
     if not found:
         return None
-    listing = "; ".join("«{}»".format(one) for one in sorted(set(found)))
-    return ("«{}» — {} — {} (из разговора).".format(subject, link, listing),
-            "связь: где «{}» — {} из разговора".format(subject, link),
+    listing = "; ".join(sorted(set(found)))
+    return ("«{}» — {} (из разговора).".format(subject, listing),
+            "связь: где «{}» — семейство «{}» из разговора".format(
+                subject, relation[0]),
             "скорее уверен")
 
 
