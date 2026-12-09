@@ -218,8 +218,11 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
     None — фраза не вопрос-применение (нет «сколько», темы,
     материала или результат неприменим): мышление идёт обычным
-    порядком. Иначе — программа применена, ответ называет источник
-    и предмет применения, фраза закрывается (уверенность «уверен»).
+    порядком. Тема опознаётся корнем, при неудаче — векторами
+    смысла (этап 184, вторая половина петли компаундинга);
+    иначе — программа применена, ответ называет источник
+    и предмет применения, фраза закрывается (уверенность «уверен»
+    у корня, «скорее уверен» у векторной догадки).
     """
     words = _normalized(phrase)
     if not words or words[0] not in ASK_WORDS:
@@ -233,16 +236,45 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if sum(1 for word in words if word in ASK_WORDS) > 1:
         return None
     found = subject_of(words, state)
+    # Этап 184 — ВТОРАЯ половина петли компаундинга: смыслы ищут
+    # умения. Корневой разбор не нашёл темы — векторный голос
+    # нейро-основы подбирает предмет ПОХОЖЕСТЬЮ СМЫСЛА (synsense:
+    # «сколько ЗНАКОВ в слове стол» при живой «посчитай БУКВЫ» —
+    # «знаки» и «буквы» соседи по контекстам, косинус сверх порога).
+    # Голос вступает ТОЛЬКО после корня (две правды не спорят: корень
+    # — прямое совпадение, вектор — догадка обобщением; пометка
+    # «по смыслу» честно называет источник, уверенность ниже корневой
+    # — догадка, не совпадение).
+    vector_kind = False
+    if found is None:
+        from . import synsense
+
+        found = synsense.subject_of(words, state)
+        vector_kind = found is not None
     if found is None:
         return None
     subject, _root = found
     last_theme = _theme_index(words, state)
+    if vector_kind:
+        # Тема опознана вектором: материал — хвост после слова,
+        # опознавшего тему (сильнейший признак того же разбора).
+        for index, word in enumerate(words):
+            if word == _root:
+                last_theme = index
+                break
     material = material_of(words, last_theme)
     if not material or len(material.split()) > MATERIAL_CAP:
         return None
     result = apply(state, subject, material)
     if result is None:
         return None
+    if vector_kind:
+        return ("Мой кирпичик «{}» (нашла по СМЫСЛУ: «{}» и тема "
+                "способности — соседи в моей модели опыта), применён "
+                "к «{}»: {}.".format(subject, _root, material, result),
+                "мой кирпичик «{}»: применение по смыслу «{}» "
+                "(векторная догадка)".format(subject, _root),
+                "скорее уверен")
     return ("Мой кирпичик «{}» (найден поиском), применён "
             "к «{}»: {}.".format(subject, material, result),
             "мой кирпичик «{}»: свободное применение к «{}»".format(
