@@ -158,7 +158,13 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     # закрыта событием с благодарностью (одно правило закрытия на все
     # источники знания, прецедент — close_answered).
     closed_goals = state.owngoals.close_learned(state.memory)
-    if not closed and not closed_goals:
+    # Этап 175 (шаг 5 столпа единого пространства смысла — «поле
+    # в целях»): знание закрывает и СВЯЗЬ-ЦЕЛИ — понятия цели
+    # связались (прямым фактом или путём вывода в любую сторону),
+    # цель закрыта событием с благодарностью (то же правило закрытия
+    # на все источники знания; прецедент — close_learned).
+    closed_links = state.linkgoals.close_connected(state.memory)
+    if not closed and not closed_goals and not closed_links:
         return reply
     parts = []
     if closed:
@@ -167,6 +173,10 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     if closed_goals:
         parts.append("Моя цель выполнена: {} — спасибо!".format(
             ", ".join("«{}»".format(word) for word in closed_goals)))
+    if closed_links:
+        parts.append("Моя цель выполнена: {} — спасибо!".format(
+            ", ".join("связать «{}» и «{}»".format(x, y)
+                      for x, y in closed_links)))
     return reply + "\n" + " ".join(parts)
 
 

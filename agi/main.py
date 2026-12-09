@@ -104,10 +104,30 @@ def run() -> None:
     # правила честности; известные слова (с фактом) целями не бывают —
     # закрылись бы в ту же секунду.
     state.owngoals.set_from_curiosity(state)
+    # Этап 175 (шаг 5 столпа единого пространства смысла — «поле
+    # в целях»): тишина спроса и любопытства — голос СТРУКТУРЫ
+    # знания. Пара понятий с общим словом-мостом и без связи между
+    # ними («кот это зверь» + «пёс это зверь») становится целью
+    # «связать кот и пёс» — разрыв найден сам, без всякого вопроса
+    # пользователя; баннер зовёт узнать точную недостающую связь,
+    # и замкнувшаяся цель закрывается событием (прямым фактом или
+    # путём вывода — как цели-слова, одно правило на все источники
+    # знания). Спрос и интерес главнее: третий голос — самый тихий.
+    closed_links = state.linkgoals.close_connected(state.memory)
+    state.linkgoals.set_from_structure(state)
     goal = state.owngoals.line(state)
+    if not goal:
+        goal = state.linkgoals.line(state)
+    thanks = ""
     if closed_goals:
-        thanks = "Моя цель выполнена: {} — спасибо!".format(
-            ", ".join("«{}»".format(word) for word in closed_goals))
+        thanks += ("Моя цель выполнена: {} — спасибо!".format(
+            ", ".join("«{}»".format(word) for word in closed_goals)))
+    if closed_links:
+        part = "Моя цель выполнена: {} — спасибо!".format(
+            ", ".join("связать «{}» и «{}»".format(x, y)
+                      for x, y in closed_links))
+        thanks = (thanks + "\n" + part) if thanks else part
+    if thanks:
         goal = thanks + "\n" + goal if goal else thanks
     # Этап 99 (ступень R11 — шаг 2): напоминания по делу — темы, которые
     # спрашивали, закрылись знанием из другого источника (файл опыта,

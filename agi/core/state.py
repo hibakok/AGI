@@ -26,6 +26,7 @@ from .goals import Goals
 from .insights import Insights
 from .journal import Journal
 from .lessons import Lessons
+from .linkgoals import LinkGoals
 from .loopmeter import LoopMeter
 from .markers import Markers
 from .meets import Meets
@@ -121,6 +122,22 @@ class AppState:
         self.owngoals = (OwnGoals(meter=self.loopmeter) if ram
                          else OwnGoals(path=paths.owngoals_path(),
                                        meter=self.loopmeter))
+        # Связь-цели: разрыв структуры знания становится целью,
+        # в data/linkgoals.json (этап 175, шаг 5 столпа единого
+        # пространства смысла — «поле в целях»): пара понятий с общим
+        # словом-мостом и без связи между ними («кот это зверь» +
+        # «пёс это зверь») становится обязательством «связать кот
+        # и пёс» — без всякого спроса пользователя, изнутри самого
+        # знания; баннер зовёт узнать ТОЧНУЮ недостающую связь,
+        # замкнувшаяся цель закрывается событием с благодарностью
+        # (прямым фактом или путём вывода — как закрытие целей-слов,
+        # одно правило на все источники знания). meter — журнал петель
+        # (этап 139): оборот «разрыв структуры → цель → знание»
+        # меряется от постановки до замыкания, календарём через
+        # перезапуски.
+        self.linkgoals = (LinkGoals(meter=self.loopmeter) if ram
+                          else LinkGoals(path=paths.linkgoals_path(),
+                                         meter=self.loopmeter))
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам
