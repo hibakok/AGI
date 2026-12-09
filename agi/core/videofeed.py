@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from ..perception import video
+from . import embedsense
 from .passage import plural
 from .state import AppState
 
@@ -87,6 +88,11 @@ def read_video(path: Path, stamp: Tuple[int, float],
     # следующего события строится до его раскрытия — модель не видит
     # будущего кадра). Чтение и сами сцены прогноз не меняет.
     state.sensepredict.video_events(watched)
+    # Этап 181 (единый ученик, шаг 2 — вторая половина): имя папки,
+    # повторённое числом сцен, тихо кормит нейро-основу — сцены
+    # суть события времени, их порядок и повторяет ученик. Мера
+    # не считается (материал, не экзамен).
+    embedsense.hear_video(state, path.name, watched.scenes)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, watched), []
 

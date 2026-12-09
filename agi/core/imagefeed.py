@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from ..perception import features, image
+from . import embedsense
 from .state import AppState
 
 # Какие файлы — картинки ветви (переэкспорт реестра восприятия:
@@ -71,6 +72,11 @@ def read_image(path: Path, stamp: Tuple[int, float],
                      (path.name, picture.width, picture.height,
                       picture.total, picture.sampled),
                      vector)
+    # Этап 181 (единый ученик, шаг 2 — вторая половина): имя
+    # посмотренной картинки тихо кормит нейро-основу — векторы смысла
+    # растут и от потока чувств, не только от речи. Что увидели —
+    # о том и узнала модель; мера не считается (материал, не экзамен).
+    embedsense.hear_image(state, path.name)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, picture), []
 

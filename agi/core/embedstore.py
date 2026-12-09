@@ -9,11 +9,14 @@
 
 Формат файла: {"dim": D, "vocab": [слова], "in": [[векторы]],
 "out": [[векторы]], "follows": {слово: {слово: встречи}},
-счётчики}. Веса при записи квантуются четырьмя знаками (честная
-потеря точности названа: файл — сотни килобайт при полном словаре).
-Битый JSON, чужая размерность, чужой формат — пустая модель:
-потеря файла не роняет программу, худшее — нейро-основа выучится
-заново из живой речи (тихие ошибки, прецедент — все хранилища).
+счётчики (в том числе "own" — свои ответы, "sense" — события
+восприятия, этап 181)}. Веса при записи квантуются четырьмя знаками
+(честная потеря точности названа: файл — сотни килобайт при полном
+словаре). Битый JSON, чужая размерность, чужой формат — пустая
+модель: потеря файла не роняет программу, худшее — нейро-основа
+выучится заново из живой речи (тихие ошибки, прецедент — все
+хранилища). Отсутствующие счётчики старого файла читаются нулями
+(эволюция формата, не слом).
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ from ..system.files import PathLike
 def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          vec_out: List[List[float]], follows: Dict[str, Dict[str, int]],
          hits: int, tried: int, total: int, pairs: int,
-         own: int = 0) -> None:
+         own: int = 0, sense: int = 0) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -43,7 +46,7 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "out": [[round(value, 4) for value in row] for row in vec_out],
             "follows": {word: dict(row) for word, row in follows.items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
-            "own": own},
+            "own": own, "sense": sense},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -83,7 +86,7 @@ def load(path: PathLike, dim: int,
                     for other, count in row.items()):
                 follows[word] = dict(row)
     counters = {}
-    for name in ("hits", "tried", "total", "pairs", "own"):
+    for name in ("hits", "tried", "total", "pairs", "own", "sense"):
         value = data.get(name)
         if isinstance(value, int) and not isinstance(value, bool) \
                 and value >= 0:
@@ -94,13 +97,15 @@ def load(path: PathLike, dim: int,
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
             "pairs": counters.get("pairs", 0),
-            "own": counters.get("own", 0)}
+            "own": counters.get("own", 0),
+            "sense": counters.get("sense", 0)}
 
 
 def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
-            "hits": 0, "tried": 0, "total": 0, "pairs": 0, "own": 0}
+            "hits": 0, "tried": 0, "total": 0, "pairs": 0, "own": 0,
+            "sense": 0}
 
 
 def _vectors(source, size: int,

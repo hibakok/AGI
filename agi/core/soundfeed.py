@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from ..perception import wav
+from . import embedsense
 from .passage import plural
 from .state import AppState
 
@@ -73,6 +74,11 @@ def read_sound(path: Path, stamp: Tuple[int, float],
     # следующего события строится до его раскрытия). Порог тишины —
     # тот же SILENCE_LEVEL, что у живого разбора слуха.
     state.sensepredict.sound_events(heard)
+    # Этап 181 (единый ученик, шаг 2 — вторая половина): имя
+    # услышанного звука тихо кормит нейро-основу — векторы смысла
+    # растут и от потока чувств; порядок слов имени («шум волн») —
+    # настоящие пары опыта. Мера не считается (материал, не экзамен).
+    embedsense.hear_sound(state, path.name)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, heard), []
 
