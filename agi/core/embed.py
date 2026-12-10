@@ -21,10 +21,17 @@ embedtrain.py, данные и честные протоколы — здесь)
 нейро-основа претерпевает ошибку; смысл слова — из ВСЕГО контекста
 его встреч, а не только из прямых соседей.
 
-Единый ученик слышит ТРИ потока одной валютой векторов (шаг 2
-столпа: речь, поток восприятия этапа 181 — цепочки контекста честно
-разделены; собственные ответы — этап 187: модель себя ownmodel
-слилась сюда, её протокол с мерой живёт в own.ownmodel). Этап 182
+Единый ученик слышит ВСЕ потоки опыта одной валютой векторов (шаг 6в
+столпа, завершён этапами 185+187+188+189): речь (этап 185 — табличный
+предсказатель удалён), собственные ответы (этап 187 — embed.own),
+виды собственных ответов (этап 188 — embed.branch, цепочка
+«вид -> вид» токенами «вид:…») и события восприятия (этап 189 —
+embed.events, цепочка «событие -> событие» токенами «событие:…»):
+табличных предсказателей опыта больше НЕТ — один словарь, один
+градиентный шаг, один файл. Внутренние токены само-моделей живут
+в общем словаре, но публичной поверхностью не служат — словарь и
+соседи слов спрашиваются у embedwords (гигиена этапа 188: словарь —
+отдельный кирпичик, как двигатель и хранилище). Этап 182
 (шаг 4 столпа): ошибка предсказания стала ГОЛОСОМ ЛЮБОПЫТСТВА —
 слово, чью встречу модель предсказывала плохо при живом опыте,
 копится материалом собственной цели (_note_surprise / curious /
@@ -41,11 +48,11 @@ owngoals.WHY_EMBED).
 """
 from __future__ import annotations
 
-import math
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import embedstore, embedtrain, morph, ownmodel, text
+from . import (branchmodel, embedstore, embedtrain, embedwords,
+               eventmodel, ownmodel, text)
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
 # (тот же состав, что у предсказателя этапа 170) ПЛЮС слова вопросной
@@ -124,15 +131,6 @@ def _content(phrase: str) -> List[str]:
     return words[:WORD_CAP]
 
 
-def _key(stem: str) -> str:
-    """Ключ сравнения корней: без мягкого знака и «й» на конце.
-
-    «тюлен» и «тюлень» — один ключ: ь/й не держат смысла корня
-    (морфология их не отщепляет, а падежная форма без них живёт).
-    """
-    return stem.rstrip("ьй")
-
-
 class Embed:
     """Нейро-основа опыта: векторы слов, обновляемые ошибкой предсказания."""
 
@@ -152,6 +150,11 @@ class Embed:
         # Потолок словаря — двигателю (embedtrain.remember сверяется
         # с ним, заводя новое слово; число живёт здесь, у данных).
         self.vocab_cap = VOCAB_CAP
+        # Пороги смысла — экземпляром (числа живут у данных, как
+        # vocab_cap): embedwords спрашивает их у модели, не зная
+        # констант этого модуля (изолированный кирпичик словаря).
+        self.meaning_meet = MEANING_MEET
+        self.min_norm = MIN_NORM
         # Двигатель обучения: математика SGD, счётчик пар, генератор
         # (гигиена этапа 179 — прецедент blueprints из sandbox).
         self._trainer = embedtrain.Trainer()
@@ -168,6 +171,19 @@ class Embed:
         # протокол с мерой живёт в ownmodel.OwnModel, словарь и градиент
         # общие с речью (один ученик на все потоки опыта).
         self.own = ownmodel.OwnModel(self)
+        # Модель ветвей (этап 188, тот же шаг 6в): слияние табличной
+        # модели ВИДА собственного ответа (branchpredict.py, этап 173) —
+        # какой ветвью мышления я отвечу; протокол с мерой живёт
+        # в branchmodel.BranchModel, цепочка «вид -> вид» учится тем же
+        # градиентным шагом, токены — пространством имён «вид:…».
+        self.branch = branchmodel.BranchModel(self)
+        # Модель событий восприятия (этап 189, завершение шага 6в):
+        # слияние табличного предсказателя потока чувств
+        # (sensepredict.py, этап 174) — порядок событий единого опыта;
+        # протокол с мерой живёт в eventmodel.EventModel, цепочка
+        # «событие -> событие» токенами «событие:…». Табличных
+        # предсказателей опыта больше нет — один ученик на всё.
+        self.events = eventmodel.EventModel(self)
         # Последние смысловые слова ПОТОКА ВОСПРИЯТИЯ — контекст
         # обучения на чувствах (этап 181: третья цепочка, потоки
         # разделены честно — речь, свои ответы, восприятие).
@@ -226,15 +242,20 @@ class Embed:
         """
         return _content(phrase)
 
-    def teach(self, context: List[str], words: List[str]) -> None:
+    def teach(self, context: List[str], words: List[str],
+              series: bool = False) -> None:
         """Учит поток слов контекстом — публичный кирпичик двигателя
-        для учеников над моделью (модель себя ownmodel): тот же
-        градиентный шаг, что живая речь, тем же двигателем. Протокол
-        порядка честен живому обороту: контекст (хвост ответа + слово
-        вопроса) уже услышан речью (hear реплики идёт раньше) — слово
-        вопроса уже в словаре, и пара «вопрос -> ответ» не теряется.
+        для учеников над моделью (модель себя ownmodel, модель ветвей
+        branchmodel, модель событий eventmodel): тот же градиентный
+        шаг, что живая речь, тем же двигателем. series=True — поток-
+        серия само-модели: самопереходы («картинка -> картинка»)
+        настоящий порядок опыта, не тавтология (прецедент — протокол
+        этапа 174); речь всегда series=False. Протокол порядка честен
+        живому обороту: контекст (хвост ответа + слово вопроса) уже
+        услышан речью (hear реплики идёт раньше) — слово вопроса уже
+        в словаре, и пара «вопрос -> ответ» не теряется.
         """
-        self._trainer.learn_stream(self, context, words)
+        self._trainer.learn_stream(self, context, words, series)
         self._dirty = True
 
     def touch(self) -> None:
@@ -313,35 +334,11 @@ class Embed:
 
     def neighbors(self, word: str,
                   limit: int = NEIGHBOR_LIMIT) -> Optional[List[str]]:
-        """Слова, ближайшие к данному по смыслу (косинус входных векторов).
-
-        Полный проход словаря — честная цена обобщения: векторы
-        сравниваются у ВСЕХ слов (отличие от поля — «кит» и «фыба»
-        без общих фраз сближаются контекстом встреч). Честные
-        пределы: меньше MEANING_MEET встреч или слабый вектор — None
-        («смысла ещё мало», не выдумка); своё слово исключено.
-        """
-        index = self._vocab.get(word)
-        if index is None:
-            return None
-        if self.seen(word) < MEANING_MEET:
-            return None
-        own = self._vec_in[index]
-        own_norm = math.sqrt(sum(one * one for one in own))
-        if own_norm < MIN_NORM:
-            return None
-        ranked = []
-        for other_index, other in enumerate(self._words):
-            if other_index == index:
-                continue
-            row = self._vec_in[other_index]
-            row_norm = math.sqrt(sum(one * one for one in row))
-            if row_norm < MIN_NORM:
-                continue
-            dot = sum(one * two for one, two in zip(own, row))
-            ranked.append((dot / (own_norm * row_norm), other))
-        ranked.sort(key=lambda item: (-item[0], item[1]))
-        return [other for _score, other in ranked[:limit]]
+        """Слова, ближайшие к данному по смыслу (косинус входных
+        векторов) — делегат кирпичика embedwords (вход-выход и честные
+        пределы — там; внутренние токены само-моделей соседями
+        не служат)."""
+        return embedwords.neighbors(self, word, limit)
 
     def learn_history(self, journal) -> None:
         """Консолидация при старте: учится на фразах журнала прошлых встреч.
@@ -388,8 +385,9 @@ class Embed:
         return self._hits
 
     def words(self) -> int:
-        """Сколько слов живёт в модели (для проверок потолка)."""
-        return len(self._words)
+        """Сколько слов живёт в модели (для проверок потолка) —
+        делегат кирпичика embedwords."""
+        return embedwords.words(self)
 
     def sense_count(self) -> int:
         """Сколько событий восприятия услышала модель (этап 181,
@@ -408,33 +406,25 @@ class Embed:
         return sorted(kept.items(), key=lambda item: (-item[1], item[0]))
 
     def knows(self, word: str) -> bool:
-        """Слово уже в словаре модели (кирпичик честности «слова нет»)."""
-        return word in self._vocab
+        """Слово уже в словаре модели (кирпичик честности «слова нет»)
+        — делегат кирпичика embedwords."""
+        return embedwords.knows(self, word)
 
     def resolve(self, word: str) -> Optional[str]:
-        """Слово модели для спрашиваемого: точное или по корню.
-
-        «дельфином» спросили, модель слышала «дельфин» — корень один,
-        слово модели находится. Мягкий знак и «й» корня смысла не
-        держат: «тюленем» сводится к «тюлень» (находка живой пробы —
-        морфология их не объединяет). Ничего не нашлось — None:
-        честное «не знаю». При нескольких совпадающих корнях —
-        алфавит (детерминизм).
-        """
-        if word in self._vocab:
-            return word
-        wanted = _key(morph.stem(word))
-        matches = sorted(other for other in self._words
-                         if _key(morph.stem(other)) == wanted)
-        return matches[0] if matches else None
+        """Слово модели для спрашиваемого: точное или по корню —
+        делегат кирпичика embedwords (внутренние токены само-моделей
+        не разрешаются: у публичного словаря свои слова)."""
+        return embedwords.resolve(self, word)
 
     def seen(self, word: str) -> int:
-        """Сколько встреч пережило слово (индекс продолжений; для проверок)."""
-        return sum(self._follows.get(word, {}).values())
+        """Сколько встреч пережило слово (индекс продолжений; для
+        проверок) — делегат кирпичика embedwords."""
+        return embedwords.seen(self, word)
 
     def all_words(self) -> List[str]:
-        """Все слова словаря модели (для ветвей над моделью — копия)."""
-        return list(self._words)
+        """Слова словаря модели для ветвей над моделью — копия без
+        внутренних токенов само-моделей (делегат embedwords)."""
+        return embedwords.all_words(self)
 
     def status_line(self) -> str:
         """Строка для «статуса»: три честных числа, словарь, чувства.
@@ -478,7 +468,8 @@ class Embed:
                         self._vec_out, self._follows, self._hits,
                         self._tried, self._total, self._trainer.pairs,
                         self._sense_count, self.own.pack(),
-                        self._curiosity)
+                        self._curiosity, self.branch.pack(),
+                        self.events.pack(), self._trainer.ipairs)
 
     def _load(self) -> None:
         """Читает модель из файла; битый файл — пустая модель.
@@ -498,6 +489,9 @@ class Embed:
         self._tried = data["tried"]
         self._total = data["total"]
         self._trainer.pairs = data["pairs"]
+        self._trainer.ipairs = data["ipairs"]
         self._sense_count = data["sense"]
         self.own.restore(data["own"])
+        self.branch.restore(data["branch"])
+        self.events.restore(data["events"])
         self._curiosity = data["curious"]

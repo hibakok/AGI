@@ -271,28 +271,31 @@ def read_new(state: AppState) -> str:
                                 "/".join(sorted(imagefeed.IMAGE_SUFFIXES)))))
     lines: List[str] = []
     disputes: List[str] = []
-    # Этап 174 (предсказатель восприятия): чтение файла — СОБЫТИЕ
-    # потока чувств («текст», «картинка», …): подаётся читателем
-    # ДО разбора (файл пришёл в опыт — событие случилось), сцены видео
-    # и отрезки звука — события ВНУТРИ своего читателя (порядок потока
-    # честен: «видео», потом его «смена»/«продолжение»). Учёт — не
-    # влияние: прогноз события не меняет чтение (зеркало, не руль).
+    # Этап 174 + 189 (модель событий на нейро-основе): чтение файла —
+    # СОБЫТИЕ потока чувств («текст», «картинка», …): подаётся
+    # читателем ДО разбора (файл пришёл в опыт — событие случилось),
+    # сцены видео и отрезки звука — события ВНУТРИ своего читателя
+    # (порядок потока честен: «видео», потом его «смена»/
+    # «продолжение»). Учёт — не влияние: прогноз события не меняет
+    # чтение (зеркало, не руль); таблица этапа 174 ушла — цепочка
+    # «событие -> событие» учится тем же градиентным шагом, что речь
+    # (один ученик на все потоки, embed.events).
     for path, stamp in texts[:MAX_FILES]:
-        state.sensepredict.note("текст")
+        state.embed.events.note("текст")
         line, file_disputes = _read_one(path, stamp, state)
         lines.append(line)
         disputes += file_disputes
     # Таблицы (этап 71): общий потолок файлов с текстами — встреча
     # не тяжелеет от одного вида опыта.
     for path, stamp, sep in tables[:MAX_FILES]:
-        state.sensepredict.note("таблица")
+        state.embed.events.note("таблица")
         line, file_disputes = tabfeed.read_table(path, stamp, sep, state)
         lines.append(line)
         disputes += file_disputes
     # Структурные файлы (этап 72, R6 — шаг 2а): JSON — тот же общий
     # потолок, вложенность «имя — значение» даёт определения.
     for path, stamp in structures[:MAX_FILES]:
-        state.sensepredict.note("структура")
+        state.embed.events.note("структура")
         line, file_disputes = jsonfeed.read_json(path, stamp, state)
         lines.append(line)
         disputes += file_disputes
@@ -300,7 +303,7 @@ def read_new(state: AppState) -> str:
     # и картинками (звук лёгкий); отрезки громкости и паузы —
     # в аудиотеку, смысл назовёт человек в разговоре.
     for path, stamp in sounds[:MAX_FILES]:
-        state.sensepredict.note("звук")
+        state.embed.events.note("звук")
         line, file_disputes = soundfeed.read_sound(path, stamp, state)
         lines.append(line)
         disputes += file_disputes
@@ -308,7 +311,7 @@ def read_new(state: AppState) -> str:
     # потолок с текстами и таблицами; признаки — в альбом, знание
     # о классах приходит из разговора (visionmind).
     for path, stamp in pictures[:MAX_FILES]:
-        state.sensepredict.note("картинка")
+        state.embed.events.note("картинка")
         line, file_disputes = imagefeed.read_image(path, stamp, state)
         lines.append(line)
         disputes += file_disputes
@@ -317,7 +320,7 @@ def read_new(state: AppState) -> str:
     # сцены и признаки кадров — в видеотеку, смысл сцен назовёт
     # человек в разговоре (следующий шаг R8).
     for path, marks in videos[:videofeed.MAX_VIDEOS]:
-        state.sensepredict.note("видео")
+        state.embed.events.note("видео")
         line, file_disputes = videofeed.read_video(path, marks, state)
         lines.append(line)
         disputes += file_disputes

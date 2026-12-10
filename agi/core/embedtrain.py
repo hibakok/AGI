@@ -59,48 +59,91 @@ def _sigmoid(value: float) -> float:
     return 1.0 / (1.0 + math.exp(-value))
 
 
+# Знак пространства имён внутренних слов само-моделей (виды ответов,
+# события восприятия — этапы 188–189): двоеточие. Нормализация речи
+# знаки срезает — реальное слово его не содержит. Пара обучения,
+# в которой есть внутреннее слово, — ВНУТРЕННЯЯ: она живёт в своём
+# расписании шага и своих отрицательных примерах (своё пространство
+# имён), чтобы обучение само-моделей не трогало чужие векторы —
+# публичная речь и ответы учатся как до слияния (гигиена этапа 188,
+# найдено живым прогоном: общие отрицательные примеры сдвигали
+# геометрию смысла — «снег» терял место соседа «мороза»).
+INTERNAL = ":"
+
+
+def _is_internal(word: str) -> bool:
+    """Внутреннее слово само-модели (пространство имён INTERNAL)."""
+    return INTERNAL in word
+
+
 class Trainer:
     """Двигатель SGD нейро-основы: меняет векторы ошибкой предсказания."""
 
     def __init__(self) -> None:
-        """Двигатель свеж: счётчик пар ноль, генератор засеян."""
-        # Сколько пар обучения пережил двигатель (для затухания шага).
+        """Двигатель свеж: счётчики пар ноль, генераторы засеяны."""
+        # Сколько ПУБЛИЧНЫХ пар обучения пережил двигатель (для
+        # затухания шага речи и ответов; переживает рестарт файлом).
         self.pairs = 0
+        # Сколько ВНУТРЕННИХ пар пережил двигатель (своё расписание
+        # для потоков само-моделей — не трогает публичное затухание;
+        # переживает рестарт файлом «ipairs»).
+        self.ipairs = 0
         # Детерминированный генератор (отрицательные примеры и стартовые
         # векторы): свой линейный конгруэнтный метод — один порядок
         # опыта строит одну модель (правило детерминизма методики).
         self._rng = 123456789
+        # Свой генератор для ВНУТРЕННИХ пар: его состояние не мешает
+        # публичной последовательности примеров — иначе внутренние
+        # потоки сдвигали бы чужое обучение самим фактом своей жизни.
+        self._internal_rng = 123456789
+        # Кэши индексов слов по пространствам имён (словарь только
+        # растёт — remember дописывает): перестраиваются при росте.
+        self._cache_size = -1
+        self._public_idx: List[int] = []
+        self._internal_idx: List[int] = []
 
     # ---- поток обучения ----
 
     def learn_stream(self, model, tail: List[str],
-                     words: List[str]) -> None:
+                     words: List[str], series: bool = False) -> None:
         """Учит поток речи: пары «контекст -> следующее слово».
 
         Цепочка — последние слова прошлой речи + все слова реплики
         (переход «реплика -> реплика» и порядок внутри фразы, как
         у предсказателя этапа 170). Контекст пары — последние
         CONTEXT слов до цели. Повтор слова подряд — тавтология,
-        не порядок смысла (тот же честный запрет, что у предсказателя).
-        Одиночное слово без контекста (первая реплика разговора,
-        имя картинки в потоке восприятия — этап 181) пару не строит,
-        но ЗАВОДИТСЯ в словаре: услышанное слово живёт в модели, даже
-        если порядка рядом ещё нет (без этого имя «мороз.ppm» не
-        попадало в модель вовсе — сколько картинок ни клади).
+        не порядок смысла (тот же честный запрет, что у предсказателя)
+        — НО только для речи: потоки само-моделей (виды ответов,
+        события восприятия, этапы 188–189) передают series=True —
+        у них повтор подряд — СЕРИЯ, настоящий порядок опыта
+        («картинка -> картинка» — папка картинок; прецедент — протокол
+        этапа 174), а не ошибка разбора. Одиночное слово без
+        контекста (первая реплика разговора, имя картинки в потоке
+        восприятия — этап 181) пару не строит, но ЗАВОДИТСЯ в
+        словаре: услышанное слово живёт в модели, даже если порядка
+        рядом ещё нет (без этого имя «мороз.ppm» не попадало в модель
+        вовсе — сколько картинок ни клади).
         """
         chain = (tail[-CONTEXT:] if tail else []) + words
         if len(chain) == 1:
             self.remember(model, chain[0])
             return
+        # Пара с внутренним словом — ВНУТРЕННЯЯ: своё расписание шага
+        # и свои отрицательные примеры (изоляция пространств имён —
+        # докстринг модуля): обучение само-моделей не трогает чужие
+        # векторы, публичная речь учится как до слияния.
+        internal = (any(_is_internal(word) for word in tail)
+                    or any(_is_internal(word) for word in words))
         for position in range(1, len(chain)):
             target = chain[position]
-            if target == chain[position - 1]:
+            if target == chain[position - 1] and not series:
                 continue
             context = [word for word in chain[max(0, position - CONTEXT):
                                               position]]
-            self.step(model, context, target)
+            self.step(model, context, target, series, internal)
 
-    def step(self, model, context: List[str], target: str) -> None:
+    def step(self, model, context: List[str], target: str,
+             series: bool = False, internal: bool = False) -> None:
         """Один шаг градиентного спуска: контекст -> целевое слово.
 
         Скрытый слой h — среднее входных векторов контекста; ошибка
@@ -119,10 +162,17 @@ class Trainer:
         что видено в контексте) — вырожденное попадание, гасящее
         удивление любопытства. Проверка этапа 186 показывает: без
         исключения фразовое слово с двумя сюрпризами предсказывается
-        третьей репликой и порог не набирается.
+        третьей репликой и порог не набирается. Честная граница
+        (этапы 188–189): поток-СЕРИЯ само-модели (series=True) правило
+        снимает — самопереход «картинка -> картинка» есть настоящий
+        порядок опыта потока чувств (папка картинок), а не эхо разбора.
+        Этап 188 (изоляция): внутренняя пара (internal=True) берёт
+        СВОЁ затухание шага (ipairs) и СВОИ отрицательные примеры
+        (только внутренние слова) — пространства имён не вмешиваются
+        в чужое обучение.
         """
         known = [word for word in context
-                 if word in model._vocab and word != target]
+                 if word in model._vocab and (series or word != target)]
         if not known:
             self.remember(model, target)
             return
@@ -133,16 +183,22 @@ class Trainer:
         hidden = self.hidden(model, known)
         if hidden is None:
             return
-        rate = LR_START / (1.0 + LR_DECAY * self.pairs)
-        self.pairs += 1
+        if internal:
+            rate = LR_START / (1.0 + LR_DECAY * self.ipairs)
+            self.ipairs += 1
+        else:
+            rate = LR_START / (1.0 + LR_DECAY * self.pairs)
+            self.pairs += 1
         grad_hidden = [0.0] * DIM
         # Положительный пример: притянуть цель к контексту.
         self._pull(model, hidden, grad_hidden, model._vocab[target],
                    1.0, rate)
         # Отрицательные примеры: оттолкнуть случайные слова от
-        # контекста (случайность — детерминированный генератор).
+        # контекста — ТОЛЬКО из своего пространства имён (случайность
+        # — детерминированный генератор; внутренняя пара не расходует
+        # публичную последовательность примеров).
         for _ in range(NEGATIVES):
-            other = self._random_index(model)
+            other = self._random_index(model, internal)
             if other is None or other == model._vocab[target]:
                 continue
             self._pull(model, hidden, grad_hidden, other, 0.0, rate)
@@ -180,7 +236,9 @@ class Trainer:
         Векторы НЕ нулевые: при нулевой инициализации градиент пары
         нулев всюду (скрытый слой и выходной вектор гасят друг друга —
         холодный старт, находка smoke-пробы этапа). Малые значения даёт
-        свой детерминированный генератор.
+        свой детерминированный генератор — внутреннее слово сеется
+        ВНУТРЕННИМ генератором (публичная последовательность примеров
+        не расходуется — изоляция пространств имён, этап 188).
         """
         if word in model._vocab:
             return True
@@ -188,30 +246,71 @@ class Trainer:
             return False
         model._vocab[word] = len(model._words)
         model._words.append(word)
-        model._vec_in.append(self._seed_vector())
-        model._vec_out.append(self._seed_vector())
+        internal = _is_internal(word)
+        model._vec_in.append(self._seed_vector(internal))
+        model._vec_out.append(self._seed_vector(internal))
         return True
 
-    def _seed_vector(self) -> List[float]:
-        """Малый стартовый вектор (равномерно в [-SCALE, SCALE])."""
+    def _seed_vector(self, internal: bool = False) -> List[float]:
+        """Малый стартовый вектор (равномерно в [-SCALE, SCALE]) —
+        своим генератором пространства имён."""
         scale = 0.5 / DIM
         row = []
         for _ in range(DIM):
-            self._rng = (self._rng * 1103515245 + 12345) % 2147483648
-            row.append((self._rng / 1073741824.0 - 1.0) * scale)
+            row.append((self._next_random(internal) / 1073741824.0
+                        - 1.0) * scale)
         return row
 
-    def _random_index(self, model) -> Optional[int]:
-        """Номер случайного слова словаря (свой конгруэнтный генератор).
-
-        None — словарь пуст. Детерминизм: один и тот же порядок опыта
-        даёт одно и то же обучение (никакого системного random —
-        проверки и золото не должны дрожать).
-        """
-        if not model._words:
-            return None
+    def _next_random(self, internal: bool = False) -> int:
+        """Следующее число своего конгруэнтного генератора (состояние
+        живёт в атрибуте — генераторы пространств имён независимы)."""
+        if internal:
+            self._internal_rng = (self._internal_rng * 1103515245
+                                  + 12345) % 2147483648
+            return self._internal_rng
         self._rng = (self._rng * 1103515245 + 12345) % 2147483648
-        return self._rng % len(model._words)
+        return self._rng
+
+    def _random_index(self, model,
+                      internal: bool = False) -> Optional[int]:
+        """Номер случайного слова СВОЕГО пространства имён (свой
+        конгруэнтный генератор).
+
+        None — слов этого пространства нет. Публичная последователь-
+        ность примеров не расходуется внутренними парами (и наоборот):
+        пространства имён не вмешиваются в чужое обучение (гигиена
+        этапа 188). Детерминизм: один и тот же порядок опыта даёт одно
+        и то же обучение (никакого системного random — проверки и
+        золото не должны дрожать). Публичная жеребьёвка идёт
+        по числу публичных слов — как до слияния само-моделей:
+        речь и ответы учатся прежней траекторией.
+        """
+        self._refresh(model)
+        if internal:
+            if not self._internal_idx:
+                return None
+            return self._internal_idx[
+                self._next_random(True) % len(self._internal_idx)]
+        if not self._public_idx:
+            return None
+        return self._public_idx[self._next_random(False)
+                                % len(self._public_idx)]
+
+    def _refresh(self, model) -> None:
+        """Перестраивает кэши индексов слов, если словарь вырос.
+
+        Словарь только растёт (remember дописывает) — сверка размера
+        дешевле пересборки; перестройка O(словарь) случается раз
+        на новое слово, не раз на пару.
+        """
+        if len(model._words) == self._cache_size:
+            return
+        self._cache_size = len(model._words)
+        self._public_idx = [index for index, word in enumerate(model._words)
+                            if not _is_internal(word)]
+        self._internal_idx = [index for index, word
+                              in enumerate(model._words)
+                              if _is_internal(word)]
 
     def _pull(self, model, hidden: List[float],
               grad_hidden: List[float], index: int, truth: float,
