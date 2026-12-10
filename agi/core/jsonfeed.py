@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from ..system import files
-from . import factkind, passage
+from . import embedfeed, factkind, passage
 from .state import AppState
 
 # Какой файл шаг 2а понимает: структурный JSON (формат по суффиксу —
@@ -163,6 +163,13 @@ def read_json(path: Path, stamp: Tuple[int, float],
     кирпичиком (dispute_lines). Файл помечается прочитанным (feed.note)
     с метками ДО чтения: что читал, то и пометил. Битый JSON — честная
     строка «не смог разобрать», прочитанным НЕ помечается.
+
+    Этап 196 (шаг 8 столпа «Обучаемая основа», ревизия 8): разобранные
+    тройки структуры кормят той же нейро-основе, что тексты (embedfeed.
+    feed_table — тихая учёба, слова отмечаются живой речью): до этапа
+    .json писал ТОЛЬКО факты, ключи и значения не входили
+    в пространство смысла ВОВСЕ. Битый JSON ученика не трогает —
+    разбор не состоялся, кормить нечем (тот же порядок, что у фактов).
     """
     size, mtime = stamp
     content = files.read_text(path)
@@ -176,6 +183,11 @@ def read_json(path: Path, stamp: Tuple[int, float],
                     path.name)), []
     learned, confirmed, known = passage._absorb(
         state.memory, found, factkind.file_kind(path.name))
+    # Структурный корм (этап 196): ключи и значения — тоже слова
+    # опыта; тот же тихий протокол, что у текстов и таблиц (материал,
+    # не экзамен). Перечитывается только изменившийся файл (feed.note)
+    # — как и факты.
+    embedfeed.feed_table(state.embed, found)
     state.feed.note(path.name, size, mtime)
     if not found:
         return "— «{}»: пустой — читать нечего.".format(path.name), []

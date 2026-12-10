@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from ..system import files
-from . import factkind, passage
+from . import embedfeed, factkind, passage
 from .state import AppState
 
 # Какой файл шаг 2 понимает: таблица с разделителем. Суффикс задаёт
@@ -204,6 +204,14 @@ def read_table(path: Path, stamp: Tuple[int, float], sep: str,
     (dispute_lines). Файл помечается прочитанным (feed.note) с метками
     ДО чтения: что читал, то и пометил. Не читается (не UTF-8) —
     честная строка, прочитанным НЕ помечается.
+
+    Этап 196 (шаг 8 столпа «Обучаемая основа», ревизия 8): разобранные
+    тройки таблицы кормят той же нейро-основе, что тексты (embedfeed.
+    feed_table — тихая учёба, слова отмечаются живой речью):
+    до этапа .csv/.tsv писали ТОЛЬКО факты, слова ячеек и заголовков
+    не входили в пространство смысла ВОВСЕ (живая проба: после чтения
+    «города.csv» слова модели — пустой список). Одна тройка — один
+    поток слов «X это Y» без связки (embedfeed.triple_words).
     """
     size, mtime = stamp
     content = files.read_text(path)
@@ -213,6 +221,13 @@ def read_table(path: Path, stamp: Tuple[int, float], sep: str,
     found, rows, mismatched, truncated = absorb_table(content, sep)
     learned, confirmed, known = passage._absorb(
         state.memory, found, factkind.file_kind(path.name))
+    # Структурный корм (этап 196): заголовки и ячейки — тоже слова
+    # опыта; тот же тихий протокол, что у текстов (материал,
+    # не экзамен). Зовётся после вписывания фактов: что разобралось,
+    # то и скормлено; битый файл ученика не трогает (не читается
+    # вовсе). Перечитывается только изменившийся файл (feed.note) —
+    # как и факты.
+    embedfeed.feed_table(state.embed, found)
     state.feed.note(path.name, size, mtime)
     if rows == 0 and not found:
         return "— «{}»: пустая — читать нечего.".format(path.name), []
