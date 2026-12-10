@@ -51,7 +51,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import (branchmodel, embedstore, embedtrain, embedwords,
+from . import (branchmodel, embedstore, embedtext, embedtrain, embedwords,
                eventmodel, ownmodel, text)
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
@@ -274,22 +274,12 @@ class Embed:
         return DEMAND_MARK in text.normalize(phrase)
 
     def hear_words(self, words: List[str]) -> None:
-        """Услышал поток слов (восприятие, этап 181): тихая учёба.
+        """Услышала поток слов (тихие потоки, этап 181): делегат протокола.
 
-        Слова восприятия (имена картинок, видео, звуков — перевод
-        embedsense) тем же градиентным кирпичиком, что живая речь.
-        СВОЯ цепочка контекста чувств (речь / свои ответы / чувство —
-        три потока, одна математика); мера НЕ считается: материал,
-        не экзамен. Слова уже смысловые — повторная чистка не нужна.
+        Тихие потоки (события восприятия, умения, тексты этапа 195) — одним
+        протоколом; переехал в embedtext.hear_words (прецедент — embedwords).
         """
-        if not words:
-            return
-        self._sense_count += 1
-        self._trainer.learn_stream(self, self._sense_tail, words)
-        self._sense_tail = words[-embedtrain.CONTEXT:]
-        self._dirty = True
-        if self._sense_count % FLUSH_EVERY == 0:
-            self._save()
+        embedtext.hear_words(self, words)
 
     def foresee(self, context: List[str]) -> List[str]:
         """Прогноз следующих слов по контексту речи: [слово, …] ≤ TOP.
@@ -353,7 +343,14 @@ class Embed:
         оборотом hear: дефект найден живой пробой этапа 181 (консоли-
         дация учила журнал без фильтра, и слово из вопроса заводилось
         в модель при каждом перезапуске, затмевая сильную форму корня).
+        Этап 195 (тексты кормят ученика, ревизия 8 разбора): вставленный
+        абзац — тоже фраза журнала: материал перечитывается предложениями
+        (embedtext.replay_sents, без счётчика событий; « | » журнала
+        возвращается разрывом предложения — детали в embedtext).
         """
+        from . import passage  # отложенный импорт: passage пишет
+        # в state (AppState), а state держит нас — прямой импорт
+        # замкнул бы цикл загрузки (прецедент — embedwords.candidates).
         seen = journal.find_user(limit=1000)
         for phrase, _past in reversed(seen):
             if DEMAND_MARK in text.normalize(phrase):
@@ -364,6 +361,9 @@ class Embed:
             embedwords.note_user(self, words)  # речь журнала — живая (190)
             self._trainer.learn_stream(self, self._last, words)
             self._last = words[-embedtrain.CONTEXT:]
+            if passage.is_material(phrase):
+                embedtext.replay_sents(
+                    self, passage.sentences(phrase.replace(" | ", ". ")))
         self._dirty = True
         self._save()
 

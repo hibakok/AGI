@@ -72,7 +72,7 @@ from typing import List, Optional, Tuple
 
 from ..perception import video
 from ..system import files, paths
-from . import factkind, imagefeed, jsonfeed, passage, soundfeed, tabfeed, videofeed
+from . import embedtext, factkind, imagefeed, jsonfeed, passage, soundfeed, tabfeed, videofeed
 from .state import AppState
 
 # Какой файл шаг 1 понимает: текстовый (.txt, любой регистр). Формат
@@ -158,6 +158,17 @@ def _read_one(path: Path, stamp: Tuple[int, float],
     found = passage.statements(content)
     learned, confirmed, known, unclear = passage.absorb(
         content, state.memory, factkind.file_kind(path.name))
+    # Файлы опыта кормят ученика (этап 195, ревизия 8 разбора): до
+    # этапа текст .txt из папки опыта шёл ТОЛЬКО в разбор фактов —
+    # нейро-основа получала один токен события «текст», слова файла
+    # не входили в пространство смысла ВООБЩЕ (единый ученик был
+    # глух к богатейшему потоку знания). Теперь прочитанный файл —
+    # тот же корм, что вставленный абзац: предложения тихой учёбой
+    # (embedtext.feed), слова отмечаются живой речью пользователя
+    # (человек положил файл сам — это его материал). Переживает
+    # перезапуск векторами embed.json; перечитывается только
+    # изменившийся файл (feed.note) — как и факты.
+    embedtext.feed(state.embed, content)
     state.feed.note(path.name, size, mtime)
     line = _file_line(path.name, len(learned), len(confirmed),
                       len(known), len(unclear))

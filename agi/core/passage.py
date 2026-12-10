@@ -46,7 +46,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional, Tuple
 
-from . import bio, factkind, stated, text, triples
+from . import bio, embedtext, factkind, stated, text, triples
 from .memory import Memory
 from .state import AppState
 
@@ -311,6 +311,17 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         return None
     found = statements(phrase)
     learned, confirmed, known = _absorb(state.memory, found)
+    # Тексты кормят ученика (этап 195, ревизия 8 разбора): до этапа
+    # вставленный абзац слышался нейро-основой как ОДНА реплика —
+    # hear берёт первые WORD_CAP=12 смысловых слов, энциклопедическая
+    # выкладка учила смысл двенадцатью словами, остальное для векторов
+    # пропадало (факты писались, пространство смысла — нет). Теперь
+    # тот же материал, что стал знанием, кормит и ученика: предложения
+    # текста уходят тихой учёбой (embedtext.feed — материал, не
+    # экзамен; слова текста — живая речь пользователя). Переживает
+    # перезапуск: векторы — embed.json, журнал — консолидацией
+    # learn_history тем же кирпичиком.
+    embedtext.feed(state.embed, phrase)
     # Этап 108 (ступень R15 — шаг 1: летопись роста): новые знания
     # вставленного текста — события научения; каждое пишется своей
     # строкой (вид «из текста», предмет — bio.triple_subject: чистая
