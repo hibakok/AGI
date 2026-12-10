@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -128,7 +128,13 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # вычислений: вопрос о знании главнее вычислений над словами.
     # Связь узнаётся складом выученных связей (relquestion), знания
     # нет — честный зов научить, зона живёт (как у обратного вывода).
-    related = relquestion.question_reply(phrase, state)
+    # Этап 207 (шаг 9 столпа единого пространства смысла): хвост
+    # вопроса живёт в ФОРМЕ слова и падежных предлогах — relforms
+    # оборачивает relquestion (точное главнее формы: знание ответившей
+    # дороги проходит насквозь, форма пробует только молчание и зов
+    # научить: «что находится во франции», «кто ловит селёдка»,
+    # «где находится париже»). Тот же порядок, та же валюта честности.
+    related = relforms.question_reply(phrase, state)
     if related is not None:
         return related[0], related[1], related[2], "факт"
     # Простые количества (этап 56, ступень R3 — шаг 2): «сколько будет
