@@ -113,6 +113,41 @@ def generate(context: List[str], state: AppState) -> List[str]:
     return guessed
 
 
+def guess(phrase: str, state: AppState) -> Optional[List[str]]:
+    """Догадка-продолжение мысли: [слово, …] / None (этап 191).
+
+    Публичный кирпичик порождения для ветвей мышления: seed фразы
+    (смысловые слова, разрешённые по корню) + итеративный прогноз
+    (generate) + порог SPEAK_MIN — та же честность, что у reply,
+    но без текста ответа: текст каждой ветви свой (этап 191
+    достраивает догадкой ответ по знакомым словам — знание
+    в нём главное, догадка звучит после). None — материала нет
+    или продолжение короче SPEAK_MIN слов: тянуть догадку
+    из пустоты нельзя, одно слово — обрывок, не мысль.
+    """
+    context = _seed(phrase, state)
+    if not context:
+        return None
+    guessed = generate(context, state)
+    if len(guessed) < SPEAK_MIN:
+        return None
+    return guessed
+
+
+def line(guessed: List[str]) -> str:
+    """Строка догадки в ответе ветви: слова — текстом (этап 192).
+
+    Публичный кирпичик формата: одна строка догадки на все ветви
+    (знакомые слова этапа 191, сводка о слове и знание по смыслу —
+    этап 192) — текст и пометки честности живут в одном месте,
+    ветви достраивают ответы одинаковыми словами (прецедент —
+    «Просто скажите мне» у подсказок: один тон на все ветви).
+    """
+    return ("Моя нейро-модель опыта подсказывает продолжение: «{}» — "
+            "это догадка из наших разговоров, вывод, не факт.".format(
+                " ".join(guessed)))
+
+
 def reply(phrase: str,
           state: AppState) -> Optional[Tuple[str, str, str]]:
     """Догадка продолжением из опыта: (ответ, причина, уверенность) / None.
@@ -123,16 +158,12 @@ def reply(phrase: str,
     правильному ответу (тот же зов, что у соседей по смыслу —
     embedmind, этап 179).
     """
-    context = _seed(phrase, state)
-    if not context:
+    guessed = guess(phrase, state)
+    if guessed is None:
         return None
-    guessed = generate(context, state)
-    if len(guessed) < SPEAK_MIN:
-        return None
-    listed = " ".join(guessed)
     return (
         "Верного ответа я не знаю, но моя нейро-модель опыта "
         "подсказывает продолжение: «{}». Это догадка из наших "
         "разговоров — вывод, не факт. Скажите мне правильный ответ, "
-        "и я его выучу.".format(listed),
+        "и я его выучу.".format(" ".join(guessed)),
         "нейро-генерация: продолжение из опыта", "не уверен")

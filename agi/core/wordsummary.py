@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, embedprofile, facts, fieldmind, fieldprofile, relquestion, soundmind, text, visionmind
+from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relquestion, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -372,10 +372,18 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # источники названы оба — человек видит, откуда догадка.
         profile = _profile_lines(word, state)
         vectors = _embed_profile_lines(word, state)
+        # Этап 192 (шаг 6 столпа «Порождение»): «не знаю» о слове
+        # достраивается догадкой продолжения — та же пара кирпичиков,
+        # что у знакомых слов (этап 191): seed фразы сводки — само
+        # слово вопроса, догадка продолжает мысль о нём из опыта;
+        # материала нет — строки догадки нет (текст прежний до буквы).
+        guessed = embedspeak.guess(phrase, state)
         if not zone:
             lines = ["Про «{}» я пока ничего не знаю.".format(word)]
             lines += profile
             lines += vectors
+            if guessed is not None:
+                lines.append(embedspeak.line(guessed))
             lines.append(_remember_hint(word))
             if not profile and not vectors:
                 return "\n".join(lines), reason + " — знания нет", "не уверен"
@@ -390,11 +398,15 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             lines = ["Про «{}» я пока ничего не знаю — есть только слепые зоны "
                      "со словом:".format(word)]
             lines += zone
+            if guessed is not None:
+                lines.append(embedspeak.line(guessed))
             lines.append(_remember_hint(word))
             return "\n".join(lines), reason + " (зоны)", "не уверен"
         lines = ["Про «{}» я пока ничего не знаю.".format(word)]
         lines += profile
         lines += vectors
+        if guessed is not None:
+            lines.append(embedspeak.line(guessed))
         lines.append("Слепые зоны со словом «{}»:".format(word))
         lines += zone
         lines.append(_remember_hint(word))

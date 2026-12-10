@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import facts, factindex, fieldmind, fieldprofile, text
+from . import embedspeak, facts, factindex, fieldmind, fieldprofile, text
 from .memory import Memory
 from .synonyms import Synonyms
 
@@ -166,6 +166,15 @@ def word_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
     «красная» — не знаю». None — знакомых слов нет вовсе: тогда честнее
     прежний запасной ответ (ничего не выдумывать). Уверенность «не
     уверен»: знание по слову — лишь часть ответа на вопрос целиком.
+
+    Этап 191 (шаг 2 столпа «Порождение», уровень 10 «Глобальных
+    планов»): пробел закрывается порождением — когда знакомые слова
+    поделились знанием, а нейро-модель опыта имеет материал фразы,
+    ответ ДОСТРАИВАЕТСЯ догадкой продолжения (embedspeak.guess —
+    публичный кирпичик порождения). Порядок честен: знание —
+    главное, догадка звучит ПОСЛЕ него и помечена «вывод, не факт»
+    (прецедент — сводка о слове с рядом нейро-модели, этап 180);
+    материала нет — текст прежний до буквы (тишина догадки честна).
     """
     found = lookup(state.memory, state.synonyms, phrase)
     if found is None:
@@ -182,16 +191,31 @@ def word_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
             # Форма слова (этап 38): слово фразы нашло факт по общему
             # корню — честная пометка, как у факта по форме.
             lines.append("Про «{}» я знаю (похоже на форму слова «{}»): "
-                         "{} = {}."
-                         .format(form, key, key, value))
+                        "{} = {}."
+                        .format(form, key, key, value))
         else:
             lines.append("Про «{}» я знаю: {} = {}.".format(key, key, value))
     if unknown:
         lines.append("А про {} — не знаю.".format(
             ", ".join("«{}»".format(word) for word in unknown)))
+    # Этап 191 (шаг 2 столпа «Порождение»): догадка продолжением
+    # достраивает ответ — слова живой речи пользователя, тот же
+    # кирпичик, что звучал вместо тишины (этап 190); знание назвало
+    # своё, теперь модель добавляет СВОЁ (пометка «вывод, не факт»).
+    # Этап 192 (гигиена): текст строки догадки — общий кирпичик
+    # embedspeak.line (одна строка на все ветви).
+    guessed = embedspeak.guess(phrase, state)
+    if guessed is not None:
+        lines.append(embedspeak.line(guessed))
     # Этап 80 (изъятие команд из подсказок): зов пути потока, не команды.
-    lines.append("Скажите мне ответ целиком — я запомню его "
-                "из разговора.")
+    # Этап 191: при живой догадке зов зовёт ПРАВИЛЬНЫЙ ответ — догадка
+    # уже прозвучала, остаётся сверить её с правдой.
+    if guessed is not None:
+        lines.append("Скажите мне правильный ответ целиком — я запомню "
+                     "его из разговора.")
+    else:
+        lines.append("Скажите мне ответ целиком — я запомню его "
+                     "из разговора.")
     reason = "знакомые слова фразы: {}".format(
         ", ".join(key for key, _value, _via, _form in facts))
     return "\n".join(lines), reason, "не уверен"
@@ -234,6 +258,13 @@ def meaning_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
                  "({}), про которое я знаю: {} = {} — мои ассоциации, "
                  "вывод, не факт.".format(
                      word, other, fieldmind._times(weight), other, value))
+        # Этап 192 (шаг 6 столпа «Порождение»): сосед по полю поделился
+        # знанием — догадка продолжением добавляет СВОЁ (та же пара
+        # кирпичиков, что у знакомых слов, этап 191: guess + line);
+        # материала нет — строки догадки нет, текст прежний до буквы.
+        guessed = embedspeak.guess(phrase, state)
+        if guessed is not None:
+            reply += "\n" + embedspeak.line(guessed)
         reason = "знакомые слова по ассоциации поля: «{}»".format(other)
         return reply, reason, "не уверен"
     return None
