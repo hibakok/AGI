@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -405,6 +405,17 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     experienced = associations.reply(phrase, state)
     if experienced is not None:
         return experienced
+    # Порождение из нейро-основы (этап 190, шаг 1 перевода ветвей
+    # на порождение из векторов — уровень 10 «Глобальных планов»):
+    # вся цепочка молчала — прежде звучала статичная тишина запасного
+    # ответа даже при выученных словах. Теперь модель САМА порождает
+    # продолжение мысли из опыта (embedspeak — догадка «вывод,
+    # не факт», только слова живой речи пользователя, зона живёт,
+    # вид «нейро-генерация»). ПОСЛЕ группы смысла (знание главнее
+    # догадки), ПОЗАДИ запасного ответа (нет материала — тишина).
+    spoken = embedspeak.reply(phrase, state)
+    if spoken is not None:
+        return spoken[0], spoken[1], spoken[2], "нейро-генерация"
     return fallback(phrase), "ничего не подошло — запасной ответ", "не уверен", "запасной"
 
 

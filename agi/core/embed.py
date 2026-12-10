@@ -196,6 +196,7 @@ class Embed:
         # в непредсказанной реплике при живом опыте (прогноз был
         # и промахнулся) — см. _note_surprise.
         self._curiosity: Dict[str, int] = {}
+        self._user_words: Dict[str, None] = {}  # живая речь (этап 190)
         # Грязь: модель менялась с последней записи файла.
         self._dirty = False
         if self._path is not None:
@@ -222,6 +223,7 @@ class Embed:
         self._total += 1
         if not words:
             return
+        embedwords.note_user(self, words)  # слова живой речи (этап 190)
         guess = self.foresee(self._last)
         if guess:
             self._tried += 1
@@ -359,6 +361,7 @@ class Embed:
             words = _content(phrase)
             if not words:
                 continue
+            embedwords.note_user(self, words)  # речь журнала — живая (190)
             self._trainer.learn_stream(self, self._last, words)
             self._last = words[-embedtrain.CONTEXT:]
         self._dirty = True
