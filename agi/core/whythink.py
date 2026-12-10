@@ -67,6 +67,10 @@ from typing import List, Optional, Tuple
 
 from . import factkind, roleparse, text, triples
 from .memory import Memory
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # relationlisten — только аннотации (без цикла импортов)
+    from . import relationlisten
 
 # Роль причины: «почему» с формами («отчего», «зачем» — роль одна,
 # roleparse.ROLE_WORDS приводит формы к канону «почему»).
@@ -112,7 +116,9 @@ def why_question(phrase: str) -> Optional[Tuple[str, str]]:
 
 
 def explain(memory: Memory,
-            phrase: str) -> Optional[Tuple[str, str, str]]:
+            phrase: str,
+            relations: Optional["relationlisten.Relations"] = None
+            ) -> Optional[Tuple[str, str, str]]:
     """Ответ-путь на «почему X это Y»: (текст, причина, уверенность) / None.
 
     Порядок честности: прямой факт «X это Y» — причина сама себе
@@ -133,17 +139,18 @@ def explain(memory: Memory,
         answer = ("«{}» — {} — «{}» — {}."
                    .format(x, triples.LINK, y, TOLD_LINE))
         return answer, "причина: прямой факт {}".format(key), "уверен"
-    walked = _walk(memory, x, y)
+    walked = _walk(memory, x, y, relations)
     if walked is None:
         answer = ("Почему «{}» — {} — «{}»: не знаю — знания не хватает. "
                   "Расскажите прямой факт «{} это {}» — и вопрос "
                   "сможет ответить.".format(x, triples.LINK, y, x, y))
         return answer, "причины нет: знания не хватает", "не уверен"
     count = len(walked)
-    # Показ пути: каждый факт строкой с видом знания (triples.line),
-    # как у цепного вывода — одна валюта показа на оба вопроса.
+    # Показ пути: каждый факт строкой с видом знания, как у цепного
+    # вывода (chainthink._edge_shown — одна валюта показа на все
+    # вопросы; этап 194: рёбра-глаголы показываются своей связью).
     steps = "\n".join(
-        "— {}".format(triples.line(one, two, kind or factkind.FACT))
+        "— {}".format(_edge_line(one, two, kind, relations))
         for one, two, kind in walked)
     shown = " → ".join(
         "«{}»".format(text.normalize(triples.from_pair(one, two)[0]))
@@ -154,30 +161,50 @@ def explain(memory: Memory,
               .format(x, triples.LINK, y, count, shown, steps, x, y))
     reason = "причина: вывод из {} фактов: {}".format(
         count, " + ".join(
-            triples.line(one, two, kind or factkind.FACT)
+            _edge_line(one, two, kind, relations)
             for one, two, kind in walked))
     return answer, reason, "не уверен"
 
 
 def reply(memory: Memory,
-          phrase: str) -> Optional[Tuple[str, str, str]]:
+          phrase: str,
+          relations: Optional["relationlisten.Relations"] = None
+          ) -> Optional[Tuple[str, str, str]]:
     """Ветвь мышления «почему X это Y»: (текст, причина, уверенность) / None.
 
     None — фраза не вопрос причины. Тонкая обёртка explain (одно
     место вызова мышлением — mind.py; сама логика — explain, её же
-    зовут проверки).
+    зовут проверки). relations — склад связей этапа 194 (None —
+    граф только из троек «это»).
     """
-    return explain(memory, phrase)
+    return explain(memory, phrase, relations)
 
 
-def _walk(memory: Memory, x: str, y: str
+def _edge_line(key: str, value: str, kind: str,
+               relations: Optional["relationlisten.Relations"] = None
+               ) -> str:
+    """Строка ребра пути с видом знания (общий показ графа, этап 194).
+
+    Тройки «это» — triples.line (прежний текст до буквы), рёбра-
+    глаголы — своя фраза связи с той же пометкой вида: один показ
+    на все вопросы графа (кирпичик — chainthink._edge_shown;
+    relations — склад, которым путь строился: None — только тройки).
+    """
+    from . import chainthink  # лениво: без цикла с chainthink
+
+    return chainthink._edge_shown(key, value, kind, relations)
+
+
+def _walk(memory: Memory, x: str, y: str,
+          relations: Optional["relationlisten.Relations"] = None
           ) -> Optional[List[Tuple[str, str, str]]]:
     """Путь по графу знания от X к Y (обёртка chainthink.path).
 
     Одна валюта потолков с цепным выводом: тот же DEPTH, тот же
     VISIT_CAP — вопрос «почему» не глубже вопроса «что», честность
-    одна на оба.
+    одна на оба. Этап 194: relations — склад выученных связей (рёбра-
+    глаголы зрячи); None — граф только из троек «это».
     """
     from . import chainthink  # лениво: whythink без цикла с chainthink
 
-    return chainthink.path(memory, x, y)
+    return chainthink.path(memory, x, y, relations)

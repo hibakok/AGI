@@ -6,7 +6,7 @@
 одна середина M, один вложенный цикл; потолок написан руками на этапе
 55 как «следующие шаги ступени»). Человек из «москва это столица
 россии» + «россия это страна» + «страна это место» делает трёхшаговый
-вывод легко — прежняя система не могла ВОВСЕ: третий факт был для неё
+вывод легко — прежняя система не могла ВООБЩЕ: третий факт был для неё
 невидим. Ровно два — честный, но принципиальный потолок: рассуждение —
 способность идти по знанию НАСКОЛЬКО его хватает, а не ровно один шаг.
 
@@ -27,6 +27,20 @@
    и путь обязан нести МИНИМУМ ДВА ребра-факта — из одного факта
    ответ уже есть (fact_lookup отвечает раньше), выводу нечего
    добавлять.
+
+Этап 194 (ревизия 7 разбора — зрячий граф): обход переведён
+с triples.about на смежность graphedges.adjacency — те же рёбра
+плюс три исправленных пятна живых проб: связь-глагол («париж
+находится в франции») — такое же ребро, как «это»; вершины сходятся
+КОРНЯМИ слов («франции»/«франция» — одно понятие: живая проба
+нашла в памяти из 9 фактов 0 видимых обходу рёбер — сравнение было
+тонким и слепло на каждой падежной форме). Протокол path не менялся:
+(ключ, значение, вид) на ребро — тройки «это» пишутся как раньше
+(потребители показывают их triples.line), рёбра-глаголы — своими
+ключами и значениями (показывает edge_line graphedges); склад связей
+передаётся необязательным аргументом relations — без него граф
+честно состоит из одних троек «это» (старые вызовы без склада
+видят прежний граф).
 
 Правила честности цепного вывода (одна валюта с выводом из 2 фактов):
 
@@ -64,10 +78,13 @@
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from . import factkind, text, triples
 from .memory import Memory
+
+if TYPE_CHECKING:  # relationlisten — только аннотации (без цикла импортов)
+    from . import relationlisten
 
 # Сколько РЁБЕР-фактов допускается в одном пути (потолок рассуждения).
 # Путь из 2 ребер — вывод этапа 55; 4 — «москва → столица россии →
@@ -83,33 +100,85 @@ MAX_DEPTH = 4
 VISIT_CAP = 500
 
 
-def path(memory: Memory, x: str, y: str) -> Optional[List[Tuple[str, str, str]]]:
+def path(memory: Memory, x: str, y: str,
+         relations: Optional["relationlisten.Relations"] = None,
+         reverse: bool = False
+         ) -> Optional[List[Tuple[str, str, str]]]:
     """Кратчайшая цепочка фактов от X до Y: [(ключ, значение, вид), …] / None.
 
     Обход в ширину от X (короткие пути — раньше длинных): каждая
-    вершина — понятие, каждое ребро — факт «понятие это следующее».
-    Первый достигнутый Y закрывает путь (он кратчайший). Посещённые
-    понятия не повторяются — циклы памяти не водят поиск по кругу.
-    Путь обязан нести минимум ДВА ребра: одно — уже не вывод, а сам
-    ответ (fact_lookup главного пути мышления). None — пути нет,
-    стороны пусты или путь длиннее потолка. Порядок рёбер устойчив:
-    about идёт по алфавиту ключей.
+    вершина — понятие, каждое ребро — факт (этап 194: смежность
+    graphedges.adjacency — тройки «это» И выученные связи-глаголы,
+    вершины сходятся корнями слов: «франции» и «франция» — одно
+    понятие). Первый достигнутый Y закрывает путь (он кратчайший).
+    Посещённые понятия не повторяются — циклы памяти не водят поиск
+    по кругу. Путь обязан нести минимум ДВА ребра: одно — уже не
+    вывод, а сам ответ (fact_lookup главного пути мышления).
+    None — пути нет, стороны пусты или путь длиннее потолка.
+    Порядок рёбер устойчив: смежность идёт по алфавиту ключей.
+
+    relations=None — граф только из троек «это» (старые вызовы
+    видят прежний граф); склад связей даёт обходу рёбра-глаголы.
+
+    reverse=False (по умолчанию, все прежние потребители): ход
+    только ПО рёбрам. reverse=True — путь ПРОТИВ рёбер разрешён
+    тем же обходом (иерархия «нечто это дельфин» ищется вопросом
+    принадлежности): у обратного ребра вершина — ОБЪЕКТ, шаг идёт
+    к СУБЪЕКТУ. Честность направления: «кот это зверь» + «пёс
+    это зверь» при прямом ходе — НЕ путь (общий родитель не
+    делает кота псом: ложный силлогизм, найден живой пробой
+    этапа 194 и запрещён здесь) — обратный ход честен только
+    вопросу «относится ли», не выводу «это».
     """
+    from . import graphedges  # лениво: chainthink без цикла с graphedges
+
     start, goal = text.normalize(x), text.normalize(y)
     if not start or not goal:
         return None
-    # Очередь обхода: (понятие, путь до него). Посещённые — множеством:
-    # второе приштие в понятие короче не будет (ширина уже дала
-    # кратчайший порядок), а цикл «а = б, б = а» честно отрезается.
+    adjacency = graphedges.adjacency(memory, relations)
+    # Обратная смежность (этап 194, пятно 3 живых проб): путь ПРОТИВ
+    # рёбер — «нечто это дельфин» через дельфин → зверь → животное →
+    # существо → нечего — человек ходит по иерархии в обе стороны.
+    # Строится из той же смежности ОДНИМ проходом (дешевле второго
+    # построения памяти): ребро X→Y ложится и под Y. Строится только
+    # при reverse=True: прямой вывод не должен проходить через
+    # общего родителя (ложный силлогизм «кот это пёс»).
+    back: Dict[str, List[graphedges.Edge]] = {}
+    if reverse:
+        for word, row in adjacency.items():
+            for edge in row:
+                target = graphedges.concept(edge.obj)
+                if target:
+                    back.setdefault(target, []).append(edge)
+    # Очередь обхода: (понятие, путь до него). Посещённые —
+    # множеством: второе приштие в понятие короче не будет (ширина
+    # уже дала кратчайший порядок), а цикл «а = б, б = а» честно
+    # отрезается. Вершины канонические (корни слов): старт и цель
+    # сводятся тем же ключом, что и объекты рёбер — «москва»
+    # спросили, «москве» стоит в памяти (этап 194: тонкий ключ
+    # слеп на формы).
+    start = graphedges.concept(start)
+    goal = graphedges.concept(goal)
     queue: List[Tuple[str, List[Tuple[str, str, str]]]] = [(start, [])]
     visited = {start}
     while queue and len(visited) < VISIT_CAP:
         word, walked = queue.pop(0)
-        for key, value, obj in triples.about(memory, word):
-            step = (key, value, memory.kind(key) or factkind.FACT)
-            # Сравнение объектов — по нормализованной записи (значения
-            # пар не нормализуются — правило about).
-            target = text.normalize(obj)
+        # Прямые рёбра вершины + обратные: у обратного ребра вершина —
+        # ОБЪЕКТ, идти надо к СУБЪЕКТУ («нечто <- существо» из
+        # «существо это нечто» шагает к «существо»). Пары (рёбра,
+        # сторона шага) собираются в один список одного прохода.
+        steps: List[Tuple[str, str, str, str]] = [
+            (edge.key, edge.value, edge.kind, edge.obj)
+            for edge in adjacency.get(word, [])]
+        steps += [
+            (edge.key, edge.value, edge.kind, edge.subject)
+            for edge in back.get(word, [])]
+        for key, value, kind, side in steps:
+            step = (key, value, kind)
+            # Сравнение сторон — по каноническому ключу графа
+            # (этап 194: корни слов — «франции» и «франция» одна
+            # вершина; тонкое сравнение слепло на падежных формах).
+            target = graphedges.concept(side)
             if not target or target in visited:
                 continue
             reached = walked + [step]
@@ -168,14 +237,16 @@ def reply(memory: Memory,
                 "подтверждение цепного вывода: {} = {}".format(
                     triples.triple_key(x, y), y),
                 "уверен")
-    walked = path(memory, x, y)
+    walked = path(memory, x, y,
+                  getattr(state, "relations", None))
     if walked is None or len(walked) < 2:
         return None
     if state is not None:
         state.pending.note(key)
     count = len(walked)
     steps = "\n".join(
-        "— {}".format(triples.line(one, two, kind or factkind.FACT))
+        "— {}".format(_edge_shown(one, two, kind or factkind.FACT,
+                                  getattr(state, "relations", None)))
         for one, two, kind in walked)
     shown = " → ".join(
         "«{}»".format(text.normalize(triples.from_pair(one, two)[0]))
@@ -186,6 +257,26 @@ def reply(memory: Memory,
                   x, triples.LINK, y, count, shown, steps, x, y))
     reason = "вывод из {} фактов: {}".format(
         count, " + ".join(
-            triples.line(one, two, kind or factkind.FACT)
+            _edge_shown(one, two, kind or factkind.FACT,
+                        getattr(state, "relations", None))
             for one, two, kind in walked))
     return answer, reason, "не уверен"
+
+
+def _edge_shown(key: str, value: str, kind: str,
+               relations: Optional["relationlisten.Relations"] = None
+               ) -> str:
+    """Строка ребра пути: тройка «это» — triples.line, глагол — edge_line.
+
+    Один показ на все рёбра графа (этап 194): рёбра-глаголы пишутся
+    своей фразой связи («находится в») с той же пометкой вида, тройки
+    — прежним triples.line до буквы (потребители без глаголов не
+    меняются вовсе). relations — тот же склад, которым путь строился
+    (показывает связь как записана); None — только тройки.
+    """
+    from . import graphedges  # лениво: без цикла с graphedges
+
+    for edge in graphedges.edges_from_pair(key, value, kind, relations):
+        if edge.link:
+            return graphedges.edge_line(edge)
+    return triples.line(key, value, kind)

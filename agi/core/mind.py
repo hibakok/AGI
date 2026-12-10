@@ -228,10 +228,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # маркером — и roles ответила фактом вместо пути-причины).
     # Выведенный путь фразу не закрывает (no_answer: зона живёт
     # до научения прямым фактом).
-    why = whythink.reply(state.memory, phrase)
+    why = whythink.reply(state.memory, phrase, state.relations)
     if why is not None:
         return why[0], why[1], why[2], "факт"
-    proof = proofthink.reply(state.memory, phrase)
+    proof = proofthink.reply(state.memory, phrase, state.relations)
     if proof is not None:
         return proof[0], proof[1], proof[2], "факт"
     # Свободное «почему»/«докажи» без связки (этап 169, разрыв 6

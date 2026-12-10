@@ -103,6 +103,10 @@ from typing import Dict, List, Optional, Tuple
 
 from ..system import files
 from ..system.files import PathLike
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # relationlisten — только аннотации (ветвь не тянет склад)
+    from . import relationlisten
 
 # Разделитель сторон в ключе цели: нормализация убирает знаки, «|»
 # в словах памяти не бывает — ключ однозначно делится на стороны.
@@ -160,20 +164,25 @@ def _has_link(memory, x: str, y: str) -> bool:
     return False
 
 
-def _connected(memory, x: str, y: str) -> bool:
+def _connected(memory, x: str, y: str,
+               relations: Optional["relationlisten.Relations"] = None
+               ) -> bool:
     """Связаны ли понятия: прямой факт или путь вывода (в любую сторону).
 
     Одна проверка на постановку и закрытие: цель «связать X и Y»
     закрыта, когда понятия связаны — прямым фактом (сказали «X это
     Y») или путём цепного вывода (этап 161) в любую из сторон; между
     свободными направлениями система не выбирает — связь есть связь.
+    Этап 194: relations (склад выученных связей) делает путь зрячим
+    и на рёбрах-глаголах; None — граф только из троек «это» (старые
+    вызовы видят прежний граф).
     """
     if _has_link(memory, x, y) or _has_link(memory, y, x):
         return True
     from . import chainthink
 
-    return (chainthink.path(memory, x, y) is not None
-            or chainthink.path(memory, y, x) is not None)
+    return (chainthink.path(memory, x, y, relations) is not None
+            or chainthink.path(memory, y, x, relations) is not None)
 
 
 def best_pair(state) -> Optional[Tuple[str, str, int]]:
@@ -235,7 +244,7 @@ def best_pair(state) -> Optional[Tuple[str, str, int]]:
         if checked >= PATH_TRIES:
             return None  # честный потолок: быстро не нашлось — не нашлось
         checked += 1
-        if _connected(memory, x, y):
+        if _connected(memory, x, y, state.relations):
             continue  # уже связаны — не разрыв
         strength = len(pairs[(x, y)])
         return x, y, strength
@@ -313,7 +322,9 @@ class LinkGoals:
 
     # ---- закрытие ----
 
-    def close_connected(self, memory) -> List[Tuple[str, str]]:
+    def close_connected(self, memory,
+                        relations: Optional["relationlisten.Relations"] = None
+                        ) -> List[Tuple[str, str]]:
         """Закрывает цели, чьи понятия связались: [(X, Y)].
 
         Одно правило закрытия на все источники знания (прецедент —
@@ -331,7 +342,7 @@ class LinkGoals:
                 changed = True
                 continue
             x, y = sides
-            if _connected(memory, x, y):
+            if _connected(memory, x, y, relations):
                 closed.append((x, y))
                 del self._items[key]
                 changed = True
@@ -366,7 +377,7 @@ class LinkGoals:
             return ""
         x, y = found
         strength = self._items[_key(x, y)]
-        if _connected(state.memory, x, y):
+        if _connected(state.memory, x, y, state.relations):
             return ""  # связано — закроется событием, совет не нужен
         head = ("Моя цель — связать «{}» и «{}» (вижу между ними {} {} "
                 "— стало интересно связать самой).".format(

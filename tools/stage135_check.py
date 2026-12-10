@@ -177,8 +177,15 @@ def check_question() -> None:
     expect("замер: пустая карта — честное «не мерила»", ok,
            reply[:80])
     state = AppState(ram=True)
-    slowmap.timed("закрытие зон", state, lambda: None)
-    slowmap.timed("закрытие зон", state, lambda: None)
+    # Гарантированная цена ветви-«узкого места»: сон 2 мс на порядок
+    # выше шума одного вызова часов — под нагрузкой CI один пустой
+    # вызов может шелохнуться сильнее двух других, и тест флаекил
+    # (находка живого прогона этапа 194: узкое место обязано быть
+    # устойчивым, иначе проверка меряет шум машины, а не карту).
+    import time as _time
+
+    slowmap.timed("закрытие зон", state, lambda: _time.sleep(0.002))
+    slowmap.timed("закрытие зон", state, lambda: _time.sleep(0.002))
     slowmap.timed("мышление", state, lambda: None)
     reply, reason, _confidence = mind.think_with_source(
         "а что у тебя медленно сейчас", state)

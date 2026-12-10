@@ -163,7 +163,8 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     # связались (прямым фактом или путём вывода в любую сторону),
     # цель закрыта событием с благодарностью (то же правило закрытия
     # на все источники знания; прецедент — close_learned).
-    closed_links = state.linkgoals.close_connected(state.memory)
+    closed_links = state.linkgoals.close_connected(state.memory,
+                                                  state.relations)
     if not closed and not closed_goals and not closed_links:
         return reply
     parts = []

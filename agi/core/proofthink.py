@@ -78,6 +78,10 @@ from typing import List, Optional, Tuple
 
 from . import factkind, roleparse, text, triples
 from .memory import Memory
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # relationlisten — только аннотации (без цикла импортов)
+    from . import relationlisten
 
 # Глаголы просьбы доказательства (первое слово фразы после заполнителей):
 # «докажи» и его синонимы — один класс спроса. Формы повеления —
@@ -138,7 +142,9 @@ def proof_question(phrase: str) -> Optional[Tuple[str, str]]:
 
 
 def proof(memory: Memory,
-          phrase: str) -> Optional[Tuple[str, str, str]]:
+          phrase: str,
+          relations: Optional["relationlisten.Relations"] = None
+          ) -> Optional[Tuple[str, str, str]]:
     """Ответ-доказательство на «докажи (что) X это Y»: (текст, причина, уверенность) / None.
 
     Порядок честности: прямой факт «X это Y» — доказывать нечего
@@ -166,7 +172,7 @@ def proof(memory: Memory,
                   .format(x, triples.LINK, y, source))
         return answer, "доказательство: прямой факт {}".format(key), \
             "уверен"
-    walked = _walk(memory, x, y)
+    walked = _walk(memory, x, y, relations)
     if walked is None:
         answer = ("Доказать, что «{}» — {} — «{}», не могу — знания "
                   "не хватает. Расскажите прямой факт «{} это {}» — "
@@ -179,7 +185,7 @@ def proof(memory: Memory,
     # как у цепного вывода и «почему» — одна валюта показа на все
     # три вопроса графа.
     steps = "\n".join(
-        "— {}".format(triples.line(one, two, kind or factkind.FACT))
+        "— {}".format(_edge_line(one, two, kind, relations))
         for one, two, kind in walked)
     shown = " → ".join(
         "«{}»".format(text.normalize(triples.from_pair(one, two)[0]))
@@ -191,30 +197,50 @@ def proof(memory: Memory,
                   x, triples.LINK, y, count, shown, steps, x, y))
     reason = "доказательство: вывод из {} фактов: {}".format(
         count, " + ".join(
-            triples.line(one, two, kind or factkind.FACT)
+            _edge_line(one, two, kind, relations)
             for one, two, kind in walked))
     return answer, reason, "не уверен"
 
 
 def reply(memory: Memory,
-          phrase: str) -> Optional[Tuple[str, str, str]]:
+          phrase: str,
+          relations: Optional["relationlisten.Relations"] = None
+          ) -> Optional[Tuple[str, str, str]]:
     """Ветвь мышления «докажи (что) X это Y»: (текст, причина, уверенность) / None.
 
     None — фраза не просьба доказательства. Тонкая обёртка proof (одно
     место вызова мышлением — mind.py; сама логика — proof, её же зовут
-    проверки).
+    проверки). relations — склад связей этапа 194 (None — граф только
+    из троек «это»).
     """
-    return proof(memory, phrase)
+    return proof(memory, phrase, relations)
 
 
-def _walk(memory: Memory, x: str, y: str
+def _edge_line(key: str, value: str, kind: str,
+               relations: Optional["relationlisten.Relations"] = None
+               ) -> str:
+    """Строка ребра пути с видом знания (общий показ графа, этап 194).
+
+    Тройки «это» — triples.line (прежний текст до буквы), рёбра-
+    глаголы — своя фраза связи с той же пометкой вида: один показ
+    на все вопросы графа (кирпичик — chainthink._edge_shown;
+    relations — склад, которым путь строился: None — только тройки).
+    """
+    from . import chainthink  # лениво: без цикла с chainthink
+
+    return chainthink._edge_shown(key, value, kind, relations)
+
+
+def _walk(memory: Memory, x: str, y: str,
+          relations: Optional["relationlisten.Relations"] = None
           ) -> Optional[List[Tuple[str, str, str]]]:
     """Путь по графу знания от X к Y (обёртка chainthink.path).
 
     Одна валюта потолков с цепным выводом: тот же MAX_DEPTH, тот же
     VISIT_CAP — вопрос «докажи» не глубже вопросов «что» и «почему»,
-    честность одна на все три.
+    честность одна на все три. Этап 194: relations — склад выученных
+    связей (рёбра-глаголы зрячи); None — граф только из троек «это».
     """
     from . import chainthink  # лениво: proofthink без цикла с chainthink
 
-    return chainthink.path(memory, x, y)
+    return chainthink.path(memory, x, y, relations)
