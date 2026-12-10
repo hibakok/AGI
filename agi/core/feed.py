@@ -13,13 +13,25 @@
 
 Формат файла data/feed.json — список записей (новые в конец):
 
-    ["города.txt", 412, 1798012345.0]   # имя, размер байт, время правки
+    ["города.txt", 412, 1798012345.0]              # имя, размер, правка
+    ["книга.txt", 9000, 1798012345.0, 128]          # + позиция книги (этап 198)
+
+Четвёртое поле — позиция «книги» (текста длиннее потолка предложений
+ученика): сколько смысловых предложений уже скормлено нейро-основе.
+Файлы опыта пишут факты ЦЕЛИКОМ при первом чтении, а единственный
+ученик ест длинный текст ПОРЦИЯМИ (SENTENCE_CAP за встречу — потолок
+назван в embedtext); позиция живёт здесь, у списка прочитанных: файл
+с незаконченной книгой — «новый» на каждой встрече, пока не дочитан
+(прецедент MAX_FILES: встреча не тяжелеет, остаток честно обещан
+«в следующие встречи»). Запись без поля — книга дочитана (или текст
+короткий): старые файлы читаются как раньше.
 
 Правила честности:
 
 - метки — размер и время правки файла: полное сравнение содержимого
   (хэш) стоило бы чтения всего файла — а метки читаются мгновенно
-  (средний ПК, ограничение этажа 2);
+  (средний ПК, ограничение этажа 2); позиция честна только при ТЕХ ЖЕ
+  метках: файл правили — книга новая, чтение с нуля;
 - потолок MAX_FEED: память о прочитанном не растёт бесконечно —
   уходят самые старые записи; забытый файл перечитается один раз
   и честно покажется «уже знал» (знание не теряется и не дублируется);
@@ -54,7 +66,7 @@ class Feed:
         каждой записи (см. agi/core/storage.py, load_records).
         """
         self._path = path
-        self._items: List[Tuple[str, int, float]] = []
+        self._items: List[Tuple[str, int, float, int]] = []
         if self._path is not None:
             self._items = self._parse(storage.load_records(self._path))
 
@@ -63,21 +75,60 @@ class Feed:
 
         Файла в списке нет — новый. Метки отличаются — файл правили
         поверх прочитанного: перечитать (новое содержание — новая
-        новость). Метки те же — уже опыт, перечитывать нечего.
+        новость). Метки те же — уже опыт, перечитывать нечего
+        (недочитанная КНИГА — отдельный случай: is_pending; здесь
+        только «новое ли содержание», чтобы фоновый опрос не гонял
+        книгу по кругу от любого чужого файла).
         """
-        for one_name, one_size, one_mtime in self._items:
-            if one_name == name:
-                return one_size != size or one_mtime != mtime
+        for item in self._items:
+            if item[0] == name:
+                return item[1] != size or item[2] != mtime
         return True
 
-    def note(self, name: str, size: int, mtime: float) -> None:
-        """Запоминает файл прочитанным: имя и его метки.
+    def is_pending(self, name: str, size: int, mtime: float) -> bool:
+        """Правда ли, что книга файла недочитана (ученик ест порциями).
 
+        Запись с ТЕМИ ЖЕ метками и позицией — чтение продолжится
+        со следующей встречи (прецедент MAX_FILES: встреча не тяжелеет).
+        Файл правили или записи нет — False: это новое чтение,
+        а не продолжение (позиция старой книги не переносится).
+        """
+        for item in self._items:
+            if item[0] == name and item[1] == size and item[2] == mtime:
+                return len(item) > 3
+        return False
+
+    def position(self, name: str, size: int, mtime: float) -> int:
+        """С какой позиции смысловых предложений продолжить книгу.
+
+        0 — с начала: файла в списке нет, метки правились (книга новая)
+        или позиция не записана. Позиция честна только при ТЕХ ЖЕ
+        метках (иначе чтение с середины чужого содержимого)."""
+        for item in self._items:
+            if item[0] == name and item[1] == size and item[2] == mtime \
+                    and len(item) > 3:
+                return item[3]
+        return 0
+
+    def note(self, name: str, size: int, mtime: float) -> None:
+        """Запоминает файл прочитанным ЦЕЛИКОМ: имя и его метки.
+
+        Позиция книги (если была) снимается — книга дочитана.
         Переполнение потолка MAX_FEED уносит самую старую запись
         (прецедент — Meets.record).
         """
         self._items = [item for item in self._items if item[0] != name]
         self._items.append((name, size, mtime))
+        del self._items[:-MAX_FEED]
+        self._save()
+
+    def note_portion(self, name: str, size: int, mtime: float,
+                     fed: int) -> None:
+        """Запоминает файл прочитанным ДО ПОЗИЦИИ fed смысловых
+        предложений (книга длиннее одной встречи): следующая встреча
+        продолжит с этой позиции (is_pending — файл снова «новый»)."""
+        self._items = [item for item in self._items if item[0] != name]
+        self._items.append((name, size, mtime, max(0, int(fed))))
         del self._items[:-MAX_FEED]
         self._save()
 
@@ -91,17 +142,17 @@ class Feed:
         Неудачное сохранение не роняет программу: список остаётся в ОЗУ.
         """
         if self._path is not None:
-            records = [[one_name, one_size, one_mtime]
-                       for one_name, one_size, one_mtime in self._items]
+            records = [list(item) for item in self._items]
             storage.save_records(self._path, records)
 
     @staticmethod
-    def _parse(records: List[list]) -> List[Tuple[str, int, float]]:
-        """Записи из файла -> список: только [строка, число >= 0, число].
+    def _parse(records: List[list]) -> List[Tuple[str, int, float, int]]:
+        """Записи из файла -> список: [строка, число >= 0, число] и
+        необязательная позиция книги [число >= 0].
 
         Чужой формат молча отбрасывается — битый файл не роняет программу.
         """
-        items: List[Tuple[str, int, float]] = []
+        items: List[Tuple[str, int, float, int]] = []
         for record in records:
             if len(record) < 3:
                 continue
@@ -112,5 +163,12 @@ class Feed:
                 continue
             if isinstance(mtime, bool) or not isinstance(mtime, (int, float)):
                 continue
-            items.append((name, size, float(mtime)))
+            if len(record) > 3:
+                fed = record[3]
+                if isinstance(fed, bool) or not isinstance(fed, int) \
+                        or fed < 0:
+                    continue  # битая позиция — книга читается заново
+                items.append((name, size, float(mtime), fed))
+            else:
+                items.append((name, size, float(mtime)))
         return items

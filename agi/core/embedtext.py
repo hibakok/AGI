@@ -117,6 +117,56 @@ def hear_words(embed, words: List[str]) -> None:
         embed._save()
 
 
+def _portion(embed, sents: List[str], start: int,
+             live: bool) -> Tuple[int, int, bool]:
+    """Проходит ПОРЦИЮ книги: (скормлено, следующая позиция, ещё есть).
+
+    Позиция — счёт СМЫСЛОВЫХ предложений (пустые после чистки — не опыт
+    и не позиция: пропускаются, не считаясь). start — сколько смысловых
+    предложений книги уже съедено в прошлых встречах: они пропускаются
+    (факты книги уже в памяти целиком — перечитывать их нечестно).
+    live=True — живой корм (событие потока, hear_words), False —
+    консолидация журнала (без счётчика: прошлое не притворяется новыми
+    встречами). Потолок SENTENCE_CAP честен: что сверх — не съедено;
+    «ещё есть» — позиция книги продолжится со следующей встречи
+    (этап 198: потолок книги, прецедент MAX_FILES у папки опыта).
+    """
+    fed = 0
+    passed = 0
+    more = False
+    for sentence in sents:
+        words = embed.content(sentence)
+        if not words:
+            continue
+        passed += 1
+        if passed <= start:
+            continue
+        if fed >= SENTENCE_CAP:
+            more = True  # смысловые предложения остались — книга не кончена
+            break
+        embedwords.note_user(embed, words)
+        if live:
+            hear_words(embed, words)
+        else:
+            embed._trainer.learn_stream(embed, embed._sense_tail, words)
+            embed._sense_tail = words[-embedtrain.CONTEXT:]
+            embed.touch()
+        fed += 1
+    return fed, start + fed, more
+
+
+def feed_portion(embed, sents: List[str],
+                 start: int) -> Tuple[int, int, bool]:
+    """Кормит ПОРЦИЮ книги с позиции start: живой корм файлов опыта.
+
+    Возвращает (скормлено, следующая позиция, ещё есть) — читатель
+    файла (filefeed) хранит позицию в списке прочитанных: следующая
+    встреча продолжает книгу, пока «ещё есть» (книга длиннее одной
+    встречи не теряется и не съедается вся разом — потолок честен).
+    """
+    return _portion(embed, sents, start, live=True)
+
+
 def feed_sents(embed, sents: List[str]) -> int:
     """Кормит нейро-основу предложениями текста: возвращает, сколько скормлено.
 
@@ -127,16 +177,7 @@ def feed_sents(embed, sents: List[str]) -> int:
     человек сказал этот текст. Пустые после чистки предложения —
     не опыт. Потолок SENTENCE_CAP честен: что сверх — не съедено.
     """
-    fed = 0
-    for sentence in sents:
-        if fed >= SENTENCE_CAP:
-            break
-        words = embed.content(sentence)
-        if not words:
-            continue
-        embedwords.note_user(embed, words)
-        hear_words(embed, words)
-        fed += 1
+    fed, _next, _more = _portion(embed, sents, 0, live=True)
     return fed
 
 
@@ -166,16 +207,5 @@ def replay_sents(embed, sents: List[str]) -> int:
     Слова отмечаются живой речью — книга происхождения переживает
     рестарт вместе с векторами.
     """
-    fed = 0
-    for sentence in sents:
-        if fed >= SENTENCE_CAP:
-            break
-        words = embed.content(sentence)
-        if not words:
-            continue
-        embedwords.note_user(embed, words)
-        embed._trainer.learn_stream(embed, embed._sense_tail, words)
-        embed._sense_tail = words[-embedtrain.CONTEXT:]
-        embed.touch()
-        fed += 1
+    fed, _next, _more = _portion(embed, sents, 0, live=False)
     return fed

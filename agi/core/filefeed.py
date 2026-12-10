@@ -138,6 +138,33 @@ def _file_line(name: str, learned: int, confirmed: int, known: int,
     return "— «{}»: {}.".format(name, ", ".join(parts))
 
 
+def _book_note(fed: int) -> str:
+    """Дописка к строке файла при первой встрече с книгой: договор
+    о частях (текст длиннее одной встречи — смысл ест порциями)."""
+    return (" Книга длинная — смысл прочитаю по частям: {} предложений "
+            "за эту встречу, продолжу в следующие.".format(fed))
+
+
+def _book_line(name: str, start: int, fed: int, more: bool) -> str:
+    """Строка ПРОДОЛЖЕНИЯ книги для баннера (встречи со второй и далее).
+
+    Факты уже целиком в памяти (первое чтение разобрало весь текст) —
+    строка честно называет порцию смысла; последняя встреча книги —
+    «дочитал». Сухая позиция (0 съедено и нечего продолжать) — тихая
+    строка «пустой»: книга кончилась пустыми предложениями.
+    """
+    if fed:
+        if more:
+            return ("— «{}»: продолжил книгу — смысл ещё {} предложений "
+                    "(следующая порция — в следующие встречи).".format(
+                        name, fed))
+        return ("— «{}»: дочитал книгу — смысл последних {} "
+                "предложений.".format(name, fed))
+    if more:
+        return "— «{}»: продолжение книги пустое — нечего есть.".format(name)
+    return "— «{}»: дочитал книгу — новых предложений нет.".format(name)
+
+
 def _read_one(path: Path, stamp: Tuple[int, float],
               state: AppState) -> Tuple[str, List[str]]:
     """Читает один файл опыта: (строка отчёта, строки спора).
@@ -149,29 +176,38 @@ def _read_one(path: Path, stamp: Tuple[int, float],
     прочитанным (feed.note) с метками ДО чтения: что читал, то и пометил.
     Не читается (не UTF-8) — честная строка, прочитанным НЕ помечается:
     починят кодировку — прочитается в следующую встречу.
+
+    КНИГА (этап 198 — шаг 9 столпа «Обучаемая основа»): текст длиннее
+    SENTENCE_CAP предложений — факты пишутся целиком при первом чтении,
+    а ученик ест смысл ПОРЦИЯМИ: позиция живёт в списке прочитанных
+    (feed.note_portion), следующая встреча продолжает с неё (прецедент
+    MAX_FILES: встреча не тяжелеет). Продолжение НЕ переразбирает
+    факты — они уже в памяти целиком, повтор только шумел бы «уже
+    знал»; ученику достаётся следующая порция смысла тем же тихим
+    кормом, что живая речь.
     """
     size, mtime = stamp
     content = files.read_text(path)
     if content is None:
         return ("— «{}»: не смог прочитать — нужен текст в кодировке "
                 "UTF-8.".format(path.name)), []
+    sents = passage.sentences(content)
+    start = state.feed.position(path.name, size, mtime)
+    fed, nxt, more = embedtext.feed_portion(state.embed, sents, start)
+    if more:
+        state.feed.note_portion(path.name, size, mtime, nxt)
+    else:
+        state.feed.note(path.name, size, mtime)
+    if start:
+        # Продолжение книги: факты уже разобраны первым чтением.
+        return _book_line(path.name, start, fed, more), []
     found = passage.statements(content)
     learned, confirmed, known, unclear = passage.absorb(
         content, state.memory, factkind.file_kind(path.name))
-    # Файлы опыта кормят ученика (этап 195, ревизия 8 разбора): до
-    # этапа текст .txt из папки опыта шёл ТОЛЬКО в разбор фактов —
-    # нейро-основа получала один токен события «текст», слова файла
-    # не входили в пространство смысла ВООБЩЕ (единый ученик был
-    # глух к богатейшему потоку знания). Теперь прочитанный файл —
-    # тот же корм, что вставленный абзац: предложения тихой учёбой
-    # (embedtext.feed), слова отмечаются живой речью пользователя
-    # (человек положил файл сам — это его материал). Переживает
-    # перезапуск векторами embed.json; перечитывается только
-    # изменившийся файл (feed.note) — как и факты.
-    embedtext.feed(state.embed, content)
-    state.feed.note(path.name, size, mtime)
     line = _file_line(path.name, len(learned), len(confirmed),
                       len(known), len(unclear))
+    if more:
+        line += _book_note(fed)
     return line, passage.dispute_lines(state.memory, found)
 
 
@@ -250,7 +286,12 @@ def read_new(state: AppState) -> str:
                                 "картинки-кадры (PPM, BMP, PNG, JPEG) "
                                 "кладите внутрь, порядок — имена файлов"))
         elif entry.suffix.lower() == TEXT_SUFFIX:
-            if state.feed.is_new(entry.name, stamp[0], stamp[1]):
+            # Книга (этап 198): недочитанная книга — тоже чтение
+            # (позиция в списке прочитанных); факты уже в памяти,
+            # ученику достаётся следующая порция смысла.
+            if state.feed.is_new(entry.name, stamp[0], stamp[1]) \
+                    or state.feed.is_pending(entry.name, stamp[0],
+                                              stamp[1]):
                 texts.append((entry, stamp))
         elif entry.suffix.lower() in tabfeed.TABLE_SUFFIXES:
             if state.feed.is_new(entry.name, stamp[0], stamp[1]):

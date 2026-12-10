@@ -23,7 +23,7 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from . import morph
 
@@ -159,6 +159,30 @@ def heard_user(model, word: str) -> bool:
     return word in model._user_words
 
 
+def _ranked(model, context: List[str], sources: List[str],
+            limit: int) -> List[str]:
+    """Ранжирует продолжения слов-источников одним счётом (общий
+    кирпичик кандидатов): скрытый слой контекста × выходной вектор
+    каждого продолжения, при равенстве — алфавит (детерминизм).
+    Источники могут быть шире контекста (прыжок по смыслу — этап 197):
+    счёт всегда ЧЕСТНЫЙ — считается по настоящему контексту, а список
+    продолжений берётся у всех источников. Внутренние токены
+    само-моделей не служат (публичная поверхность)."""
+    hidden = model._trainer.hidden(model, context)
+    if hidden is None:
+        return []
+    votes: Dict[str, float] = {}
+    for word in sources:
+        for other in model._follows.get(word, {}):
+            if is_internal(other) or other in votes:
+                continue
+            row = model._vec_out[model._vocab[other]]
+            votes[other] = sum(one * two
+                               for one, two in zip(hidden, row))
+    ranked = sorted(votes.items(), key=lambda item: (-item[1], item[0]))
+    return [word for word, _score in ranked[:limit]]
+
+
 def candidates(model, context: List[str],
                limit: int = CANDIDATE_CAP) -> List[str]:
     """Полный ранжированный список продолжений контекста (этап 190).
@@ -174,16 +198,51 @@ def candidates(model, context: List[str],
     """
     from . import embedtrain  # окно контекста — то же, что у движка
 
-    hidden = model._trainer.hidden(model, context)
-    if hidden is None:
-        return []
-    votes = {}
-    for word in context[-embedtrain.CONTEXT:]:
-        for other in model._follows.get(word, {}):
-            if is_internal(other) or other in votes:
-                continue
-            row = model._vec_out[model._vocab[other]]
-            votes[other] = sum(one * two
-                               for one, two in zip(hidden, row))
-    ranked = sorted(votes.items(), key=lambda item: (-item[1], item[0]))
-    return [word for word, _score in ranked[:limit]]
+    return _ranked(model, context, context[-embedtrain.CONTEXT:], limit)
+
+
+# Сколько ближайших соседей по смыслу делятся продолжениями с порождением
+# (этап 197): тот же потолок, что NEIGHBOR_LIMIT — пять связей видны
+# сразу (живая проба этапа: контекстные слова-хабы («море», «плавает»)
+# честно сильнее субъектов в косинусе — они делят контекст с самим
+# словом; субъект-соседи сидят глубже ранга, и потолок меньше пяти
+# их не видел бы вовсе).
+HOP_NEIGHBORS = 5
+
+
+def generation_candidates(model, context: List[str],
+                          limit: int = CANDIDATE_CAP) -> List[str]:
+    """Продолжения для ПОРОЖДЕНИЯ: прямые + продолжения соседей смысла
+    (этап 197 — порождение видит обобщение субстрата).
+
+    До этапа 197 кандидаты порождения были только прямым индексом
+    продолжений слов контекста (candidates) — таблицей совпадений внутри
+    нейро-эры: слово, ни разу не шедшее ЗА словом контекста, кандидатом
+    стать не могло, хотя субстрат ЗНАЛ окрестность смысла (neighbors:
+    «акула» ≈ «дельфин» по общим контекстам встреч — обобщение, ради
+    которого субстрат и строился). Живая проба этапа: «дельфин ловит
+    рыбу» + «акула плавает в море» + «дельфин плавает в море» —
+    candidates(['акула']) не держал НИ «ловит», НИ «рыбу» (их нет
+    в индексе продолжений акулы), и догадка про акулу не могла назвать
+    опыт дельфина напрямую. Тот же корневой разрыв, что ревизия 5
+    нашла у предсказателей (таблица вместо обучаемого субстрата),
+    закрыт и в порождении: каждое слово контекста с набранным смыслом
+    (пороги те же, что у neighbors — meaning_meet и min_norm: слово
+    без смысла соседями не делится, холодная окрестность — шум)
+    делится продолжениями с ближайшими соседями по смыслу.
+
+    Честность: счёт прежний (скрытый слой контекста × выходные векторы,
+    _ranked — тот же кирпичик, что у прямых кандидатов: прямое
+    продолжение, напрямую ученное с контекстом, честно сильнее
+    прыжкового); внутренние токены само-моделей не служат;
+    детерминизм — ранжирование по счёту и алфавиту.
+    """
+    from . import embedtrain  # окно контекста — то же, что у движка
+
+    window = context[-embedtrain.CONTEXT:]
+    sources = list(window)
+    for word in window:
+        near = neighbors(model, word, HOP_NEIGHBORS)
+        if near:
+            sources.extend(near)
+    return _ranked(model, context, sources, limit)
