@@ -46,7 +46,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          branch: Optional[Dict[str, int]] = None,
          events: Optional[Dict[str, int]] = None,
          ipairs: int = 0,
-         vision: Optional[Dict] = None) -> None:
+         vision: Optional[Dict] = None,
+         user_words: Optional[List[str]] = None) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -56,7 +57,11 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
     столпа «Обучаемая основа»: ошибка предсказания как голос
     любопытства); поля-меры само-моделей — счётчики одной валюты
     {hits, tried, total}: "own" (этап 187), "branch" (этап 188),
-    "events" (этап 189); старый файл без полей читается пустым.
+    "events" (этап 189); "user_words" — книга происхождения слов
+    (этап 202, свой голос порождения: записи живой речи без знака
+    и записи тихих потоков со знаками «чуй:»/«умение:»; старый файл
+    без поля читается пустой книгой — слова доучатся из потоков,
+    эволюция формата, не слом); старый файл без полей читается пустым.
     """
     files.write_text(
         path,
@@ -76,7 +81,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
                                                     "total": 0},
             "sense": sense,
             "curious": dict(curious) if curious else {},
-            "vision": dict(vision) if vision else {}},
+            "vision": dict(vision) if vision else {},
+            "user_words": list(user_words) if user_words else []},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -141,6 +147,13 @@ def load(path: PathLike, dim: int,
             if (isinstance(word, str) and isinstance(count, int)
                     and not isinstance(count, bool) and count >= 0):
                 curious[word] = count
+    # Книга происхождения слов (этап 202, свой голос порождения):
+    # список строк — живая речь (без знака) и тихие потоки («чуй:…»,
+    # «умение:…»). Читается embedvoice.restore — кирпичикам голоса
+    # жить вместе; чужой мусор — пустая книга (слова доучатся).
+    user_words = data.get("user_words")
+    if not isinstance(user_words, list):
+        user_words = []
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows,
             "hits": counters.get("hits", 0),
@@ -153,7 +166,8 @@ def load(path: PathLike, dim: int,
             "events": events,
             "sense": counters.get("sense", 0),
             "curious": curious,
-            "vision": data.get("vision")}
+            "vision": data.get("vision"),
+            "user_words": user_words}
 
 
 def empty() -> Dict:
@@ -163,7 +177,7 @@ def empty() -> Dict:
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
             "events": {"hits": 0, "tried": 0, "total": 0},
-            "sense": 0, "curious": {}, "vision": None}
+            "sense": 0, "curious": {}, "vision": None, "user_words": []}
 
 
 def _measure(source) -> Dict[str, int]:

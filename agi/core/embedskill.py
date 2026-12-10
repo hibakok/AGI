@@ -111,12 +111,22 @@ def hear_skill(state: AppState, subject: str,
     оборотом; бутстрап — событие принятия, не повтор просьбы).
     ОЗУ-состояния (без долговременной песочницы) не кормят: чужие
     способности проверок — не опыт этой встречи.
+
+    Этап 202 (свой голос порождения, ревизия 13 разбора): слова
+    умения отмечаются в книге происхождения ЗНАКОМ потока
+    («умение:…», embedvoice.note_stream) — способность, которой
+    система овладела сама, входит в голос догадки; до этапа
+    предметы и входы примеров кормили векторы, оставаясь немыми
+    (фильтр речи этапа 190 их не пропускал — живая проба).
     """
     if state.sandbox.registry_path() is None:
         return False
     words = skill_words(subject, examples)
     if not words:
         return False
+    from . import embedvoice  # отложенный: голос не знает читателей
+
+    embedvoice.note_stream(state.embed, words, "умение")
     state.embed.hear_words(words)
     return True
 
