@@ -132,7 +132,7 @@ def reconsider(state, skip: Optional[set] = None) -> str:
     committed = analogy.commit(state.memory, word,
                                exclude=state.counterexamples.words(),
                                rejected=state.counterexamples.feature_count,
-                               bio=state.bio)
+                               bio=state.bio, embed=state.embed)
     if committed is not None:
         state.stats.note_commit(answerkind.SELF_DERIVED)
         return commit_text(committed)

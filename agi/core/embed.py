@@ -335,7 +335,7 @@ class Embed:
         не служат)."""
         return embedwords.neighbors(self, word, limit)
 
-    def learn_history(self, journal) -> None:
+    def learn_history(self, journal, marks=None) -> None:
         """Консолидация при старте: учится на фразах журнала прошлых встреч.
 
         Перечитываются тем же кирпичиком обучения, каким учит живая
@@ -350,9 +350,14 @@ class Embed:
         абзац — тоже фраза журнала: материал перечитывается предложениями
         (embedtext.replay_sents, без счётчика событий; « | » журнала
         возвращается разрывом предложения — детали в embedtext).
+        Этап 206 (закладки абзацев): marks — склад закладок
+        (state.bookmarks): длинный абзац перечитывается СЛЕДУЮЩЕЙ
+        порцией, а не головой с нуля (embedbook.replay_paragraph —
+        хвост входит в пространство смысла по частям, как у файловых
+        книг этапа 198); None — прежнее поведение с позиции 0.
         """
-        from . import passage  # отложенный импорт: passage пишет
-        # в state (AppState), а state держит нас — прямой импорт
+        from . import embedbook, passage  # отложенный импорт: passage
+        # пишет в state (AppState), а state держит нас — прямой импорт
         # замкнул бы цикл загрузки (прецедент — embedwords.candidates).
         seen = journal.find_user(limit=1000)
         for phrase, _past in reversed(seen):
@@ -365,8 +370,7 @@ class Embed:
             self._trainer.learn_stream(self, self._last, words)
             self._last = words[-embedtrain.CONTEXT:]
             if passage.is_material(phrase):
-                embedtext.replay_sents(
-                    self, passage.sentences(phrase.replace(" | ", ". ")))
+                embedbook.replay_paragraph(self, marks, phrase)
         self._dirty = True
         self._save()
 

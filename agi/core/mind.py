@@ -112,7 +112,7 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     analogy.commit_phrase(phrase, state.memory,
                           exclude=state.counterexamples.words(),
                           rejected=state.counterexamples.feature_count,
-                          bio=state.bio)
+                          bio=state.bio, embed=state.embed)
     # Прямой факт (с цепочками в обе стороны; варианты ответа — вывод,
     # концепция игры, спор о субъекте, ссылка на рост — выбирает
     # factanswer.reply: гигиена лимита строк этапа 123, блок переехал

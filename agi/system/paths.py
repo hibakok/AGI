@@ -199,6 +199,16 @@ def feed_path() -> Path:
     return data_dir() / "feed.json"
 
 
+def bookmarks_path() -> Path:
+    """Файл закладок длинных абзацев: data/bookmarks.json (этап 206).
+
+    «ключ -> скормлено предложений»: вставленный абзац длиннее потолка
+    ест порциями по встречам, как файловая книга (см.
+    agi/core/embedbook.py).
+    """
+    return data_dir() / "bookmarks.json"
+
+
 def album_path() -> Path:
     """Файл альбома увиденных картинок: data/album.json (этап 74, R7).
 

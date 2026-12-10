@@ -84,6 +84,7 @@ def commit(state: AppState) -> List[Tuple[str, str, int]]:
     """
     from ..worlds import concepts, registry, world
 
+    from . import embedderive  # этап 205: концепция кормит ученика
     committed: List[Tuple[str, str, int]] = []
     for fresh in (world.World(layout=one) for one in registry.WORLDS):
         found = concepts.regularity(state.player, fresh=fresh)
@@ -109,6 +110,12 @@ def commit(state: AppState) -> List[Tuple[str, str, int]]:
         # видит, как источник отвечает, и остывание вида (если поправки
         # концепций станут систематическими) сработает тем же кирпичиком.
         state.stats.note_commit(answerkind.GAME_DERIVED)
+        # Этап 205 (ревизия 16 разбора): концепция — собственная мысль,
+        # и она КОРМИТ ученика (embedderive.feed — тихая учёба, знак
+        # «вывод:» в книге происхождения): слова найденной закономерности
+        # входят в пространство смысла той же дорогой, что тексты
+        # и таблицы.
+        embedderive.feed(state.embed, written[0], written[1])
         committed.append((written[0], written[1], both))
     return committed
 

@@ -19,6 +19,7 @@ from .cantdo import CantDo
 from .counters import Counters
 from .counterexamples import Counterexamples
 from .embed import Embed
+from .embedbook import Bookmarks
 from .embedguess import GuessModel
 from .feed import Feed
 from .field import Field
@@ -174,6 +175,14 @@ class AppState:
         # становится опытом; прочитанный файл не перечитывается,
         # менялся — читается снова).
         self.feed = Feed() if ram else Feed(path=paths.feed_path())
+        # Закладки длинных абзацев: «ключ -> скормлено предложений»
+        # в data/bookmarks.json (этап 206, остаток этапа 198: у файлов
+        # опыт имел позицию книги, вставленный абзац терял хвост):
+        # вставленный текст длиннее потолка ест порциями по встречам —
+        # живой оборот кормит порцию и ставит закладку, консолидация
+        # журнала продолжает с неё (см. agi/core/embedbook.py).
+        self.bookmarks = (Bookmarks() if ram
+                          else Bookmarks(path=paths.bookmarks_path()))
         # Ассоциативное поле: связи слов, выученные совместной
         # встречаемостью из всего опыта, в data/field.json (этап 150,
         # ревизия направления 07.12.2026 — первый кирпич единого

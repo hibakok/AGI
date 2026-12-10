@@ -167,6 +167,20 @@ def feed_portion(embed, sents: List[str],
     return _portion(embed, sents, start, live=True)
 
 
+def replay_portion(embed, sents: List[str],
+                   start: int) -> Tuple[int, int, bool]:
+    """Перечитывает ПОРЦИЮ книги с позиции start: консолидация (этап 206).
+
+    Та же порция той же математикой, но БЕЗ счётчика событий —
+    перечитывание журнала не притворяется новыми встречами (тот же
+    протокол, что у replay_sents). Вызывает embedbook.replay_paragraph
+    (закладки вставленных абзацев): перезапуск продолжает длинный
+    абзац следующей порцией, а не головой с нуля. Без позиции
+    (start=0) — прежнее поведение replay_sents до буквы.
+    """
+    return _portion(embed, sents, start, live=False)
+
+
 def feed_sents(embed, sents: List[str]) -> int:
     """Кормит нейро-основу предложениями текста: возвращает, сколько скормлено.
 

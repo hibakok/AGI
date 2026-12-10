@@ -46,7 +46,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional, Tuple
 
-from . import bio, embedtext, factkind, stated, text, triples
+from . import bio, embedbook, factkind, stated, text, triples
 from .memory import Memory
 from .state import AppState
 
@@ -317,11 +317,15 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # выкладка учила смысл двенадцатью словами, остальное для векторов
     # пропадало (факты писались, пространство смысла — нет). Теперь
     # тот же материал, что стал знанием, кормит и ученика: предложения
-    # текста уходят тихой учёбой (embedtext.feed — материал, не
-    # экзамен; слова текста — живая речь пользователя). Переживает
+    # текста уходят тихой учёбой (embedbook.feed_paragraph — материал,
+    # не экзамен; слова текста — живая речь пользователя). Переживает
     # перезапуск: векторы — embed.json, журнал — консолидацией
-    # learn_history тем же кирпичиком.
-    embedtext.feed(state.embed, phrase)
+    # learn_history тем же кирпичиком. Этап 206 (остаток этапа 198):
+    # абзац длиннее потолка ест ПОРЦИЯМИ по встречам — как файловая
+    # книга (закладка embedbook: хвост не теряется, каждая встреча —
+    # порция, баннер честен).
+    fed, more = embedbook.feed_paragraph(state.embed, state.bookmarks,
+                                         phrase)
     # Этап 108 (ступень R15 — шаг 1: летопись роста): новые знания
     # вставленного текста — события научения; каждое пишется своей
     # строкой (вид «из текста», предмет — bio.triple_subject: чистая
@@ -336,6 +340,13 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     report = _report(len(found) + len(unclear), learned, confirmed,
                      known, unclear,
                      dispute_lines(state.memory, found))
+    if more:
+        # Этап 206: честный договор о частях (прецедент — _book_note
+        # у файловых книг этапа 198): текст длиннее одной встречи
+        # не съедается весь разом, остаток обещан будущими встречами.
+        report += ("\nТекст длинный — смысл прочитаю по частям: {} "
+                    "предложений за эту встречу, продолжу "
+                    "в следующие.".format(fed))
     reason = ("из вашего текста: {} {}, {} {}"
               .format(len(found) + len(unclear),
                       plural(len(found) + len(unclear),
