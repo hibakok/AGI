@@ -51,8 +51,8 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import (branchmodel, embedstore, embedtext, embedtrain, embedwords,
-               eventmodel, ownmodel, text)
+from . import (branchmodel, embedstore, embedtext, embedtrain, embedvision,
+               embedwords, eventmodel, ownmodel, text)
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
 # (тот же состав, что у предсказателя этапа 170) ПЛЮС слова вопросной
@@ -173,17 +173,22 @@ class Embed:
         self.own = ownmodel.OwnModel(self)
         # Модель ветвей (этап 188, тот же шаг 6в): слияние табличной
         # модели ВИДА собственного ответа (branchpredict.py, этап 173) —
-        # какой ветвью мышления я отвечу; протокол с мерой живёт
-        # в branchmodel.BranchModel, цепочка «вид -> вид» учится тем же
-        # градиентным шагом, токены — пространством имён «вид:…».
+        # протокол с мерой живёт в branchmodel.BranchModel, цепочка
+        # «вид -> вид» тем же градиентным шагом, токены «вид:…».
         self.branch = branchmodel.BranchModel(self)
         # Модель событий восприятия (этап 189, завершение шага 6в):
         # слияние табличного предсказателя потока чувств
-        # (sensepredict.py, этап 174) — порядок событий единого опыта;
-        # протокол с мерой живёт в eventmodel.EventModel, цепочка
-        # «событие -> событие» токенами «событие:…». Табличных
-        # предсказателей опыта больше нет — один ученик на всё.
+        # (sensepredict.py, этап 174) — протокол с мерой живёт
+        # в eventmodel.EventModel, цепочка «событие -> событие»
+        # токенами «событие:…» — табличных предсказателей нет.
         self.events = eventmodel.EventModel(self)
+        # Зрительный мост (этап 201, ревизия 12 разбора: зрение —
+        # слепой контур рядом с обучаемым субстратом): у слов-классов
+        # картинок появляется вектор в ПРОСТРАНСТВЕ ПРИЗНАКОВ,
+        # обучаемый той же ошибкой предсказания (embedvision). Мост
+        # не трогает словарь и векторы смысла: глаза — отдельное
+        # измерение опыта; переживает перезапуск файлом embed.json.
+        self.vision = embedvision.VisionBridge()
         # Последние смысловые слова ПОТОКА ВОСПРИЯТИЯ — контекст
         # обучения на чувствах (этап 181: третья цепочка, потоки
         # разделены честно — речь, свои ответы, восприятие).
@@ -238,31 +243,23 @@ class Embed:
             self._save()
 
     def content(self, phrase: str) -> List[str]:
-        """Смысловые слова фразы — публичный кирпичик для учеников
-        над моделью (модель себя ownmodel, поток восприятия embedsense):
-        одна чистка слов на все потоки, без повторения логики.
-        """
+        """Смысловые слова фразы — одна чистка на все потоки (ownmodel,
+        embedsense), без повторения логики."""
         return _content(phrase)
 
     def teach(self, context: List[str], words: List[str],
               series: bool = False) -> None:
         """Учит поток слов контекстом — публичный кирпичик двигателя
-        для учеников над моделью (модель себя ownmodel, модель ветвей
-        branchmodel, модель событий eventmodel): тот же градиентный
-        шаг, что живая речь, тем же двигателем. series=True — поток-
-        серия само-модели: самопереходы («картинка -> картинка»)
-        настоящий порядок опыта, не тавтология (прецедент — протокол
-        этапа 174); речь всегда series=False. Протокол порядка честен
-        живому обороту: контекст (хвост ответа + слово вопроса) уже
-        услышан речью (hear реплики идёт раньше) — слово вопроса уже
-        в словаре, и пара «вопрос -> ответ» не теряется.
+        для учеников над моделью (ownmodel, branchmodel, eventmodel):
+        тот же градиентный шаг, что живая речь. series=True — поток-
+        серия само-модели: самопереходы — настоящий порядок опыта,
+        не тавтология (прецедент — протокол этапа 174).
         """
         self._trainer.learn_stream(self, context, words, series)
         self._dirty = True
 
     def touch(self) -> None:
-        """Отмечает модель изменённой (счётчики учеников растут — файл
-        отстаёт; сохранение остаётся ленивым, раз в FLUSH_EVERY)."""
+        """Отмечает модель изменённой (сохранение лениво, FLUSH_EVERY)."""
         self._dirty = True
 
     def is_demand(self, phrase: str) -> bool:
@@ -472,7 +469,8 @@ class Embed:
                         self._tried, self._total, self._trainer.pairs,
                         self._sense_count, self.own.pack(),
                         self._curiosity, self.branch.pack(),
-                        self.events.pack(), self._trainer.ipairs)
+                        self.events.pack(), self._trainer.ipairs,
+                        self.vision.pack())
 
     def _load(self) -> None:
         """Читает модель из файла; битый файл — пустая модель.
@@ -497,4 +495,5 @@ class Embed:
         self.own.restore(data["own"])
         self.branch.restore(data["branch"])
         self.events.restore(data["events"])
+        self.vision.restore(data.get("vision"))
         self._curiosity = data["curious"]

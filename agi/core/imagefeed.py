@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from ..perception import features, image
-from . import embedsense
+from . import embedsense, embedvision
 from .state import AppState
 
 # Какие файлы — картинки ветви (переэкспорт реестра восприятия:
@@ -77,6 +77,15 @@ def read_image(path: Path, stamp: Tuple[int, float],
     # растут и от потока чувств, не только от речи. Что увидели —
     # о том и узнала модель; мера не считается (материал, не экзамен).
     embedsense.hear_image(state, path.name)
+    # Этап 201 (зрительный мост, ревизия 12 разбора): ПРИЗНАКИ
+    # картинки (цвет + форма) попадают в обучаемое пространство
+    # зрительного моста — если класс картинки уже назван знанием
+    # («мороз1 это мороз» — сказанное определение; embedvision.watch
+    # узнаёт класс через visionmind.image_class и имя файла). До
+    # этапа пиксели не входили ни в одно обучаемое пространство:
+    # «единый опыт» был правдой только для слов имён. Учёба тихая
+    # (материал, не экзамен), мост не трогает векторы смысла.
+    embedvision.watch_image(state, path.name, vector)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, picture), []
 

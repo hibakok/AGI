@@ -45,7 +45,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          curious: Optional[Dict[str, int]] = None,
          branch: Optional[Dict[str, int]] = None,
          events: Optional[Dict[str, int]] = None,
-         ipairs: int = 0) -> None:
+         ipairs: int = 0,
+         vision: Optional[Dict] = None) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -74,7 +75,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "events": dict(events) if events else {"hits": 0, "tried": 0,
                                                     "total": 0},
             "sense": sense,
-            "curious": dict(curious) if curious else {}},
+            "curious": dict(curious) if curious else {},
+            "vision": dict(vision) if vision else {}},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -150,7 +152,8 @@ def load(path: PathLike, dim: int,
             "branch": branch,
             "events": events,
             "sense": counters.get("sense", 0),
-            "curious": curious}
+            "curious": curious,
+            "vision": data.get("vision")}
 
 
 def empty() -> Dict:
@@ -160,7 +163,7 @@ def empty() -> Dict:
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
             "events": {"hits": 0, "tried": 0, "total": 0},
-            "sense": 0, "curious": {}}
+            "sense": 0, "curious": {}, "vision": None}
 
 
 def _measure(source) -> Dict[str, int]:

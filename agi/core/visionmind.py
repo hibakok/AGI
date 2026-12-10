@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..perception import features
-from . import factkind, morph, roleparse, text, triples
+from . import embedvision, factkind, morph, roleparse, text, triples
 from .passage import plural
 from .state import AppState
 
@@ -305,7 +305,19 @@ def _class_key(state: AppState, name: str) -> Optional[str]:
 
 
 def _named_reply(name: str, kind: str, state: AppState) -> Tuple[str, str, str]:
-    """Ответ о названной картинке: класс с источником и уверенностью."""
+    """Ответ о названной картинке: класс с источником и уверенностью.
+
+    Этап 201 (зрительный мост): вопрос о названной картинке — тоже
+    ВЗГЛЯД: признаки картинки из альбома с её классом тихо учат мост
+    (embedvision.watch_image) — каждый вопрос повторяет пару
+    «признаки -> класс», и повторение накапливает различение вида
+    (одного чтения файла мало: гистограмма цвета груба, несколько
+    взглядов на тот же класс — честная цена различения; находка живой
+    пробы этапа). Мера речи не тронута (тихая учёба), ответ не меняет.
+    """
+    vector = state.album.features(name)
+    if vector is not None:
+        embedvision.watch_image(state, name, vector)
     key = _class_key(state, name)
     memory_kind = state.memory.kind(key) if key is not None else factkind.FACT
     confidence = _kind_confidence(memory_kind)
