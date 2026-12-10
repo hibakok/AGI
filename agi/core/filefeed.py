@@ -66,7 +66,6 @@ passage, tabfeed, jsonfeed и AppState; ни про консоль (строка
 """
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -429,78 +428,10 @@ def read_new(state: AppState) -> str:
     return "\n".join(lines)
 
 
-# Как часто опрашивать папку опыта во время диалога (шаг 3, этап 73:
-# фоновость) — в репликах. Слишком частый опрос шумит статистикой
-# диска, слишком редкий — файл лежит мёртвым грузом; раз в несколько
-# реплик — честный баланс для живого диалога.
-POLL_EVERY = 5
-
-# Сколько секунд тратить на фоновый опрос за один раз (потолок этажа:
-# реплика не ждёт опыта). Опрос читает только имена и метки (стат)
-# — это мгновенно; потолок страховает от больного диска (сетевой
-# диск, антивирус): дольше — честное молчание, следующий опрос
-# дочитает (список прочитанных feed помнит, что уже опыт).
-POLL_SECONDS = 0.05
-
-
-def count(memory) -> int:
-    """Сколько знаний «из файлов» в памяти (для «статуса», этап 70).
-
-    Виды «из файла «имя»» разные у разных имён — счёт идёт по правилу
-    вида (factkind.is_file), а не по точной строке.
-    """
-    return sum(1 for key, _value in memory.items()
-               if factkind.is_file(memory.kind(key)))
-
-
-def _poll_entries() -> Optional[List[Tuple[str, int, float]]]:
-    """Метки всех файлов папки опыта (без чтения содержимого) / None.
-
-    Кирпичик фонового опроса (этап 73): только имена и метки — stat
-    на каждый файл, содержимое не трогается. Файлы, чьи метки менялись
-    (is_new), читаются обычным путём (read_new) — тем же разбором
-    и порядком честности, что и при старте: фоновость не отдельный
-    механизм, а тот же опрос в другой момент. Папки нет — None
-    (нечего опрашивать); потолок времени не вышел — список готов
-    (больной диск честно молчит, следующий опрос дочитает). Видео-
-    папка (этап 85) — метки кадров (та же пара «сумма размеров,
-    правка», что у полного опроса: одна пара на одну папку, иначе
-    опрос врал бы «новое» каждый раз).
-    """
-    folder = paths.experience_dir()
-    try:
-        entries = sorted(folder.iterdir(), key=lambda one: one.name)
-    except OSError:
-        return None
-    stamps: List[Tuple[str, int, float]] = []
-    started = time.monotonic()
-    for entry in entries:
-        if time.monotonic() - started > POLL_SECONDS:
-            return None  # больной диск — честное молчание
-        stamp = _stamp(entry)
-        if stamp is None:
-            continue
-        if entry.is_dir():
-            if video.is_video(entry):
-                marks = video.folder_stamp(entry)
-                if marks is not None:
-                    stamps.append((entry.name, marks[0], marks[1]))
-            continue  # папка без кадров — дело полного опроса (read_new)
-        stamps.append((entry.name, stamp[0], stamp[1]))
-    return stamps
-
-
-def poll(state: AppState) -> bool:
-    """Есть ли в папке опыта новые файлы (фоновый опрос, этап 73)?
-
-    Дёшев: только имена и метки (stat), содержимое не читается.
-    True — есть новые или изменившиеся файлы (вызывающий зовёт
-    read_new — обычный путь чтения с тем же порядком честности);
-    False — новостей нет. Порогу POLL_EVERY реплик отвечает вызывающий
-    (repl.run): опрос — кирпичик, ритм — момент цикла диалога.
-    """
-    stamps = _poll_entries()
-    if stamps is None:
-        return False
-    return any(state.feed.is_new(name, size, mtime)
-               for name, size, mtime in stamps)
+# Фоновый опрос (этап 73) и счётчик файловых знаний переехали
+# в filepoll.py гигиеной потолка строк (файл вырос до 506 строк —
+# правило методики «файл растёт — делим»; прецедент деления —
+# embedtext.py этапа 195). Старые вызовы filefeed.poll / POLL_EVERY /
+# count работают как раньше — тонкие делегаты ниже, механика у своего
+# модуля (ритм, метки, потолок времени).
+from .filepoll import POLL_EVERY, count, poll  # noqa: E402,F401

@@ -206,6 +206,10 @@ def word_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
     # embedspeak.line (одна строка на все ветви).
     guessed = embedspeak.guess(phrase, state)
     if guessed is not None:
+        # Этап 200 (шаг 3б): хвост догадки оставляет ожидание сверки —
+        # старое знание ветви (строки выше) прилагается: свёрка считает
+        # только свежие слова ответа (догадка главнее знания не бывает).
+        state.guess.note(phrase, guessed, "\n".join(lines))
         lines.append(embedspeak.line(guessed))
     # Этап 80 (изъятие команд из подсказок): зов пути потока, не команды.
     # Этап 191: при живой догадке зов зовёт ПРАВИЛЬНЫЙ ответ — догадка
@@ -264,6 +268,9 @@ def meaning_reply(phrase: str, state) -> Optional[Tuple[str, str, str]]:
         # материала нет — строки догадки нет, текст прежний до буквы.
         guessed = embedspeak.guess(phrase, state)
         if guessed is not None:
+            # Этап 200 (шаг 3б): ожидание сверки хвоста — старое знание
+            # соседа прилагается (свежие слова ответа выше штрафа).
+            state.guess.note(phrase, guessed, reply)
             reply += "\n" + embedspeak.line(guessed)
         reason = "знакомые слова по ассоциации поля: «{}»".format(other)
         return reply, reason, "не уверен"

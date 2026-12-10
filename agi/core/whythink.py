@@ -117,7 +117,8 @@ def why_question(phrase: str) -> Optional[Tuple[str, str]]:
 
 def explain(memory: Memory,
             phrase: str,
-            relations: Optional["relationlisten.Relations"] = None
+            relations: Optional["relationlisten.Relations"] = None,
+            state=None
             ) -> Optional[Tuple[str, str, str]]:
     """Ответ-путь на «почему X это Y»: (текст, причина, уверенность) / None.
 
@@ -125,9 +126,15 @@ def explain(memory: Memory,
     («потому что вы мне сказали»); факта нет — путь по графу
     (chainthink.path): цепочка фактов показана построчно со словом
     «потому что», длина названа числом, пометка «Вывод, не факт»,
-    уверенность «не уверен». Пути нет — честное «не знаю почему»
-    с зовами научить (не выдумывать причин). None — фраза не вопрос
-    причины (обычный путь мышления).
+    уверенность «не уверен». Слепой путь не нашёлся — путь ищет
+    ДОГАДКА нейро-модели (этап 199, шаг 4 столпа «Порождение»:
+    guidethink.walk — слова интуиции ведут обход, граф поверяет
+    рёбра; найденное начинается строкой догадки, причина прежним
+    префиксом «причина: вывод из N фактов»). Пути нет (слепым
+    и догадкой) — честное «не знаю почему» с зовами научить
+    (не выдумывать причин). None — фраза не вопрос причины
+    (обычный путь мышления). state=None — без догадки (старый мир
+    вызовов без состояния).
     """
     asked = why_question(phrase)
     if asked is None:
@@ -140,6 +147,15 @@ def explain(memory: Memory,
                    .format(x, triples.LINK, y, TOLD_LINE))
         return answer, "причина: прямой факт {}".format(key), "уверен"
     walked = _walk(memory, x, y, relations)
+    hint = ""
+    if walked is None:
+        # Этап 199 (шаг 4 столпа «Порождение»): слепой путь молчит —
+        # обход ведёт догадка нейро-модели; фолбэк, не замена — всё,
+        # что находилось слепым, отвечает прежним текстом до буквы.
+        from . import guidethink  # лениво: без цикла импортов
+        guided = guidethink.walk(memory, x, y, state, relations)
+        if guided is not None:
+            walked, hint = guided
     if walked is None:
         answer = ("Почему «{}» — {} — «{}»: не знаю — знания не хватает. "
                   "Расскажите прямой факт «{} это {}» — и вопрос "
@@ -163,21 +179,31 @@ def explain(memory: Memory,
         count, " + ".join(
             _edge_line(one, two, kind, relations)
             for one, two, kind in walked))
+    if hint:
+        # Ответ начинается с порождения (этап 199): догадка модели
+        # подсказала серединку, граф подтвердил её путём. Причина
+        # дописана в КОНЦЕ — префикс «причина: вывод» держит вид
+        # ответа прежним (статистика методов, модель ветвей).
+        from . import guidethink  # лениво: без цикла импортов
+        answer = "{} {}".format(guidethink.guess_line(hint), answer)
+        reason = "{} (обход повела догадка нейро-модели)".format(reason)
     return answer, reason, "не уверен"
 
 
 def reply(memory: Memory,
           phrase: str,
-          relations: Optional["relationlisten.Relations"] = None
+          state=None
           ) -> Optional[Tuple[str, str, str]]:
     """Ветвь мышления «почему X это Y»: (текст, причина, уверенность) / None.
 
     None — фраза не вопрос причины. Тонкая обёртка explain (одно
     место вызова мышлением — mind.py; сама логика — explain, её же
-    зовут проверки). relations — склад связей этапа 194 (None —
-    граф только из троек «это»).
+    зовут проверки). state — состояние мышления (этап 199: склад
+    связей берётся из него же, а слепая тишина получает шанс
+    догадки нейро-модели); None — старый мир без состояния.
     """
-    return explain(memory, phrase, relations)
+    relations = getattr(state, "relations", None)
+    return explain(memory, phrase, relations, state)
 
 
 def _edge_line(key: str, value: str, kind: str,

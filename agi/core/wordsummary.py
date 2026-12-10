@@ -378,6 +378,12 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # слово вопроса, догадка продолжает мысль о нём из опыта;
         # материала нет — строки догадки нет (текст прежний до буквы).
         guessed = embedspeak.guess(phrase, state)
+        if guessed is not None:
+            # Этап 200 (шаг 3б): хвост догадки сводки оставляет ожидание
+            # сверки — старое знание (профили поля и векторов) прилагается:
+            # свёрка считает только свежие слова нового ответа.
+            state.guess.note(phrase, guessed,
+                             "\n".join(profile + vectors))
         if not zone:
             lines = ["Про «{}» я пока ничего не знаю.".format(word)]
             lines += profile

@@ -209,8 +209,12 @@ def reply(memory: Memory,
     (каждый факт — строка triples.line с видом знания), длина названа
     честно («мой вывод из 3 фактов»), уверенность «не уверен»,
     пометка «Вывод, не факт» и зов научить — та же валюта, что у
-    вывода из 2 фактов (этап 55). None — фраза не «X это Y», пути
-    нет или он за потолком.
+    вывода из 2 фактов (этап 55). Слепой путь не нашёлся — путь
+    ищет ДОГАДКА нейро-модели (этап 199, шаг 4 столпа «Порождение»:
+    guidethink.walk ведёт обход словами интуиции, граф поверяет
+    рёбра; найденное начинается строкой догадки, вид и «зона живёт»
+    прежние). None — фраза не «X это Y», пути нет (слепым и догадкой)
+    или он за потолком.
 
     Этап 178: повтор фразы после ответа — ПОДТВЕРЖДЕНИЕ (state.pending,
     общий кирпичик с relthink): ответ звал «если верно — просто
@@ -239,8 +243,19 @@ def reply(memory: Memory,
                 "уверен")
     walked = path(memory, x, y,
                   getattr(state, "relations", None))
+    hint = ""
     if walked is None or len(walked) < 2:
-        return None
+        # Этап 199 (шаг 4 столпа «Порождение»): слепой обход не нашёл —
+        # догадка нейро-модели ВЕДЁТ обход (слова интуиции вперёд, до
+        # потолка понятий), граф по-прежнему поверяет каждое ребро
+        # (guidethink.walk); фолбэк, не замена — найденное слепым
+        # отвечает прежним текстом до буквы.
+        from . import guidethink  # лениво: без цикла импортов
+        guided = guidethink.walk(memory, x, y, state,
+                                 getattr(state, "relations", None))
+        if guided is None:
+            return None
+        walked, hint = guided
     if state is not None:
         state.pending.note(key)
     count = len(walked)
@@ -260,6 +275,13 @@ def reply(memory: Memory,
             _edge_shown(one, two, kind or factkind.FACT,
                         getattr(state, "relations", None))
             for one, two, kind in walked))
+    if hint:
+        # Ответ начинается с порождения (этап 199): догадка модели
+        # подсказала серединку, граф подтвердил её путём. Причина
+        # дописана в КОНЦЕ — префикс «вывод из N фактов» держит вид
+        # ответа и честное «зона живёт» (no_answer) прежними.
+        answer = "{} {}".format(guidethink.guess_line(hint), answer)
+        reason = "{} (обход повела догадка нейро-модели)".format(reason)
     return answer, reason, "не уверен"
 
 

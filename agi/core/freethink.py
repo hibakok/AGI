@@ -164,7 +164,8 @@ def why_free(phrase: str,
     x, y = sides
     return whythink.explain(
         state.memory,
-        "{} {} {} {}".format(words[0], x, triples.LINK, y))
+        "{} {} {} {}".format(words[0], x, triples.LINK, y),
+        state=state)  # этап 199: тишина пути берёт шанс догадки
 
 
 def proof_free(phrase: str,
@@ -193,4 +194,5 @@ def proof_free(phrase: str,
     return proofthink.proof(
         state.memory,
         "{} {} {} {} {}".format(
-            words[0], "что", x, triples.LINK, y))
+            words[0], "что", x, triples.LINK, y),
+        state=state)  # этап 199: тишина пути берёт шанс догадки

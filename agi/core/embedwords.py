@@ -246,3 +246,27 @@ def generation_candidates(model, context: List[str],
         if near:
             sources.extend(near)
     return _ranked(model, context, sources, limit)
+
+
+def follows_words(model, word: str,
+                  limit: int = CANDIDATE_CAP) -> List[str]:
+    """Слова, ходившие ЗА словом в опыте: [слово, …] по встречам.
+
+    Публичный кирпичик индекса продолжений (этап 199 — догадка ведёт
+    обход ветвей вывода): потребителю рассуждения нужны сами слова
+    модели — что опыт слышал за этим словом, — а НЕ их ранжирование
+    скрытым слоем (generation_candidates ранжирует счётом и потолком
+    CUT: на живом корпусе частые слова-хабы честно сильнее по счёту,
+    но знакомейшее продолжение — слабее — выпадает из списка; находка
+    живой пробы этапа 199: «столица» с 23 встречами не попадала
+    в топ-32 счёта). Встречи — прямой индекс модели, внутренние токены
+    само-моделей не служат (публичная поверхность). Порядок: встречи
+    по убыванию (знакомое вперёд), при равенстве — алфавит
+    (детерминизм). Пусто — слово не слышало продолжений.
+    """
+    row = model._follows.get(word, {})
+    ranked = sorted(
+        ((other, meet) for other, meet in row.items()
+         if not is_internal(other)),
+        key=lambda item: (-item[1], item[0]))
+    return [other for other, _meet in ranked[:limit]]

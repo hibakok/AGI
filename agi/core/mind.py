@@ -228,10 +228,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # маркером — и roles ответила фактом вместо пути-причины).
     # Выведенный путь фразу не закрывает (no_answer: зона живёт
     # до научения прямым фактом).
-    why = whythink.reply(state.memory, phrase, state.relations)
+    why = whythink.reply(state.memory, phrase, state)  # этап 199: +догадка
     if why is not None:
         return why[0], why[1], why[2], "факт"
-    proof = proofthink.reply(state.memory, phrase, state.relations)
+    proof = proofthink.reply(state.memory, phrase, state)
     if proof is not None:
         return proof[0], proof[1], proof[2], "факт"
     # Свободное «почему»/«докажи» без связки (этап 169, разрыв 6
@@ -445,6 +445,7 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     источников, ответ выбирает приоритет (как и раньше), а причина
     дополнительно называет остальных и объясняет, кто главнее.
     """
+    ready = state.guess.snapshot()  # этап 200: сверка — не своему обороту
     # Абзац как опыт (этап 67, ступень R5 — шаг 2): реплика из нескольких
     # предложений с определениями — не вопрос, а скармливаемый материал:
     # знание извлекается из него само, без всякой команды. Идёт раньше
@@ -486,8 +487,7 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     # зона зовёт человека, кандидат ждёт повтора структуры).
     if not no_answer(reason):
         state.relations.forget(phrase)
-        # Этап 193: настоящий ответ пришёл — сверка догадки с правдой.
-        state.guess.check(phrase, reply)
+        state.guess.check(phrase, embedspeak.strip_line(reply), ready)
     return reply, reason, confidence
 
 
