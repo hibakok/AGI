@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relquestion, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -468,6 +468,7 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
             and not fieldmind.is_question(phrase) \
             and not crossmodal.is_question(phrase) \
             and not embedmind.is_question(phrase) \
+            and lookmind.question(phrase) is None \
             and synapply.reply(phrase, state) is None \
             and gapthink.gap_question(phrase) is None:
         return "\n".join(_answers_for(parts, state)), \

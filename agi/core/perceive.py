@@ -48,7 +48,8 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import cantdo, cinemind, crossmodal, gameplay, soundmind, visionmind
+from . import (cantdo, cinemind, crossmodal, gameplay, lookmind,
+               soundmind, visionmind)
 from .state import AppState
 
 
@@ -80,6 +81,13 @@ def reply(phrase: str,
     seen = visionmind.reply(phrase, state)
     if seen is not None:
         return seen[0], seen[1], seen[2], "факт"
+    # Обратный ход зрения (этап 203, ревизия 14 разбора): «как выглядит
+    # слово» — вид словами из признаков альбома. Идёт после прямых
+    # вопросов зрения (имя и оборот увиденного точнее), до видео:
+    # спрос о виде СЛОВА — не сцена и не действие.
+    looked = lookmind.reply(phrase, state)
+    if looked is not None:
+        return looked[0], looked[1], looked[2], "факт"
     # Видео (этап 86, R8 — шаг 2): сцены со временем и именами
     # по похожести на названные картинки, источник «из видео».
     watched = cinemind.reply(phrase, state)
