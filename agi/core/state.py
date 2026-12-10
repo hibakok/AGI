@@ -19,6 +19,7 @@ from .cantdo import CantDo
 from .counters import Counters
 from .counterexamples import Counterexamples
 from .embed import Embed
+from .embedguess import GuessModel
 from .feed import Feed
 from .field import Field
 from .gaps import Gaps
@@ -157,6 +158,16 @@ class AppState:
         # до этапа обещание было невыполнимым (повтор получал тот же
         # вывод, факт не записывался). Склад переживает перезапуск.
         self.pending = Pending() if ram else Pending(path=paths.pending_path())
+        # Сверка догадок с правдой: ожидания сверки и счётчики меры
+        # порождения в data/guess.json (этап 193, столп «Порождение
+        # из нейро-основы» — шаг 3 «мера и порог растут вместе»):
+        # догадка, звучавшая фразе, сверяется с настоящим ответом,
+        # когда тот приходит (повтор, закрытие зоны, гигиена старта);
+        # потолок длины догадки растёт с доказанной мерой и падает
+        # вместе с ней. Своё место по прецеденту pending — маленький
+        # склад фраз со своим файлом (модель векторов не трогает).
+        self.guess = (GuessModel() if ram
+                      else GuessModel(path=paths.guess_path()))
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам

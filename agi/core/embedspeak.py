@@ -56,12 +56,14 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import embedwords, text
+from . import embedguess, embedwords, text
 from .state import AppState
 
-# Сколько слов порождать: догадка — не лекция; четыре слова видны сразу
-# и остаются речью, а не списком (потолок назван числом, как у TOP).
-SPEAK_CAP = 4
+# Базовый потолок слов догадки (этап 193): число живёт у меры —
+# с ростом доказанной меры потолок растёт (embedguess.speak_cap,
+# SPEAK_BASE -> SPEAK_GROWN); имя SPEAK_CAP оставлено старым вызовам
+# (проверки этапа 190 читают базовый потолок им же).
+SPEAK_CAP = embedguess.SPEAK_BASE
 
 # Минимум слов честной догадки: одно слово — обрывок, не мысль; двух
 # достаточно, чтобы продолжение было речью (порог — тот же дух, что
@@ -97,11 +99,17 @@ def generate(context: List[str], state: AppState) -> List[str]:
     к догадке и сдвигает контекст окном движка. Кандидаты кончились
     (продолжений из слов пользователя нет) — порождение
     останавливается: тянуть догадку из пустоты нельзя.
+
+    Этап 193 (сверка догадки с правдой): потолок длины спрашивает
+    у меры (state.guess.speak_cap): доказанная мера (попадания слов
+    догадки в настоящие ответы) разрешает длинную догадку, мера мимо —
+    потолок возвращается к базовому; мера и порог растут вместе.
     """
     model = state.embed
+    cap = state.guess.speak_cap()
     guessed: List[str] = []
     used = set(context)
-    while len(guessed) < SPEAK_CAP:
+    while len(guessed) < cap:
         fresh = [word
                  for word in embedwords.candidates(model, context + guessed)
                  if word not in used and embedwords.heard_user(model, word)]
@@ -161,6 +169,10 @@ def reply(phrase: str,
     guessed = guess(phrase, state)
     if guessed is None:
         return None
+    # Этап 193 (сверка догадки): догадка ЗВУЧИТ — ожидание сверки
+    # остаётся (настоящий ответ на эту фразу, когда придёт, сверит
+    # догадку с правдой и растит меру тихо; ответ не меняет).
+    state.guess.note(phrase, guessed)
     return (
         "Верного ответа я не знаю, но моя нейро-модель опыта "
         "подсказывает продолжение: «{}». Это догадка из наших "

@@ -486,6 +486,8 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     # зона зовёт человека, кандидат ждёт повтора структуры).
     if not no_answer(reason):
         state.relations.forget(phrase)
+        # Этап 193: настоящий ответ пришёл — сверка догадки с правдой.
+        state.guess.check(phrase, reply)
     return reply, reason, confidence
 
 
