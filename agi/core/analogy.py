@@ -84,12 +84,20 @@ R1 («что такое берлин» после трёх соседей — с
 
 Модуль маленький и самостоятельный: знает только память (Memory)
 и текст (text) — ни про консоль, ни про хранение.
+
+Гигиена этапа 218 (потолок 500 строк, прецедент — opinionhear.py
+тем же этапом): тексты ПОКАЗА гипотезы (both_word, tail,
+addition_text, addition, enrich) переехали в analogyshow.py;
+модуль делегирует переэкспортом — проверки этапов 33–35 и mind.py
+зовут analogy.* как раньше, тексты до буквы прежние.
 """
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
 from . import factkind, text, triples
+from . import analogyshow as _show  # гигиена этапа 218: тексты показа — свой модуль
+from .analogyshow import addition, enrich  # noqa: F401 — переэкспорт для старого кода
 from .chain import _STOP_WORDS
 from .memory import Memory
 from .wordfacts import _key_words
@@ -387,81 +395,6 @@ def commit_phrase(phrase: str, memory: Memory,
     return None
 
 
-def _both_word(count: int) -> str:
-    """«обоих» / «всех»: согласование числа соседей в тексте гипотезы.
-
-    Кирпичик русской грамматики (как learn._times_word): у двух соседей
-    признак «у обоих», у трёх и больше — «у всех».
-    """
-    return "обоих" if count == 2 else "всех"
-
-
-def _tail(word: str, feature: str) -> str:
-    """Хвост гипотезы — один на оба момента показа (этап 33).
-
-    «Возможно, и «берлин» — столица? Вывод по аналогии, не факт;
-    если верно — просто скажите мне: «берлин это столица …»» — один
-    текст для дописывания к ответу обратной цепочки и для отдельного
-    ответа (прецедент — group_line: один текст на все места показа).
-    Этап 80 (изъятие команд обучения из подсказок): подсказка зовёт
-    путь потока — услышанное «X это Y» подтверждает вывод (тот
-    становится фактом, этап 57), команд больше нет в подсказках.
-    """
-    return ("Возможно, и «{}» — {}? Вывод по аналогии, не факт; "
-            "если верно — просто скажите мне: «{} это {}»."
-            .format(word, feature, word, feature))
-
-
-def _addition_text(word: str, found: Tuple[str, List[str], str, str]) -> str:
-    """Текст гипотезы для дописывания к ответу обратной цепочки.
-
-    found — результат hypothesis (признак, соседи, ключ списка,
-    значение). «Кстати, слова «москва» и «париж» из этого списка —
-    с признаком «столица»: возможно, и «берлин» — столица? …» —
-    соседям встреченного списка общий признак, Агни сам замечает
-    закономерность и честно помечает её выводом.
-    """
-    word_key = text.normalize(word)
-    feature_word, peers, _list_key, _list_value = found
-    peers_text = " и ".join("«{}»".format(peer) for peer in peers)
-    return ("Кстати, слова {} из этого списка — с признаком «{}». {}"
-            .format(peers_text, feature_word, _tail(word_key, feature_word)))
-
-
-def addition(memory: Memory, word: str) -> str:
-    """Гипотеза строкой для ответа обратной цепочки: «» — гипотезы нет.
-
-    Дописывается к «слово встречается в памяти» (core/facts.py,
-    reverse_reply): соседям встреченного списка общий признак —
-    Агни сам замечает закономерность и честно помечает её выводом.
-    """
-    found = hypothesis(memory, word)
-    if found is None:
-        return ""
-    return _addition_text(word, found)
-
-
-def enrich(memory: Memory, reply: str, reason: str,
-           word: str) -> Tuple[str, str]:
-    """Дописывает гипотезу к ответу и причине обратной цепочки (этап 33).
-
-    Момент показа «что такое берлин» уже отвечал, где слово
-    встречается в памяти, — гипотеза добавляет закономерность соседей
-    в ответ, а «почему» называет её выводом: причина получает
-    «(+ вывод по аналогии: «берлин» — столица)». Гипотезы нет —
-    ответ и причина возвращаются как были. Уверенность не меняется:
-    главный источник ответа — обратная цепочка, гипотеза — добавка.
-    """
-    found = hypothesis(memory, word)
-    if found is None:
-        return reply, reason
-    word_key = text.normalize(word)
-    addition_text = _addition_text(word_key, found)
-    reason = ("{} (+ вывод по аналогии: «{}» — {})"
-              .format(reason, word_key, found[0]))
-    return reply + "\n" + addition_text, reason
-
-
 def reply(memory: Memory, word: str) -> Optional[Tuple[str, str, str]]:
     """Отдельный ответ-гипотеза: (текст, причина, уверенность) / None.
 
@@ -481,8 +414,8 @@ def reply(memory: Memory, word: str) -> Optional[Tuple[str, str, str]]:
         "Про «{}» факта у меня нет, но слова {} стоят с ним в одном "
         "списке (ваш факт «{} = {}») — и у {} признак «{}». {}"
         .format(word_key, peers_text, list_key, list_value,
-                _both_word(len(peers)), feature_word,
-                _tail(word_key, feature_word))
+                _show.both_word(len(peers)), feature_word,
+                _show.tail(word_key, feature_word))
     )
     reason = "вывод по аналогии: {} — «{}» из одного списка с «{}»".format(
         peers_text, feature_word, word_key)
