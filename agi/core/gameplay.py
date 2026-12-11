@@ -183,11 +183,20 @@ def _series(state: AppState, layout=None) -> str:
     commit_text честно зовёт спросить концепцию в диалоге. Этап 107
     (перенос в другие миры): layout — мир серии (None — «поляна»);
     «поиграй в пещере» играет серию в пещере теми же кирпичиками.
+    Этап 212 (игра кормит смысл, ревизия 21 разбора): каждая партия
+    серии — СВИДЕТЕЛЬ для нейро-основы (embedgame.feed_game):
+    состояния, действия и предметы мира входят в пространство смысла
+    тихой учёбой — опыт действия перестал быть немым для единого
+    ученика (требование цели 5); слова партии отмечаются знаком
+    «игра:» в книге голоса (порождение может говорить прожитое).
     """
     from ..worlds import insights_game
-    from . import gamemind
+    from . import embedgame, gamemind
 
-    reply = insights_game.series_report(state.player, layout=layout)
+    reply = insights_game.series_report(
+        state.player, layout=layout,
+        on_game=lambda moves, _won, _score:
+            embedgame.feed_game(state.embed, moves))
     note = gamemind.commit_text(gamemind.commit(state))
     if note:
         reply += "\n" + note

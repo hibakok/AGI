@@ -33,7 +33,7 @@
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from . import concepts, player as player_module
 from .player import Player
@@ -141,7 +141,41 @@ def lessons(player: Player, layout: Layout = None) -> List[str]:
     return lines
 
 
-def series_report(player: Player, layout: Layout = None) -> str:
+def play_series(player: Player, layout: Layout = None,
+                 on_game=None) -> Tuple[int, Optional[int]]:
+    """Играет серию партий: (побед, лучший путь серии) — кирпичик серий.
+
+    Серия без текста: живая просьба «поиграй» (series_report), проверки
+    этапов и АВТОНОМНАЯ ПРАКТИКА при старте (этап 213) играют ОДНИМИ
+    и теми же партиями — SERIES игр, разведка каждой EXPLORE_EVERY-й, опыт записывается
+    note_game (победы улучшают путь, неудачи отвергаются). on_game —
+    необязательный СВИДЕТЕЛЬ партии, зовётся после записи опыта
+    с (ходы, победа, награда): мышление кормит нейро-основу опытом
+    действия (этап 212 — embedgame.feed_game: состояния и действия
+    мира становятся тихим потоком смысла); None — прежнее поведение
+    без вызовов. Возвращает (побед в серии, лучший путь серии или
+    None — побед не было). Потолки серии — константы игрока
+    (player.SERIES, EXPLORE_EVERY): одна честная серия на любом
+    вызывающем.
+    """
+    won_count = 0
+    best: Optional[int] = None
+    for index in range(player_module.SERIES):
+        explore = index % player_module.EXPLORE_EVERY == 0
+        won, score, moves = player.play_game(explore=explore,
+                                             layout=layout)
+        player.note_game(moves, won, score, explore=explore)
+        if on_game is not None:
+            on_game(moves, won, score)
+        if won:
+            won_count += 1
+            if best is None or score < best:
+                best = score
+    return won_count, best
+
+
+def series_report(player: Player, layout: Layout = None,
+                  on_game=None) -> str:
     """Серия партий с итогом и выводом: готовый текст (этапы 101–104).
 
     Общий кирпичик показа серии: SERIES партий (разведка — каждая
@@ -150,19 +184,12 @@ def series_report(player: Player, layout: Layout = None) -> str:
     рядом с выводом о пути — кандидат-концепция, если закономерность
     мира уже нашлась в опыте (concepts.candidate_line: «мой вывод
     из игры (проверяю ещё)…»). Числа и выводы из настоящего опыта,
-    ничего не выдумано.
+    ничего не выдумано. Этап 212: on_game — необязательный свидетель
+    партии (передаётся play_series): мышление кормит нейро-основу
+    состоятиями и действиями мира — опыт действия входит
+    в пространство смысла; None — прежнее поведение.
     """
-    won_count = 0
-    best: Optional[int] = None
-    for index in range(player_module.SERIES):
-        explore = index % player_module.EXPLORE_EVERY == 0
-        won, score, moves = player.play_game(explore=explore,
-                                              layout=layout)
-        player.note_game(moves, won, score, explore=explore)
-        if won:
-            won_count += 1
-            if best is None or score < best:
-                best = score
+    won_count, best = play_series(player, layout=layout, on_game=on_game)
     from . import world as world_module
 
     game_layout = layout if layout is not None \

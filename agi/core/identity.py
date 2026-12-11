@@ -22,7 +22,7 @@ from __future__ import annotations
 from .skills import abilities  # этап 115: каталог умений — свой модуль
 
 NAME = "Агни"
-VERSION = "0.203.0"
+VERSION = "0.206.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 
@@ -86,7 +86,7 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
           synonyms: int = 0, closed_gaps: int = 0, hot_zone: str = "",
           last_meet: str = "", insight: str = "",
           experience: str = "", valuable: str = "", goal: str = "",
-          reminded: str = "") -> str:
+          reminded: str = "", autonomy: str = "") -> str:
     """Приветствие при запуске (текст для баннера).
 
     facts — сколько фактов память принесла из прошлых встреч,
@@ -132,7 +132,12 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
     источника — файлом опыта или правкой данных между встречами; Агни
     сам зовёт спросить теперь, когда ответ есть; собирает remind.lines
     — тексты напоминаний живут в модуле закрытия; "" — строка не
-    печатается: закрытого спрашанного нет, напоминание не шумит).
+    печатается: закрытого спрашанного нет, напоминание не шумит),
+    autonomy — готовая строка об автономной практике между встречами
+    (этап 213, ступень R20: сама сыграла серию партий в мирах,
+    нашла и вписала знания без человека; собирает autonomy.practice —
+    тексты практики живут там; "" — строка не печатается: миров нет,
+    баннер не шумит).
     """
     lines = ["{} — {}".format(full_name(), KIND)]
     parts = []
@@ -165,6 +170,8 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
         lines.append(valuable)
     if last_meet:
         lines.append(last_meet)
+    if autonomy:
+        lines.append(autonomy)
     if open_goals > 0:
         lines.append(
             "Напоминаю: незавершённых целей — {} (посмотрите «цели»).".format(open_goals)
