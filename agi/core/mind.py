@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -101,14 +101,10 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     if talk_memory is not None:
         reply, reason, confidence = talk_memory
         return reply, reason, confidence, "журнал"
-    # Собственный вывод (этап 49, ступень R1 — автономное обучение):
-    # до поиска факта мышление пробует порог доказательности — слово
-    # фразы с тремя соседями одного признака вписывается выводом САМ
-    # (analogy.commit_phrase) и дальше отвечает единым путём: fact_lookup
-    # найдёт его как факт, а вид знания «вывод» даст честный ответ
-    # «Я вывел это сам (не факт)» с уверенностью «не уверен»
-    # (facts.inference_reply). До вписывания идёт: вписанный вывод
-    # не спорит с готовым знанием (уроки, правила, сводка, журнал).
+    # Собственный вывод (этап 49, R1 — автономное обучение): до поиска
+    # факта мышление пробует порог доказательности — слово фразы
+    # с тремя соседями одного признака вписывается выводом САМ
+    # (analogy.commit_phrase) и дальше отвечает единым путём.
     analogy.commit_phrase(phrase, state.memory,
                           exclude=state.counterexamples.words(),
                           rejected=state.counterexamples.feature_count,
@@ -128,12 +124,8 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     # вычислений: вопрос о знании главнее вычислений над словами.
     # Связь узнаётся складом выученных связей (relquestion), знания
     # нет — честный зов научить, зона живёт (как у обратного вывода).
-    # Этап 207 (шаг 9 столпа единого пространства смысла): хвост
-    # вопроса живёт в ФОРМЕ слова и падежных предлогах — relforms
-    # оборачивает relquestion (точное главнее формы: знание ответившей
-    # дороги проходит насквозь, форма пробует только молчание и зов
-    # научить: «что находится во франции», «кто ловит селёдка»,
-    # «где находится париже»). Тот же порядок, та же валюта честности.
+    # Этап 207: хвост вопроса живёт в форме слова — relforms
+    # оборачивает relquestion (точное главнее формы).
     related = relforms.question_reply(phrase, state)
     if related is not None:
         return related[0], related[1], related[2], "факт"
@@ -348,14 +340,15 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     if chained_relation is not None:
         return (chained_relation[0], chained_relation[1],
                 chained_relation[2], "факт")
-    # Выслушивание определений (этап 57, ступень R5 — шаг 1: знание
-    # без команды): «москва это столица россии», сказанное обычной
-    # фразой, само становится знанием с источником «из разговора»
-    # и уверенностью «скорее уверен» — команды «запомни»/«научи»
-    # перестают быть единственным путём знания. Идёт после вывода
-    # из 2 фактов (доказанное выводом не нуждается в выслушивании,
-    # а услышанное не спорит с доказанным) и до обратной цепочки:
-    # услышанное определение — точнее оглядки по встречаемости слов.
+    # Разрешение спора речью (этап 210, ревизия 19 разбора): спор
+    # рождался и показывался, но не разрешался разговором; ветвь идёт
+    # ДО выслушивания (отрицание стороны — не определение), командные
+    # споры честно не трогает — молчанием уходит командному пути.
+    solved = disputesolve.reply(phrase, state)
+    if solved is not None:
+        return solved[0], solved[1], solved[2], "факт"
+    # Выслушивание определений (этап 57, R5 — знание без команды;
+    # порядок и обоснование — mindorder.ORDER_DOC).
     heard = stated.reply(phrase, state)
     if heard is not None:
         return heard[0], heard[1], heard[2], "факт"
