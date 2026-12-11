@@ -268,12 +268,15 @@ def _move_in_game(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """Ответ ветви: (текст, причина, уверенность) / None — не про игру.
 
-    Порядок (этапы 101–103): ход в АКТИВНОЙ совместной партии —
+    Порядок (этапы 101–103, 219): ход в АКТИВНОЙ совместной партии —
     главнее всего (партия живая, человек делает ход); зов совместной
     игры («поиграем вместе») — партия с человеком; просьба сыграть
-    («поиграй») — серия партий; вопрос об опыте («как ты играешь») —
-    честный рассказ с выводом из опыта. None — фраза не игровая:
-    ветвь молчит, мышление идёт дальше по своему порядку.
+    («поиграй») — серия партий; просьба ПОРАБОТАТЬ («поработай
+    в мире», этап 219 — обратный ход действия) — одна партия, где
+    каждый ход выбирает догадка нейро-основы из смысла; вопрос
+    об опыте («как ты играешь») — честный рассказ с выводом из опыта.
+    None — фраза не игровая: ветвь молчит, мышление идёт дальше
+    по своему порядку.
     """
     move = _move_in_game(phrase, state)
     if move is not None:
@@ -298,6 +301,29 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         layout = registry.mentioned(phrase)
         return _series(state, layout=layout), \
             "серия партий в мире-испытателе", "уверен"
+    # Обратный ход действия (этап 219, ревизия 23 разбора): «поработай
+    # в мире» — партия, где ходы выбирает ДОГАДКА нейро-основы
+    # (продолжение слов состояния из векторов смысла, совпавшее
+    # корнем с действием мира). Живёт ПОСЛЕ серии («поиграй» —
+    # прежняя дорога опыта, не сужается) и ДО вопроса об опыте.
+    from . import embedact
+
+    if embedact._is_work_request(phrase):
+        from ..worlds import joint, registry
+
+        joint.drop_active(state.player, on_close=_witness(state))
+        layout = registry.mentioned(phrase)
+        won, steps, source = embedact.play(
+            state.embed, state.player, layout=layout)
+        lines = ["Поработала в мире-испытателе «{}»: {} ходов, {}.".format(
+            layout.name if layout is not None else "поляна",
+            steps, "победа" if won else "без победы")]
+        lines.append(source + ".")
+        lines.append("Каждый ход — догадка моей нейро-модели опыта:"
+                     " продолжение слов состояния из векторов смысла"
+                     " (вывод, не факт); пробел догадки честно отступает"
+                     " проверенному опыту ходов.")
+        return "\n".join(lines), "мой ход из смысла", "не уверен"
     if _is_played_question(phrase):
         from . import gamemind
 
