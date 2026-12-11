@@ -196,7 +196,7 @@ def _finish(player: Player, score: int, won: bool,
     return "\n".join(lines)
 
 
-def drop_active(player: Player) -> None:
+def drop_active(player: Player, on_close=None) -> None:
     """Закрыть активную совместную партию без победы (опыт честно записан).
 
     Кирпичик честности (этап 103): новая серия «поиграй» или новая
@@ -204,27 +204,44 @@ def drop_active(player: Player) -> None:
     висеть — партия закрывается, её опыт записывается тем же
     note_game (останов без победы: что не вело к победе — больше
     не выбирается), и новая игра начинается с чистого мира. Молча:
-    текст итога здесь не нужен, у новой игры свой отчёт.
+    текст итога здесь не нужен, у новой игры свой отчёт. Этап 215
+    (совместная партия кормит смысл): on_close — необязательный
+    СВИДЕТЕЛЬ закрытия, зовётся с (ходы партии, победа) ПОСЛЕ записи
+    опыта (как on_game у серии): мышление кормит нейро-основу опытом
+    действия; None — прежнее поведение без вызова.
     """
     if player.game is None:
         return
     score = player.game.score()
-    player.note_game(list(player.game_moves), False, score)
+    moves = list(player.game_moves)
+    player.note_game(moves, False, score)
     player.game = None
     player.game_moves = []
+    if on_close is not None:
+        on_close(moves, False)
 
 
 def _close(player: Player, won: bool, score: int,
-          layout: Optional[Layout] = None) -> str:
-    """Записать опыт и закрыть партию: вернуть текст итога (_finish)."""
-    player.note_game(list(player.game_moves), won, score)
+           layout: Optional[Layout] = None, on_close=None) -> str:
+    """Записать опыт и закрыть партию: вернуть текст итога (_finish).
+
+    Этап 215 (совместная партия кормит смысл): on_close —
+    необязательный СВИДЕТЕЛЬ закрытия (тот же контракт, что
+    у drop_active), зовётся с (ходы, победа) ПОСЛЕ записи опыта:
+    каждая закрытая партия — прожитый взгляд мира для нейро-основы.
+    """
+    moves = list(player.game_moves)
+    player.note_game(moves, won, score)
     text = _finish(player, score, won, layout=layout)
     player.game = None
     player.game_moves = []
+    if on_close is not None:
+        on_close(moves, won)
     return text
 
 
-def human_move(player: Player, phrase: str) -> Optional[str]:
+def human_move(player: Player, phrase: str,
+               on_close=None) -> Optional[str]:
     """Ход человека в активной партии: ответ мира строкой / None.
 
     Кирпичик хода человека: фраза с действием мира в активной партии
@@ -235,7 +252,11 @@ def human_move(player: Player, phrase: str) -> Optional[str]:
     путь человека пишется игроку улучшенными ходами (учение
     наблюдением — note_game с won=True). Потолок ходов — останов
     без победы. None — фраза не ход (партия живёт, фраза уходит
-    обычному мышлению).
+    обычному мышлению). Этап 215: on_close — свидетель закрытия
+    партии (корм нейро-основы прожитым), зовётся только когда партия
+    РЕАЛЬНО закрылась (победа/останов/«стоп») — живая партия
+    не кормит до конца (один взгляд — одна прожитая партия, как
+    у серии: серия кормится после каждой партии).
     """
     game = player.game
     if game is None:
@@ -245,7 +266,7 @@ def human_move(player: Player, phrase: str) -> Optional[str]:
     if is_stop(phrase):
         score = game.score()
         return _close(player, won=False, score=score,
-                      layout=game.layout)
+                      layout=game.layout, on_close=on_close)
     action = world_action(phrase)
     if action is None:
         return None
@@ -257,9 +278,9 @@ def human_move(player: Player, phrase: str) -> Optional[str]:
     lines = ["Вы: {} — {}".format(action, answer)]
     if game.finished():
         lines.append(_close(player, won=True, score=game.score(),
-                            layout=game.layout))
+                            layout=game.layout, on_close=on_close))
         return "\n".join(lines)
     if game.steps >= MAX_JOINT_STEPS:
         lines.append(_close(player, won=False, score=game.score(),
-                            layout=game.layout))
+                            layout=game.layout, on_close=on_close))
     return "\n".join(lines)

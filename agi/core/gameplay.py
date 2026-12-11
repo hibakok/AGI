@@ -225,20 +225,41 @@ def _is_joint_request(phrase: str) -> bool:
                or word in ("с тобой", "со мной") for word in words)
 
 
+def _witness(state: AppState):
+    """Свидетель закрытия совместной партии: корм нейро-основы (этап 215).
+
+    Совместная партия с человеком — единственный поток действия,
+    где человек ЖИВОЙ: каждый ход — пара «взгляд мира -> действие
+    человека», а закрытая партия — прожитый опыт целиком. Свидетель
+    передаётся в worlds/joint (on_close) и зовётся с (ходы, победа)
+    после записи опыта игрока: те же состояния-действия кормят
+    нейро-основу тем же кирпичиком embedgame.feed_game, что и серия
+    «поиграй» (тихой учёбой, слова со знаком «игра:» в книге голоса —
+    требование цели 5 «единое восприятие» закрыто для ПОТОКА
+    СОВМЕСТНОГО действия). Обратная совместимость: joint без
+    свидетеля работает как раньше (проверки этапа 215).
+    """
+    from . import embedgame
+
+    return lambda moves, _won: embedgame.feed_game(state.embed, moves)
+
+
 def _move_in_game(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
-    """Ход человека в активной совместной партии (этап 103).
+    """Ход человека в активной совместной партии (этапы 103 + 215).
 
     Активная партия есть и фраза несёт действие мира (или «стоп») —
     это ход: мир отвечает (joint.human_move), победа — итог
     с выводом. Фраза без действия — None (партия живёт, фраза уходит
     обычному мышлению: в партии можно спросить «что такое ключ»).
-    Партии нет — None.
+    Партии нет — None. Этап 215: закрытая партия кормит нейро-основу
+    (свидетель _witness — совместное действие тоже опыт смысла).
     """
     from ..worlds import joint
 
     if state.player.game is None:
         return None
-    answer = joint.human_move(state.player, phrase)
+    answer = joint.human_move(state.player, phrase,
+                              on_close=_witness(state))
     if answer is None:
         return None
     return answer, "ход в совместной партии", "уверен"
@@ -260,7 +281,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if _is_joint_request(phrase):
         from ..worlds import joint, registry
 
-        joint.drop_active(state.player)  # живая партия честно записана
+        # Этап 215: и закрытие прежней партии новой — событие опыта
+        # (свидетель кормит нейро-основу прожитыми ходами).
+        joint.drop_active(state.player, on_close=_witness(state))
         # Этап 107 (перенос в другие миры): речь называет мир корнем
         # («поиграем вместе в пещере»); не назван — поляна, как было.
         layout = registry.mentioned(phrase)
@@ -269,7 +292,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if _is_play_request(phrase):
         from ..worlds import joint, registry
 
-        joint.drop_active(state.player)  # серия закрывает живую партию
+        # Этап 215: серия закрывает живую партию тем же свидетелем —
+        # ни один прожитый взгляд не теряется.
+        joint.drop_active(state.player, on_close=_witness(state))
         layout = registry.mentioned(phrase)
         return _series(state, layout=layout), \
             "серия партий в мире-испытателе", "уверен"

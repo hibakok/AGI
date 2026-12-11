@@ -33,10 +33,31 @@ from . import morph
 # события восприятия) от публичного словаря.
 INTERNAL = ":"
 
+# Знаки потоков голоса (этап 202 + 216): слова, пережившие поток
+# (восприятие «чуй:», умение, вывод, игра), живут в словаре со своим
+# знаком — изоляция потока в своём пространстве имён (публичная
+# геометрия речи не трогается), но, в отличие от токенов само-моделей,
+# они — ГОЛОС порождения: догадка может их сказать. Список знаков —
+# у embedvoice.STREAM_MARKS (одно место правды); импорт отложенный
+# (embedvoice зовёт этот модуль — цикл загрузки).
+STREAM_MARKS = ("чуй:", "умение:", "вывод:", "игра:")
+
 
 def is_internal(word: str) -> bool:
     """Внутренний токен само-модели (публичной поверхностью не служит)."""
     return INTERNAL in word
+
+
+def is_stream(word: str) -> bool:
+    """Слово изолированного ПОТОКА ГОЛОСА («игра:ягода» и родня).
+
+    Этап 216 (ревизия 22): поток игры кормит модель словами со знаком
+    — изоляция вырожденного корпуса в своём пространстве имён (как
+    токены само-моделей), НО эти слова — живой опыт системы (у них
+    есть голос в книге происхождения): порождение их СЛЫШИТ, хоть
+    словарь и соседи (публичная поверхность) их не показывают.
+    """
+    return any(word.startswith(mark) for mark in STREAM_MARKS)
 
 
 def words(model) -> int:
@@ -86,6 +107,14 @@ def resolve(model, word: str) -> Optional[str]:
     или стволу, если у той смысл есть; нет ни того ни другого —
     само слово (не выдумка: слово реально слышано). При нескольких
     сильных роднях — алфавит (детерминизм).
+    Этап 216 (изоляция потоков): слово, изолированное знаком
+    («игра:ягода» — вырожденный корпус игры живёт в своём
+    пространстве имён, публичная геометрия речи не трогается),
+    находится ЧЕТВЁРТОЙ пробой: спрос «ягода» видит опыт игры —
+    единое восприятие живо (вопрос о прожитом слове достаёт
+    прожитое), хотя соседи и публичный словарь изоляцию держат
+    (заражения геометрии нет: вектор «игра:ягода» не участвует
+    в публичных соседствах — только прямой ответ на прямой спрос).
     """
     if word in model._vocab:
         if seen(model, word) >= model.meaning_meet:
@@ -103,7 +132,19 @@ def resolve(model, word: str) -> Optional[str]:
                      if not is_internal(other)
                      and len(morph.base(other)) >= morph.MIN_STEM
                      and morph.base(other) == wanted_base)
-    return matches[0] if matches else None
+    if matches:
+        return matches[0]
+    # Четвёртая проба (этап 216): изолированные слова потоков голоса —
+    # спрос «ягода» находит «игра:ягода» (опыт прожит, голос есть).
+    for mark in STREAM_MARKS:
+        marked = mark + word
+        if marked in model._vocab:
+            return marked
+    marked_matches = sorted(
+        other for other in model._words
+        if is_stream(other)
+        and _key(morph.stem(other)) == wanted)
+    return marked_matches[0] if marked_matches else None
 
 
 def _relative(model, word: str) -> Optional[str]:
@@ -228,21 +269,25 @@ def heard_user(model, word: str) -> bool:
 
 
 def _ranked(model, context: List[str], sources: List[str],
-            limit: int) -> List[str]:
+           limit: int) -> List[str]:
     """Ранжирует продолжения слов-источников одним счётом (общий
     кирпичик кандидатов): скрытый слой контекста × выходной вектор
     каждого продолжения, при равенстве — алфавит (детерминизм).
     Источники могут быть шире контекста (прыжок по смыслу — этап 197):
     счёт всегда ЧЕСТНЫЙ — считается по настоящему контексту, а список
     продолжений берётся у всех источников. Внутренние токены
-    само-моделей не служат (публичная поверхность)."""
+    само-моделей не служат (публичная поверхность); слова потоков
+    ГОЛОСА («игра:ягода», этап 216) служат порождению — их изоляция
+    в своём пространстве имён не отнимает у них права звучать
+    в догадке (голос — этап 202)."""
     hidden = model._trainer.hidden(model, context)
     if hidden is None:
         return []
     votes: Dict[str, float] = {}
     for word in sources:
         for other in model._follows.get(word, {}):
-            if is_internal(other) or other in votes:
+            if (is_internal(other) and not is_stream(other)) \
+                    or other in votes:
                 continue
             row = model._vec_out[model._vocab[other]]
             votes[other] = sum(one * two

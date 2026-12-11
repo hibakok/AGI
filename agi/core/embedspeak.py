@@ -89,6 +89,8 @@ def _seed(phrase: str, state: AppState) -> List[str]:
     модели) -> каждое разрешается по корню (embedwords.resolve: «рыбу»
     слышалась как «рыба»). Неразрешённые слова выпадают: модель не
     порождает из того, чего не слышала. Пусто — материала нет.
+    Этап 216: спрос «ягода» разрешается в изолированное «игра:ягода»
+    (четвёртая проба resolve) — вопрос о прожитом достаёт прожитое.
     """
     resolved = []
     for word in state.embed.content(phrase):
@@ -96,6 +98,23 @@ def _seed(phrase: str, state: AppState) -> List[str]:
         if found is not None:
             resolved.append(found)
     return resolved
+
+
+def _sound(word: str) -> str:
+    """Чистое звучание слова догадки: знак потока срезается (этап 216).
+
+    Слова изолированных потоков живут в модели со знаком («игра:ягода»
+    — изоляция вырожденного корпуса), но человек слышит ЧИСТОЕ слово:
+    догадка «игра:ягода нет лаз» звучит «ягода нет лаз». Знак —
+    внутренняя бухгалтерия пространств имён, не речь.
+    """
+    from . import embedwords
+
+    if embedwords.is_stream(word):
+        for mark in embedwords.STREAM_MARKS:
+            if word.startswith(mark):
+                return word[len(mark):]
+    return word
 
 
 def generate(context: List[str], state: AppState) -> List[str]:
@@ -148,8 +167,8 @@ def generate(context: List[str], state: AppState) -> List[str]:
         word = fresh[0]
         guessed.append(word)
         used.add(word)
-        used_forms.add(word)
-    return guessed
+        used_forms.add(_sound(word))
+    return [_sound(word) for word in guessed]
 
 
 def guess(phrase: str, state: AppState) -> Optional[List[str]]:
