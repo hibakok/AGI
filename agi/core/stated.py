@@ -288,7 +288,7 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             if heard_relation is None:
                 return None
             return heard_relation
-        return _guess_reply(guess, state)
+        return _guess_reply(guess, state, phrase)
     x, y = sides
     key = triples.triple_key(x, y)
     if state.memory.kind(key) == factkind.TALK:
@@ -330,6 +330,14 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     note = triples.dispute_note(state.memory, x)
     if note:
         reply += " " + note
+        # Этап 217 (шаг 7 столпа «Порождение»): спор ждёт правды —
+        # модель подсказывает её продолжение тем же кирпичиком, что
+        # догадка ролей (знание ветви назвало своё — спор и связь;
+        # модель добавляет СВОЁ, «вывод, не факт»). Материала нет —
+        # строки догадки нет, текст спора прежний до буквы.
+        supplement = _supplement(phrase, state, x, y)
+        if supplement is not None:
+            reply += "\n" + supplement
     return reply, reason, confidence
 
 
@@ -351,7 +359,39 @@ def _talk_reply(key: str, state: AppState, x: str, y: str
             "скорее уверен")
 
 
-def _guess_reply(guess: Tuple[str, str], state: AppState
+def _supplement(phrase: str, state: AppState, x: str, y: str
+                ) -> Optional[str]:
+    """Достройка выслушивания догадкой порождения: строка / None (этап 217).
+
+    Шаг 7 столпа «Порождение» («Глобальные планы», уровень 10):
+    ответы выслушивания при догадках ролей и при спорах — последний
+    кусок ГЛАВНОЙ ветви обучения, где продолжение мысли говорит
+    рукописный шаблон, а не обучаемая модель. Та же пара кирпичиков,
+    что у этапов 191–192 (знакомые слова, знание по смыслу, сводка):
+    seed — сама услышанная фраза (слова предмета и значения уже
+    в контексте реплики), догадка звучит ПОСЛЕ знания ветви
+    (связь/спор названы — модель добавляет СВОЁ, «вывод, не факт»).
+
+    Честность — по прецеденту этапа 200 (шаг 3б): догадка-достройка
+    оставляет ожидание сверки (state.guess.note), старое знание
+    ветви (связь «X это Y» и строки спора) прилагается — свёрка
+    считает только СВЕЖИЕ слова следующего ответа; догадка главнее
+    знания не бывает. Материала нет (модель не разрешает слова фразы
+    или продолжение короче SPEAK_MIN) — None: текст выслушивания
+    прежний до буквы, выдумки без опыта нет.
+    """
+    from . import embedspeak  # лениво: stated без цикла с embedspeak
+
+    guessed = embedspeak.guess(phrase, state)
+    if guessed is None:
+        return None
+    # Старое знание ветви: связь ролями (догадка «из разговора
+    # по смыслу») — её слова свёркой не засчитываются догадке.
+    state.guess.note(phrase, guessed, "{} {} {}".format(x, triples.LINK, y))
+    return embedspeak.line(guessed)
+
+
+def _guess_reply(guess: Tuple[str, str], state: AppState, phrase: str
                  ) -> Optional[Tuple[str, str, str]]:
     """Выслушать определение, угаданное по смыслу (этап 155).
 
@@ -366,6 +406,10 @@ def _guess_reply(guess: Tuple[str, str], state: AppState
     — одна честность на всё выслушивание). Летопись роста честно
     называет путь: «из разговора по смыслу» — событие отличается
     от прямой связи (по нему видно, сколько знаний дала догадка).
+    Этап 217 (шаг 7 столпа «Порождение»): ответ дописывается
+    догадкой продолжения из нейро-основы (кирпичик _supplement)
+    — связь угадана ролями, модель добавляет СВОЁ продолжение
+    мысли о предмете.
     """
     x, y = guess
     key = triples.triple_key(x, y)
@@ -388,4 +432,15 @@ def _guess_reply(guess: Tuple[str, str], state: AppState
     note = triples.dispute_note(state.memory, x)
     if note:
         reply += " " + note
+    # Этап 217 (шаг 7 столпа «Порождение»): догадка ролей
+    # дописывается продолжением из нейро-основы — та же пара
+    # кирпичиков, что у сводки о слове (этап 192) и знакомых слов
+    # (этап 191): связь угадана ролями, теперь модель добавляет СВОЁ
+    # продолжение мысли о предмете (пометка «вывод, не факт»).
+    # Материала нет — строки догадки нет (текст прежний до буквы).
+    # Спор (note выше) — тоже достраивается: спор ждёт правды,
+    # модель подсказывает её продолжение тем же кирпичиком.
+    supplement = _supplement(phrase, state, x, y)
+    if supplement is not None:
+        reply += "\n" + supplement
     return reply, reason, "не уверен"
