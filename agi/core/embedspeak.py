@@ -67,7 +67,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import embedguess, embedvoice, embedwords, text
+from . import embedguess, embedvoice, embedwords, morph, text
 from .state import AppState
 
 # Базовый потолок слов догадки (этап 193): число живёт у меры —
@@ -124,17 +124,31 @@ def generate(context: List[str], state: AppState) -> List[str]:
     cap = state.guess.speak_cap()
     guessed: List[str] = []
     used = set(context)
+    # Этап 209 (эхо формы вопроса): слово ВОПРОСА, услышанное до
+    # мышления (hear в repl.turn), честно становится парой опыта
+    # («быстро» -> «тунца») и возвращается кандидатом порождения —
+    # догадка начиналась бы повтором спрашиваемого («тунца большая…»
+    # на вопрос «тунца»). Формы слов вопроса в догадке не звучат:
+    # фильтр сводит кандидата с любым словом порождения и контекста
+    # корнем И стволом (morph.alike — «тунца» и «тунец» одна форма;
+    # беглая гласная ловится стволом). Честность та же, что у эха
+    # контекста: порождение не повторяет ни то, что спросили,
+    # ни то, что уже сказало.
+    used_forms = set(context)
     while len(guessed) < cap:
         fresh = [word
                  for word in embedwords.generation_candidates(
                      model, context + guessed)
                  if word not in used
+                 and not any(morph.alike(word, spoken)
+                             for spoken in used_forms)
                  and embedvoice.voice_words(model, word)]
         if not fresh:
             break
         word = fresh[0]
         guessed.append(word)
         used.add(word)
+        used_forms.add(word)
     return guessed
 
 

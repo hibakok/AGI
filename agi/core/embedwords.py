@@ -61,7 +61,7 @@ def all_words(model) -> List[str]:
 
 
 def resolve(model, word: str) -> Optional[str]:
-    """Слово модели для спрашиваемого: точное или по корню.
+    """Слово модели для спрашиваемого: точное, по корню или по стволу.
 
     «дельфином» спросили, модель слышала «дельфин» — корень один,
     слово модели находится. Мягкий знак и «й» корня смысла не
@@ -70,14 +70,82 @@ def resolve(model, word: str) -> Optional[str]:
     честное «не знаю». При нескольких совпадающих корнях —
     алфавит (детерминизм). Внутренние токены само-моделей
     не разрешаются: у публичного словаря свои слова.
+    Этап 209, разрыв (A) — беглые гласные: корни НЕ сводят формы
+    одного слова с беглой гласной («тунца» при выученном «тунец»:
+    корни «тунец» и «тунц» разные — живая проба нашла, что resolve
+    возвращал None, и порождение было глухо к падежной форме живой
+    речи). СТВОЛ (morph.base) сводит («тунц» == «тунц»): слово
+    разрешается, порождение видит материал.
+    Этап 209, разрыв (B) — СМЫСЛ ГЛАВНЕЕ ФОРМЫ: hear() слышит
+    вопрос ДО мышления, заводит слова ВОПРОСА в словарь («морем»
+    спрашивают — «морем» заводится) — и ТОЧНОЕ совпадение
+    разрешалось в само слово-новичок без смысла, глуша родню
+    («море») с десятками встреч. Правило: точное совпадение
+    честно, только если слово набрало смысл (встретилось
+    MEANING_MEET раз); редкая форма падает к родне по корню
+    или стволу, если у той смысл есть; нет ни того ни другого —
+    само слово (не выдумка: слово реально слышано). При нескольких
+    сильных роднях — алфавит (детерминизм).
     """
     if word in model._vocab:
-        return word
+        if seen(model, word) >= model.meaning_meet:
+            return word
+        relative = _relative(model, word)
+        return relative if relative is not None else word
     wanted = _key(morph.stem(word))
     matches = sorted(other for other in model._words
                      if not is_internal(other)
                      and _key(morph.stem(other)) == wanted)
+    if matches:
+        return matches[0]
+    wanted_base = morph.base(word)
+    matches = sorted(other for other in model._words
+                     if not is_internal(other)
+                     and len(morph.base(other)) >= morph.MIN_STEM
+                     and morph.base(other) == wanted_base)
     return matches[0] if matches else None
+
+
+def _relative(model, word: str) -> Optional[str]:
+    """Сильная родня редкого слова: по корню, стволу или срезу (этап 209).
+
+    Три честные пробы родства (каждая — «эта форма того же слова»):
+    1. КОРЕНЬ (morph.stem, этап 36): «москвой» при «москва»;
+    2. СТВОЛ (morph.sibling, этап 209 — беглые гласные не короче
+       MIN_STEM): «тунца» при «тунец»;
+    3. СРЕЗ СТВОЛА (двухбуквенный остаток, слово ПОТЕРЯЛО беглую
+       гласную с окончанием — «морем»/«море» оба режутся в «мр»;
+       омонимы «пара»/«пар» НЕ родня: у «пар» срез пуст, слово
+       ничем не пожертвовало — чужое слово, а не форма):
+       base(word) != word (само слово срезалось) и base равны.
+    Родня обязана набрать смысл (встретиться MEANING_MEET раз):
+    «морем» (0 встреч) падает к «море» (десятки встреч). Сильной
+    родни нет — None: честно остаться самим собой. Порядок —
+    алфавит (детерминизм, тот же, что у корневых совпадений).
+    """
+    candidates = sorted(other for other in model._words
+                         if not is_internal(other)
+                         and other != word
+                         and (morph.sibling(other, word)
+                              or _cut_alike(model, other, word)))
+    strong = [other for other in candidates
+              if seen(model, other) >= model.meaning_meet]
+    return strong[0] if strong else None
+
+
+def _cut_alike(model, other: str, word: str) -> bool:
+    """Срез ствола равен и ОБА слова срезались (этап 209, разрыв B).
+
+    «морем» и «море» оба режутся в «мр» (слово потеряло беглую
+    гласную с окончанием — форма); «пара» и «пар» дают «пар» тоже
+    равный, но «пар» НЕ срезался (base == слово: чужое слово,
+    омоним, не форма) — родства нет. Проверка симметрична: срезаться
+    обязаны оба слова (у каждого была гласная/окончание, которую
+    форма потеряла).
+    """
+    one, two = morph.base(other), morph.base(word)
+    return (one == two and one != other and two != word
+            and len(one) >= 2)
 
 
 def neighbors(model, word: str, limit: int) -> Optional[List[str]]:

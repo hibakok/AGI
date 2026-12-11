@@ -195,6 +195,9 @@ class GuessModel:
         засчитывает слова, которые ветвь уже назвала (догадка
         главнее знания не бывает: мера занижается, не завышается);
         старое знание живёт корнями (morph.stem), как и вся свёрка.
+        Этап 209: корни И СТВОЛЫ (morph.base) — вычесть надо обе
+        стороны одного слова, иначе «тунца» догадки вычитался бы
+        стволом, но не вычитался корнем (и наоборот).
         """
         if not guessed:
             return
@@ -203,6 +206,8 @@ class GuessModel:
             return
         known_stems = {morph.stem(word)
                        for word in text.normalize(known).split() if word}
+        known_stems |= {morph.base(word)
+                         for word in text.normalize(known).split() if word}
         self._wait[key] = (list(guessed), known_stems)
         while len(self._wait) > MAX_WAIT:
             oldest = next(iter(self._wait))
@@ -233,10 +238,20 @@ class GuessModel:
             return  # догадка этого же оборота — сверься завтра
         guessed, known_stems = self._wait.pop(key)
         self._tried += 1
+        # Этап 209 (беглые гласные): догадка «тунца» и правда «тунец»
+        # — одно слово живой речи, корни их НЕ сводят («тунц» против
+        # «тунец»); свёрка сверяет и СТВОЛ (morph.base) — та же валюта
+        # сличения, что у resolve порождения (догадка ошиблась формой
+        # слова, а не смыслом — честное попадание, не завышение:
+        # слово правды то же). Вычитание старого знания живёт корнями
+        # и стволами вместе — вычесть надо обе стороны одного слова.
         stems = {morph.stem(word)
                  for word in text.normalize(answer).split() if word}
+        stems |= {morph.base(word)
+                  for word in text.normalize(answer).split() if word}
         fresh = stems - known_stems
-        if any(morph.stem(word) in fresh for word in guessed):
+        if any(morph.stem(word) in fresh or morph.base(word) in fresh
+               for word in guessed):
             self._hits += 1
         self._save()
 
