@@ -94,6 +94,15 @@ def read_video(path: Path, stamp: Tuple[int, float],
     # суть события времени, их порядок и повторяет ученик. Мера
     # не считается (материал, не экзамен).
     embedsense.hear_video(state, path.name, watched.scenes)
+    # Этап 226 (ревизия 30 разбора): кадры-представители сцен тихо
+    # учат мост зрения и проекцию в смысл (embedvideo.listen_video —
+    # одна дверь корма видео, как listen_sound у слуха): до этапа
+    # ПИКСЕЛИ видео не кормили ни одно обучаемое пространство —
+    # «гроза» из 8 кадров не оставляла следа в геометрии смысла,
+    # сколько бы видео ни смотрели. Мера не считается, словарь
+    # смысла не трогается (изоляция).
+    from . import embedvideo  # лениво: без цикла импортов
+    embedvideo.listen_video(state, path.name)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, watched), []
 

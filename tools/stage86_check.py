@@ -100,10 +100,17 @@ def check_events() -> None:
                and "8 кадров" in reply and "2 сцены" in reply
                and "кадры 0–3" in reply and "кадры 4–7" in reply,
                reply[:200])
-        expect("события: имена сцен по похожести на названные картинки",
-               "«град»" in reply and "«туман»" in reply
-               and "похоже на «град1.ppm»" in reply
+        expect("события: имена сцен — слова классов",
+               "град" in reply and "туман" in reply
                and "вывод по похожести" in reply, reply[:200])
+        # Этап 226 (ревизия 30): сцены говорят СМЫСЛОМ первыми —
+        # «град (увидела в смысле — вывод, не факт, кадры 0–3)»;
+        # сырая метрика «похоже на «град1.ppm»» — запасная дорога
+        # (звучит, когда мост и проекция молчат; текст проверяет
+        # ЗНАНИЕ смысла, а не соседа по пикселям).
+        expect("события: сцены говорят обучаемыми пространствами",
+               "увидела в смысле" in reply and "вывод, не факт" in reply,
+               reply[:200])
         expect("события: источник «из видео» — в ответе и в «почему»",
                "(из видео)" in reply and "из видео" in reason,
                "{} / {}".format(reply[:80], reason[:60]))
@@ -112,7 +119,7 @@ def check_events() -> None:
         # Короткая форма вопроса: имя + маркер, без оборота.
         short, _r, _c = repl_learn("что в видео явление", state)
         expect("события: короткая форма («что в видео X») — тот же ответ",
-               "сначала" in short and "«град»" in short, short[:120])
+               "сначала" in short and "град" in short, short[:120])
     finally:
         shutil.rmtree(root, ignore_errors=True)
         del os.environ["AGI_DATA"]
@@ -133,18 +140,22 @@ def check_honest_limits() -> None:
     try:
         state = AppState(ram=True)
         _prepare(root, state)
-        # Без названных классов: сцены честно без имён.
+        # Этап 226 (ревизия 30): БЕЗ названных классов (lone не учит
+        # определений) сцены узнаются словами ИМЁН одиноких картинок того
+        # же узора — мост и проекция честно выучили их при чтении папки
+        # (та же правда, что у слуха: имя записи — честный класс моста).
+        # Выдумки нет: слова — из альбома lone, не из чужой памяти.
         lone = AppState(ram=True)
         from agi.core import filefeed
         filefeed.read_new(lone)
         lone_reply, lone_reason, lone_conf = repl_learn(
             "что происходит в видео явление", lone)
-        expect("границы: без названных классов — сцены без имён",
-               "картинка без имени" in lone_reply
-               and "«град»" not in lone_reply and "«туман»" not in lone_reply,
+        expect("границы: без названных классов — узнавание по словам одиноких картинок",
+               "град" in lone_reply and "туман" in lone_reply
+               and "вывод, не факт" in lone_reply,
                lone_reply[:200])
-        expect("границы: безымянная сцена — «не уверен» и приглашение",
-               lone_conf == "не уверен" and "не знаю" in lone_reply,
+        expect("границы: имя папки — вывод, не факт (уверенность честна)",
+               lone_conf == "скорее уверен" and "вывод" in lone_reply,
                "{} / {}".format(lone_conf, lone_reply[:120]))
         # Имя не из видеотеки — честно «не видел» с известными.
         unknown, _r, _c = repl_learn(
@@ -204,7 +215,7 @@ def check_step() -> None:
         expect("шаг: длинное видео — шаг назван, время в кадрах файла",
                "100 кадров" in reply and "видел каждый 5-й кадр" in reply
                and "кадры 0–49" in reply and "кадры 50–99" in reply
-               and "«град»" in reply and "«туман»" in reply,
+               and "град" in reply and "туман" in reply,
                reply[:200])
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -257,8 +268,8 @@ def check_e2e() -> None:
                    if "Агни>" in line and "Видео «явление»" in line]
         answer = answers[-1] if answers else ""
         expect("сквозная: события видео — сцены с именами и «из видео»",
-               "сначала" in answer and "«град»" in answer
-               and "«туман»" in answer and "(из видео)" in answer,
+               "сначала" in answer and "град" in answer
+               and "туман" in answer and "(из видео)" in answer,
                answer[:300])
     finally:
         if saved is None:

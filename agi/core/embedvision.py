@@ -143,6 +143,23 @@ def _padded(vector: List[float]) -> List[float]:
     return list(vector) + [0.0] * (FEATURE_LEN - len(vector))
 
 
+def watch_pair(model, word: str, vector: List[float]) -> None:
+    """Пара «признаки -> слово» напрямую: мост и проекция учатся.
+
+    Общий кирпичик корма БЕЗ имени файла (этап 226, ревизия 30):
+    им кормятся сцены видео (embedvideo.listen_video) — тот же
+    взгляд, что у одиночных картинок (watch_image), только класс
+    назван не именем, а самим кормящим. Класс — уже решённое слово
+    (знание об имени видео либо слова имени папки): догадки здесь
+    нет, узнавание было бы тавтологией. Мост учится на паре всегда
+    (своё пространство признаков), проекция — если слово живёт
+    в словаре смысла (ей нечем встретить слово без выходного
+    вектора). Векторы смысла не двигаются (изоляция).
+    """
+    model.vision.watch(word, vector)
+    model.space.watch(model, word, vector)
+
+
 def watch_image(state, name: str, vector: List[float]) -> None:
     """Картинка посмотрена: мост учится на её признаках (этап 201).
 
@@ -161,6 +178,8 @@ def watch_image(state, name: str, vector: List[float]) -> None:
     слово-класс живёт в словаре смысла (проекция честно молчит
     на словах без выходного вектора — ей нечем их встретить;
     мост учится и без словаря, у него своё пространство признаков).
+    Этап 226: сама пара — общий кирпичик watch_pair (сцены видео
+    кормятся той же одной дверью).
     """
     from . import visionmind  # отложенный импорт: visionmind смотрит
     # на state (а state держит embed с мостом) — прямой импорт
@@ -168,8 +187,7 @@ def watch_image(state, name: str, vector: List[float]) -> None:
     klass = visionmind.image_class(state, name)
     words = [klass] if klass else embedsense_words(state, name)
     for word in words:
-        state.embed.vision.watch(word, vector)
-        state.embed.space.watch(state.embed, word, vector)
+        watch_pair(state.embed, word, vector)
 
 
 def embedsense_words(state, name: str) -> List[str]:

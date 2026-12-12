@@ -152,7 +152,7 @@ def check_exam() -> None:
         reply, reason, confidence = repl_learn(
             "что происходит в видео полёт", state)
         expect("экзамен: сцены названы свежими классами",
-               "«заря»" in reply and "«мороз»" in reply
+               "заря" in reply and "мороз" in reply
                and "вывод по похожести" in reply
                and "(из видео)" in reply, reply[:250])
         expect("экзамен: события со временем (сначала/потом, кадры)",
@@ -261,7 +261,7 @@ def check_e2e() -> None:
                    if "Агни>" in line and "Видео" in line]
         answer = replies[-1] if replies else ""
         expect("сквозная: сцены видео названы свежими классами",
-               "«заря»" in answer and "«мороз»" in answer
+               "заря" in answer and "мороз" in answer
                and "(из видео)" in answer, answer[:400])
         seen = [line for line in out.splitlines()
                 if "Агни>" in line and "видел" in line]

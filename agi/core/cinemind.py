@@ -124,22 +124,49 @@ def _scene_replies(state: AppState, name: str,
                    ) -> Tuple[List[str], int]:
     """Строки сцен видео и число названных: («сначала …», «потом …»).
 
-    Кадр-представитель сцены (первый просмотренный кадр сцены —
-    смена начинается с него) сравнивается с названными картинками
-    (visionmind.nearest_vector): сильная похожесть И достаточно
-    примеров класса (пороги зрения — одинаковые) — сцена названа;
-    иначе честная «картинка без имени» — выдумывать запрещено.
+    Этап 226 (ревизия 30): вопрос о названном видео — тоже СМОТРЕНИЕ
+    (как вопрос о картинке — взгляд, о звуке — прослушивание):
+    кадры-представители сцен тихо учат мост и проекцию (listen_video),
+    затем сцены спрашивают ОБУЧАЕМЫЕ пространства ПЕРВЫМИ
+    (embedvideo.recognised — проекция в смысл главнее, мост —
+    запасной глаз): узнали — сцена названа СМЫСЛОМ с честным временем
+    сцены («град (увидела в смысле — вывод, не факт, кадры 0–3)»);
+    не узнали — прежняя сырая метрика по названным картинкам
+    (visionmind.nearest_vector: сильная похожесть И достаточно
+    примеров класса — пороги зрения) остаётся запасной дорогой;
+    молчат все — честная «картинка без имени» — выдумывать
+    запрещено (порядок — как у слуха с этапа 225: проекция, мост,
+    дискреты).
     """
+    from . import embedvideo
     scenes = state.videolib.scenes(name)
     vectors = state.videolib.vectors(name)
     record = state.videolib.record(name)
     _name, total, watched, step, _skipped = record
     lines: List[str] = []
     named = 0
+    # Этап 226 (ревизия 30): вопрос о названном видео — тоже СМОТРЕНИЕ
+    # (как вопрос о картинке — взгляд, о звуке — прослушивание):
+    # кадры-представители сцен тихо учат мост и проекцию тем же
+    # кирпичиком listen_video; повторение вопроса накапливает
+    # различение сцен (одного чтения файла мало — та же честная
+    # цена различения, что у зрения и слуха). Мера не считается,
+    # ответ не меняется от корма.
+    embedvideo.listen_video(state, name)
+    heard_scenes = embedvideo.recognised(state, name)
     for position, start in enumerate(scenes):
         stop = scenes[position + 1] if position + 1 < len(scenes) else None
         part = "сначала" if position == 0 else "потом"
         span = _scene_line(start, stop, step, total)
+        # Этап 226: обучаемые пространства говорят первыми (как
+        # у слуха с этапа 225: проекция главнее, мост запасной).
+        if position < len(heard_scenes):
+            words, mark = heard_scenes[position]
+            if words:
+                named += 1
+                lines.append("{} {} ({} — вывод, не факт, {})".format(
+                    part, " ".join(words), mark, span))
+                continue
         found = visionmind.nearest_vector(state, vectors[start], classes)
         if found is not None:
             alike, kind, member = found

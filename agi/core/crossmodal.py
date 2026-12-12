@@ -148,12 +148,22 @@ def _scene_words(state: AppState, name: str,
                  classes: Dict[str, List[str]]) -> List[str]:
     """Смысловые слова сцен видео: классы кадров-представителей.
 
-    Те же пороги, что у зрения (STRONG_ALIKE + MIN_EXAMPLES — одна
-    честность на всё зрение): сцена, похожая на названный класс при
-    достаточных примерах, несёт слова этого класса; слабая похожесть
-    — без слов (выдумывать нельзя). Возвращает слова без повторов.
+    Этап 226 (ревизия 30): сцены видео говорят СМЫСЛОМ первыми —
+    общий кирпичик embedvideo.recognised (проекция в смысл —
+    главная дорога, мост — запасной глаз), как уши у звука с этапа
+    225. Осадок прежней сырой метрики (STRONG_ALIKE + MIN_EXAMPLES —
+    одна честность на всё зрение) остаётся запасной дорогой для
+    сцен, которых обучаемые пространства не узнали. Возвращает
+    слова без повторов.
     """
+    from . import embedvideo
     words: List[str] = []
+    for heard, _mark in embedvideo.recognised(state, name):
+        for word in heard:
+            if word not in words:
+                words.append(word)
+    if words:
+        return words
     scenes = state.videolib.scenes(name)
     vectors = state.videolib.vectors(name)
     if scenes is None or vectors is None:
@@ -290,7 +300,20 @@ def _candidates(state: AppState, classes: Dict[str, List[str]]
     for name in state.videolib.names():
         words = _entity_words(state, "видео", name, classes)
         scenes = _scene_words(state, name, classes)
-        tail = "сцены: {}".format(", ".join(scenes)) if scenes else ""
+        # Этап 226 (ревизия 30): показ видео в поиске честно помечает
+        # этаж узнавания сцен — смыслом (проекция) или глазами (мост),
+        # зеркалом ушей у звука (этап 225); сцены молчат — прежний
+        # хвост «сцены: …» сырой метрики либо имя, как раньше.
+        from . import embedvideo
+        heard = [row for row in embedvideo.recognised(state, name)
+                 if row[0]]
+        if heard:
+            tail = "{} — {}".format(
+                ", ".join(" ".join(row[0]) for row in heard), heard[0][1])
+        elif scenes:
+            tail = "сцены: {}".format(", ".join(scenes))
+        else:
+            tail = ""
         items.append(("видео", name, words, _line("видео", name, tail)))
     # Этап 225 (ревизия 29): звук в поиске больше не немой — уши
     # говорят громкостями ДВУМЯ этажами (проекция в смысл + мост

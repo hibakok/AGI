@@ -172,6 +172,16 @@ def question_reply(phrase: str, state: AppState
         words = words[1:]
     if not words or words[0] not in roleparse.QUESTION_WORDS:
         return None
+    # Этап 226 (ревизия 30, находка живой пробы ДО кода): обороты
+    # событий восприятия («что происходит в видео/звуке X») — дело
+    # СВОИХ ветвей (cinemind/soundmind): предлог «в» — часть оборота,
+    # а связь «в» выучивается живой речью легко, и ветвь связей
+    # перехватывала вопрос раньше ветви видео, отвечая «связи нет»
+    # на живой оборот. Оборот обязан уходить своей ветви: вопрос
+    # о событиях потока — не вопрос по связи.
+    if " ".join(words).startswith(
+            ("что происходит в видео", "что происходит в звуке")):
+        return None
     found = _relation_in_question(words, state.relations)
     if found is None:
         return None
