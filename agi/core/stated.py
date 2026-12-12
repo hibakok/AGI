@@ -264,31 +264,54 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """
     sides = statement(phrase)
     if sides is None:
-        from . import opinion  # лениво: stated без цикла с passage
+        # Этап 238 (ревизия 42): фраза, ОТВЕЧАЮЩАЯ ждущей зоне, — урок
+        # для её вопроса: программа сама звала ответ, и отвечающая
+        # фраза главнее догадок выслушивания. Мнение и смысл ролей
+        # её не перехватывают (живая проба ДО правки: «кит дышит
+        # чем» → зона → урок «кит дышит лёгкими» — перехватывался
+        # МНЕНИЕМ по оценочному корню «лёгк», зона не закрывалась,
+        # повтор вопроса не получал знания); дорогу проходят связь
+        # (известная связь честнее — established путь этапа 177)
+        # и урок зоны (этап 237).
+        from . import zonelesson  # лениво: тот же прецедент opinion
 
-        heard_view = opinion.heard(phrase, state)
-        if heard_view is not None:
-            return heard_view
-        # Этап 155: выслушивание по смыслу — фраза без связи,
-        # которую опыт понимает ролями выученных определений.
-        from . import meaninglisten  # лениво: тот же прецедент opinion
+        lesson_waits = zonelesson.waiting(phrase, state)
+        if not lesson_waits:
+            from . import opinion  # лениво: stated без цикла с passage
 
-        guess = meaninglisten.guessed(phrase, state)
-        if guess is None:
-            # Этап 177: выслушивание связей-глаголов — фраза без
-            # связи «это» и без поддержки ролей («париж находится
-            # в франции»: глагольная связь, не определение). Связь
-            # узнаётся повтором структуры фраз (две фразы с общим
-            # внутренним куском) или разбирается сразу, если уже
-            # выучена; ни то ни другое — фраза кандидат, ответ None
-            # (фраза идёт обычным путём мышления, как раньше).
-            from . import relationlisten  # лениво: тот же прецедент opinion
+            heard_view = opinion.heard(phrase, state)
+            if heard_view is not None:
+                return heard_view
+            # Этап 155: выслушивание по смыслу — фраза без связи,
+            # которую опыт понимает ролями выученных определений.
+            from . import meaninglisten  # лениво: тот же прецедент opinion
 
-            heard_relation = relationlisten.heard(phrase, state)
-            if heard_relation is None:
+            guess = meaninglisten.guessed(phrase, state)
+            if guess is not None:
+                return _guess_reply(guess, state, phrase)
+        # Этап 177: выслушивание связей-глаголов — фраза без
+        # связи «это» и без поддержки ролей («париж находится
+        # в франции»: глагольная связь, не определение). Связь
+        # узнаётся повтором структуры фраз (две фразы с общим
+        # внутренним куском) или разбирается сразу, если уже
+        # выучена; ни то ни другое — фраза кандидат, ответ None
+        # (фраза идёт обычным путём мышления, как раньше).
+        from . import relationlisten  # лениво: тот же прецедент opinion
+
+        heard_relation = relationlisten.heard(phrase, state)
+        if heard_relation is None:
+            # Этап 237 (ревизия 41): урок ждущей зоны — фраза
+            # без «это», без известной связи отвечает ХВОСТОМ
+            # на незакрытый вопрос зоны («акула дышит чем» →
+            # «акула дышит жабрами»): пара «вопрос + урок» рождает
+            # связь, знание пишется, зона закрывается. Последний
+            # шанс выслушивания: всё, что понято раньше, уроком
+            # не становится.
+            lesson = zonelesson.heard(phrase, state)
+            if lesson is None:
                 return None
-            return heard_relation
-        return _guess_reply(guess, state, phrase)
+            return lesson
+        return heard_relation
     x, y = sides
     key = triples.triple_key(x, y)
     if state.memory.kind(key) == factkind.TALK:
