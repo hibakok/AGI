@@ -138,22 +138,25 @@ def listen_video(state, name: str) -> None:
     frames = scene_frames(state, name)
     if not frames:
         return
+    # Ревизия 33 (живая проба ПОСЛЕ правки масштаба шага): имя папки
+    # — честный класс только при ОДНОЙ сцене (папка показывает одно
+    # явление: «полёт» из одной сцены — имя = класс содержимого).
+    # Сцены БОЛЬШЕ одной — имя папки НЕ класс содержимого: «явление»
+    # с двумя сценами (град и туман) не может быть честным классом
+    # НИ ДЛЯ ОДНОЙ из них, но корм шёл и имя доминировало в узнавании
+    # сцены: слово, выученное позже (свежие шаги при затухающем LR),
+    # обгоняло знание («туман», 4 картинки + 1 видео). До правки
+    # масштаба старый малый шаг прятал это случайным балансом порогов.
     klass = video_class(state, name)
-    words = [klass] if klass else _folder_words(state, name)
+    if klass:
+        words = [klass]
+    elif len(frames) == 1:
+        words = embedsense.video_words(name, [])
+    else:
+        return
     for word in words:
         for frame in frames:
             embedvision.watch_pair(state.embed, word, frame)
-
-
-def _folder_words(state, name: str) -> List[str]:
-    """Слова имени папки видео для корма (без повторов сцен).
-
-    Делегат embedsense.video_words с пустыми сценами: сцены
-    в корме НЕ повторяются именем (кадр-представитель уже несёт
-    признак — повтор был бы тавтологией; сцена одна — имя одно).
-    """
-    from . import embedsense
-    return embedsense.video_words(name, [])
 
 
 def recognised(state, name: str) -> List[Tuple[List[str], str]]:
@@ -206,13 +209,21 @@ def replay_videos(state) -> int:
     считается, словарь смысла не трогается.
     """
     fed = 0
-    from . import embedvision  # лениво: как у listen_video
+    from . import embedsense, embedvision  # лениво: как у listen_video
     for name in state.videolib.names():
         frames = scene_frames(state, name)
         if not frames:
             continue
+        # Ревизия 33: правило listen_video той же ревизии — имя папки
+        # честный класс только при ОДНОЙ сцене; сцены больше —
+        # только класс из знания.
         klass = video_class(state, name)
-        words = [klass] if klass else _folder_words(state, name)
+        if klass:
+            words = [klass]
+        elif len(frames) == 1:
+            words = embedsense.video_words(name, [])
+        else:
+            continue
         for word in words:
             for frame in frames:
                 embedvision.watch_pair(state.embed, word, frame)

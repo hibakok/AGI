@@ -267,12 +267,22 @@ def check_consolidation() -> None:
 
     Две консолидации подряд — число взглядов проекции растёт
     (перезапуск — ещё одно смотрение, тот же принцип, что
-    replay_album/replay_sounds).
+    replay_album/replay_sounds). Ревизия 33 (намеренная смена
+    поведения, ритуал этапа 220): многосценное видео без класса
+    больше НЕ кормится именем папки — имя с двумя сценами не класс
+    ни для одной из них. Корм жив у видео С классом: проверка
+    добавляет знание «полёт = полёт птицы» до консолидации —
+    сцены кормятся классом из знания, взгляды растут.
     """
-    from agi.core import embedvideo
+    from agi.core import embedvideo, triples
 
     root, state = _state_with_folder()
     try:
+        # Класс из знания: до консолидации говорим определение.
+        # Класс — слово словаря смысла («град» из SPEECH): проекция
+        # встречает слово вектором смысла (watch честно пропускает
+        # слово без вектора), мост учится на любом слове.
+        triples.set_triple(state.memory, "полёт", "град")
         before = state.embed.space.looks()
         fed = embedvideo.replay_videos(state)
         after = state.embed.space.looks()

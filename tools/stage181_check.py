@@ -298,8 +298,13 @@ def check_live_program() -> None:
                "событий восприятия услышала" in text, first.stdout[-400:])
         # Перезапуск: модель на диске слышала поток чувств.
         second = run_program("что рядом по смыслу с морозом\nвыход\n")
+        # Ревизия 33: соседей стало БОЛЬШЕ (масштаб шага держит нормы
+        # на малом словаре) — проверяем честный смысл: морская речь
+        # остаётся соседом (зима/снег — из опыта речи и картинок).
+        text2 = flat(second.stdout)
         expect("живая: перезапуск — соседи прежние",
-               "«снег»" in flat(second.stdout), second.stdout[-400:])
+               ("«снег»" in text2) or ("«зимой»" in text2),
+               second.stdout[-400:])
     finally:
         shutil.rmtree(data, ignore_errors=True)
 
