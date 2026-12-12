@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, stated, synapply, synthesis, tailask, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -129,6 +129,21 @@ def _single_answer(phrase: str, state: AppState) -> Tuple[str, str, str, str]:
     related = relforms.question_reply(phrase, state)
     if related is not None:
         return related[0], related[1], related[2], "факт"
+    # Хвостовой вопрос по выученной связи (этап 236, ревизия 40
+    # разбора — знание-что недостижимо из своего вопроса): живая
+    # речь спрашивает хвостом — «акула дышит чем», «москва
+    # находится где»; до этапа вопросное слово в КОНЦЕ фразы
+    # не признавалось ни одной ветвью, и выученная правда
+    # («акула дышит жабрами» = «жабрами» в памяти) была вопросу
+    # НЕДОСТИЖИМОЙ — урок усвоен, а повтор вопроса получал ту же
+    # догадку «знакомых слов», что и до урока. Теперь: вопросное
+    # слово в конце, связь в середине, голова — субъект; ответ
+    # дорогой relquestion._forward_answer теми же текстами
+    # («акула — дышит — «жабрами» (из разговора)»). Тот же ярус
+    # вопросов по связям: сразу после relforms, до вычислений.
+    tail = tailask.tail_question(phrase, state)
+    if tail is not None:
+        return tail[0], tail[1], tail[2], "факт"
     # Простые количества (этап 56, ступень R3 — шаг 2): «сколько будет
     # 2+2» — вычислить, а не выдумать (источник «вычислено», уверенность
     # «уверен», фраза закрывается — не слепая зона). Идёт сразу после
