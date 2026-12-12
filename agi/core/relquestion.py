@@ -187,8 +187,13 @@ def question_reply(phrase: str, state: AppState
         return None
     relation, _size, tail = found
     tail_text = " ".join(tail)
+    # Этап 241 (ревизия 45): формы «что»-семейства («чем дышит
+    # кит») спрашивают то же, что «что» — БЕЗ роли (роль «что»
+    # в понимании — вопрос по умолчанию, она не задаётся: живая
+    # проба — «москва это что» остаётся вопросом про субъект).
+    # Набор WHAT_FORMS — одно место правды для всех ветвей.
     role = roleparse.role_word(words[0]) or (
-        "что" if words[0] == "что" else None)
+        "что" if words[0] in roleparse.WHAT_FORMS else None)
     if role is None:
         return None
     forward = _forward_answer(tail_text, relation, state)

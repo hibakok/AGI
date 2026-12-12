@@ -354,8 +354,11 @@ def question_reply(phrase: str, state: "AppState"
         words = words[1:]
     if not words or words[0] not in roleparse.QUESTION_WORDS:
         return remembered
+    # Этап 241 (ревизия 45): формы «что»-семейства («чем» и родня)
+    # спрашивают то же, что «что» — набор WHAT_FORMS, одно место
+    # правды (как у relquestion: без роли в понимании).
     role = roleparse.role_word(words[0]) or (
-        "что" if words[0] == "что" else None)
+        "что" if words[0] in roleparse.WHAT_FORMS else None)
     if role is None:
         return remembered
     # Шаг 1: предлоги-двойники — починка СВЯЗИ, не догадка.
