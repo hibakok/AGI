@@ -146,10 +146,29 @@ STAGE_MODULES = (
     "stage232_check",
     "stage233_check",
     "stage234_check",
+    "stage235_check",
 )
 
 
 def run_stage_checks() -> None:
-    """Запускает проверки всех модулей этапов из STAGE_MODULES."""
+    """Запускает проверки всех модулей этапов из STAGE_MODULES.
+
+    Этап 235 (спящий баг порядка, найден живым прогоном): проверки
+    этапов изолируют свои live-запуски правкой AGI_DATA и снимают
+    переменную в finally ШЕСТЬЮ разными шаблонами (del, pop,
+    if saved ...) — часть шаблонов теряет ОБЩУЮ папку selfcheck,
+    и все последующие live-проверки пишут в data/ репозитория
+    (чужие данные ломают их сценарии). Лечение в одном месте:
+    перед каждым модулем AGI_DATA восстанавливается на общую папку
+    selfcheck — внутри модуля правила прежние, порядок модулей
+    перестаёт влиять на их исход.
+    """
+    import os
+
+    import checklib
+
+    shared = os.environ.get("AGI_DATA")
     for name in STAGE_MODULES:
+        if shared:
+            os.environ["AGI_DATA"] = shared
         importlib.import_module(name).run_all()

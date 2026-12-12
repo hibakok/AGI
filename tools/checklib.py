@@ -96,8 +96,9 @@ def repl_learn(phrase: str, state) -> tuple:
     if mind.no_answer(reason):
         reply = repl.note_gap(phrase, reply, reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
-    # зоны — тот же кирпичик цикла диалога, что и в живой реплике.
-    reply = repl.close_gained(version, reply, state)
+    # зоны — тот же кирпичик цикла диалога, что и в живой реплике
+    # (внутри — и сверка урока этапа 235: путь живой реплики один).
+    reply = repl.close_gained(version, reply, phrase, state)
     repl.note_answer(reason, confidence, state)
     return reply, reason, confidence
 

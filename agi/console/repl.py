@@ -128,7 +128,8 @@ def note_answer(reason: str, confidence: str, state: AppState) -> None:
     state.stats.note_answer(answerkind.kind(reason), confidence)
 
 
-def close_gained(before: int, reply: str, state: AppState) -> str:
+def close_gained(before: int, reply: str, text: str,
+                state: AppState, awaited=None) -> str:
     """Новое знание из потока закрывает слепые зоны (этап 69, R5).
 
     Ступень R5: знание из потока закрывает слепые зоны — фразы, которые
@@ -142,6 +143,10 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     честно называет число. Память не менялась — ответ не меняется.
     Этим же кирпичиком пользуется мастерская (tools/checklib.py,
     repl_learn) — путь живой реплики один на всех (прецедент — note_gap).
+    Этап 235 (столп «Ученик мышления»): здесь же реплика, ПРЕПОДАВШАЯ
+    знание, сверяет ждущие догадки (embedlesson через guess.learned) —
+    знание уже вписано, ожидания ждут правды; одна точка на все дороги
+    знания, как у закрытия зон.
     """
     if state.memory.version == before:
         return reply
@@ -165,6 +170,14 @@ def close_gained(before: int, reply: str, state: AppState) -> str:
     # на все источники знания; прецедент — close_learned).
     closed_links = state.linkgoals.close_connected(state.memory,
                                                   state.relations)
+    # Этап 235 (столп «Ученик мышления», ревизия 39): реплика
+    # ПРЕПОДАЛА знание — ждущие догадки слышат правду УРОКОМ:
+    # корни преподаваемой фразы находят ожидание сверки вопроса
+    # («акула дышит чем» <- «акула дышит жабрами») и догадка
+    # сверяется, не дожидаясь повтора самого вопроса. Порядок —
+    # внутри close_gained (знание уже вписано, версия выросла):
+    # один кирпичик на все дороги знания, как у закрытия зон.
+    state.guess.learned(text, before, awaited)
     if not closed and not closed_goals and not closed_links:
         return reply
     parts = []
@@ -279,6 +292,14 @@ def turn(text: str, state: AppState):
         # Выводы не трогает: их повтор — подтверждение (pending).
         state.outcome.arrive(text)
         version = state.memory.version
+        # Этап 235: снимок ожиданий ДО мышления оборота — уроку
+        # сверкать можно только ожидания, жившие ДО этого оборота
+        # (догадка, зазвучавшая при закрытии зон урока, — самоэхо:
+        # ответ закрытия родился от урока и не может его сверять);
+        # снимок ПОЛНЫЙ (слова догадки и корни старого): closing
+        # оборота урока перезаписывает ожидание достройкой с
+        # known=хвостом урока — сверить надо ДОГАДКУ, КАКАЯ звучала.
+        awaited = state.guess.waiting_keys()
         reply, reason, confidence = slowmap.timed(
             "мышление", state,
             lambda: mind.think_with_source(text, state))
@@ -323,7 +344,8 @@ def turn(text: str, state: AppState):
         # и фразы, которые теперь отвечаются, закрываются сразу,
         # не дожидаясь гигиены следующего запуска.
         reply = slowmap.timed("закрытие зон", state,
-                              lambda: close_gained(version, reply, state))
+                              lambda: close_gained(version, reply, text,
+                                                    state, awaited))
         # Этап 27 (работа в фоне, шаг 1): прощание — момент
         # подведения итога встречи; зоны пусты — итог честно молчит.
         reply = slowmap.timed("итог встречи", state,

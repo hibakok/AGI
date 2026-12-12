@@ -22,7 +22,7 @@ from __future__ import annotations
 from .skills import abilities  # этап 115: каталог умений — свой модуль
 
 NAME = "Агни"
-VERSION = "0.225.0"
+VERSION = "0.226.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 

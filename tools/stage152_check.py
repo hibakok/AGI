@@ -129,6 +129,7 @@ def check_live_program() -> None:
     """Живая программа: ассоциация отвечает двойным кликом; версия."""
     from agi.core import identity
 
+    saved = os.environ.get("AGI_DATA")
     data = isolated_data_dir()
     try:
         run = run_program(
@@ -143,7 +144,14 @@ def check_live_program() -> None:
         ok = ok and identity.VERSION in out
     finally:
         shutil.rmtree(data, ignore_errors=True)
-        del os.environ["AGI_DATA"]
+        # Восстановление, а не удаление: общая папка selfcheck
+        # (ставится в его main) обязана пережить изолированную
+        # проверку — прежний шаблон «del» снимал переменную
+        # для ВСЕХ последующих live-проверок, и они начинали
+        # писать в data/ репозитория (спящий баг порядка).
+        os.environ.pop("AGI_DATA", None)
+        if saved:
+            os.environ["AGI_DATA"] = saved
     expect("смысл: живая программа двойным кликом", ok,
            "«что такое зуквуф» — соседом по смыслу, версия {}".format(
                identity.VERSION))
