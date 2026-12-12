@@ -16,7 +16,11 @@ embedtext.py: модель (embed.py) хранит ДАННЫЕ и живой о
 - eventmodel.EventModel — модель событий восприятия (этап 189):
   цепочка «событие -> событие», токены «событие:…»;
 - embedvision.VisionBridge — зрительный мост (этап 201): векторы
-  слов-классов в пространстве признаков.
+  слов-классов в пространстве признаков;
+- embedspace.Projection — проекция зрения в смысл (этап 223);
+- embedecho.EchoBridge — слуховой мост (этап 224): векторы слов-
+  классов в пространстве признаков слуха;
+- embedsound.SoundProjection — проекция слуха в смысл (этап 224).
 
 Каждая часть — СВОЙ модуль со своим докстрингом и своими проверками
 (этапов 187–189, 201); перенос без изменений смысла: embed.Embed
@@ -75,6 +79,23 @@ def attach(model) -> None:
     # матрицу); переживает перезапуск файлом embed.json (поле "space").
     from . import embedspace
     model.space = embedspace.Projection()
+    # Слуховой мост (этап 224, ревизия 28: содержимое звука не
+    # входило в обучаемое пространство — только слова имён файлов,
+    # тот же разрыв, что у зрения до этапа 201): у слов-классов
+    # звуков появляется вектор в ПРОСТРАНСТВЕ ПРИЗНАКОВ СЛУХА
+    # (embedecho), обучаемый той же ошибкой предсказания. Мост
+    # не трогает словарь и векторы смысла: уши — отдельное
+    # измерение опыта; переживает перезапуск файлом embed.json
+    # (поле "echo").
+    from . import embedecho
+    model.echo = embedecho.EchoBridge()
+    # Проекция громкостей в пространство смысла (этап 224, вторая
+    # половина): матрица переводит признаки звука в ТО ЖЕ
+    # предсказание, каким живёт речь (протокол проекции зрения,
+    # этап 223); шаг пишет только матрицу, переживает перезапуск
+    # файлом embed.json (поле "sspace").
+    from . import embedsound
+    model.sspace = embedsound.SoundProjection()
 
 
 def wire_save(model) -> None:
@@ -98,7 +119,9 @@ def wire_save(model) -> None:
                     model.vision.pack(),
                     sorted(model._user_words),
                     model._code_pos,
-                    model.space.pack())
+                    model.space.pack(),
+                    model.echo.pack(),
+                    model.sspace.pack())
 
 
 def wire_load(model, dim: int, vocab_cap: int) -> None:
@@ -138,3 +161,8 @@ def wire_load(model, dim: int, vocab_cap: int) -> None:
     # файл без поля "space" читается свежей проекцией (эволюция
     # формата, не слом — как поле "vision" моста).
     model.space.restore(data.get("space"))
+    # Слуховой мост и проекция (этап 224): старый файл без полей
+    # "echo"/"sspace" читается пустым мостом и свежей проекцией
+    # (эволюция формата, не слом — как "vision"/"space" до них).
+    model.echo.restore(data.get("echo"))
+    model.sspace.restore(data.get("sspace"))

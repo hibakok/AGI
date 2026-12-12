@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import List, Tuple
 
 from ..perception import wav
-from . import embedsense
+from . import embedecho, embedsense
 from .passage import plural
 from .state import AppState
 
@@ -80,6 +80,14 @@ def read_sound(path: Path, stamp: Tuple[int, float],
     # растут и от потока чувств; порядок слов имени («шум волн») —
     # настоящие пары опыта. Мера не считается (материал, не экзамен).
     embedsense.hear_sound(state, path.name)
+    # Этап 224 (слуховой мост + проекция, ревизия 28): ПРИЗНАКИ
+    # услышанного (сетка «время × громкость» + пауза/смена —
+    # soundfeatures) тихо учат мост (своя геометрия слуха) и
+    # проекцию громкостей в пространство смысла — тем же
+    # прослушиванием, что и имя: класс — знание либо слова имени
+    # (та же дорога к классу, что у зрения, embedecho.listen_sound).
+    # Мера не считается (тихая учёба).
+    embedecho.listen_sound(state, path.name)
     state.feed.note(path.name, size, mtime)
     return _line(path.name, heard), []
 

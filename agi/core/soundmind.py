@@ -244,7 +244,17 @@ def _sound_reply(state: AppState, name: str) -> Tuple[str, str, str]:
     десятые секунды, «(из звука)» — в ответе и в «почему». Смысла
     («разговор», «музыка») звук не выдумывает: это скажет человек,
     а имя файла честно названо им самим.
+
+    Этап 224 (слуховой мост + проекция, ревизия 28): вопрос
+    о названном звуке — тоже ПРОСЛУШИВАНИЕ (как вопрос
+    о названной картинке — взгляд у зрения, visiontalk): признаки
+    звука тихо учат мост и проекцию громкостей в смысл
+    (embedecho.listen_sound), повторение накапливает различение
+    тембра (одного чтения файла мало — та же честная цена
+    различения, что у зрения). Мера не тронута, ответ не меняется.
     """
+    from . import embedecho  # лениво: без цикла импортов
+    embedecho.listen_sound(state, name)
     _name, _total, heard_ms, _windows = state.soundlib.record(name)
     quoted, numbers = _numbers(state, name)
     lines = _events(state.soundlib.levels(name),

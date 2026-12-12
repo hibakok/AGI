@@ -49,7 +49,9 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          vision: Optional[Dict] = None,
          user_words: Optional[List[str]] = None,
          code_pos: int = 0,
-         space: Optional[Dict] = None) -> None:
+         space: Optional[Dict] = None,
+         echo: Optional[Dict] = None,
+         sspace: Optional[Dict] = None) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -66,6 +68,10 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
     эволюция формата, не слом); "space" — проекция признаков
     в пространство смысла (этап 223: матрица, типичная картина
     альбома, число взглядов; старый файл без поля читается пустой
+    проекцией); "echo" — слуховой мост (этап 224: векторы слов-
+    классов в пространстве признаков слуха) и "sspace" — проекция
+    громкостей в смысл (та же матрица, что "space", только для
+    звука; старый файл без полей читается пустым мостом и свежей
     проекцией). Старый файл без полей читается пустым.
     """
     files.write_text(
@@ -89,7 +95,9 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "vision": dict(vision) if vision else {},
             "user_words": list(user_words) if user_words else [],
             "code": int(code_pos),
-            "space": dict(space) if space else {}},
+            "space": dict(space) if space else {},
+            "echo": dict(echo) if echo else {},
+            "sspace": dict(sspace) if sspace else {}},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -182,7 +190,9 @@ def load(path: PathLike, dim: int,
             "vision": data.get("vision"),
             "user_words": user_words,
             "code": code_pos,
-            "space": data.get("space")}
+            "space": data.get("space"),
+            "echo": data.get("echo"),
+            "sspace": data.get("sspace")}
 
 
 def empty() -> Dict:
@@ -193,7 +203,7 @@ def empty() -> Dict:
             "branch": {"hits": 0, "tried": 0, "total": 0},
             "events": {"hits": 0, "tried": 0, "total": 0},
             "sense": 0, "curious": {}, "vision": None, "user_words": [],
-            "code": 0, "space": None}
+            "code": 0, "space": None, "echo": None, "sspace": None}
 
 
 def _measure(source) -> Dict[str, int]:
