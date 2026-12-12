@@ -155,9 +155,25 @@ def generate(context: List[str], state: AppState) -> List[str]:
     # ни то, что уже сказало.
     used_forms = set(context)
     while len(guessed) < cap:
+        # Этап 227 (ревизия 31 — честный порядок порождения): список
+        # кандидатов теперь ДВУХЭТАЖНЫЙ. Прямые продолжения
+        # ПОСЛЕДНЕГО слова контекста (embedwords.direct_words —
+        # индекс пар, знакомое вперёд, развязка смыслом) идут РАНЬШЕ
+        # прыжка обобщения (generation_candidates — счёт скрытого
+        # слоя). Правило то же, что у мышления и вывода: выученное
+        # прямое продолжение честно сильнее догадки; до этапа ранжир
+        # счёта ставил слова-хабы (продолжения СОСЕДЕЙ смысла) выше
+        # прямого опыта — «акула дышит чем» порождала «воде плавает…»,
+        # топя «жабрами», выученные за «дышит» десятью парами.
+        # Прямых нет (последнее слово продолжений не слышало) —
+        # прежний ранжир счёта один, поведение без прямого опыта
+        # прежнее до буквы.
+        direct = embedwords.direct_words(model, context + guessed)
+        pool = direct + [word for word in embedwords.generation_candidates(
+            model, context + guessed)
+            if word not in set(direct)]
         fresh = [word
-                 for word in embedwords.generation_candidates(
-                     model, context + guessed)
+                 for word in pool
                  if word not in used
                  and not any(morph.alike(word, spoken)
                              for spoken in used_forms)
