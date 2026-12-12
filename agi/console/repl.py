@@ -45,7 +45,7 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import answerkind, filefeed, mind, slowmap
+from ..core import answerkind, embedspeak, filefeed, mind, slowmap
 from ..core.state import AppState
 from . import commands, learn, reader, remind, ui
 from .reflection import (  # гигиена этапа 173: тексты моментов — в reflection.py
@@ -269,10 +269,26 @@ def turn(text: str, state: AppState):
         return reply
     if reply is None:
         state.counters.bump("фразы")
+        # Этап 233 (столп «Ученик мышления», ревизия 37 разбора):
+        # реплика пришла — ДО мышления читается ИСХОД прошлого
+        # ответа на неё: повтор фразы, чей прошлый ответ нёс догадку
+        # порождения, — сигнал «прошлый ответ не помог» (промах
+        # копится по ветвям, склад data/outcome.json; сигнал без
+        # ключевых слов: повтор — сам и есть сигнал). Повтор известен
+        # до построения ответа — догадка ЭТОГО оборота уже отступает.
+        # Выводы не трогает: их повтор — подтверждение (pending).
+        state.outcome.arrive(text)
         version = state.memory.version
         reply, reason, confidence = slowmap.timed(
             "мышление", state,
             lambda: mind.think_with_source(text, state))
+        # Этап 233 (продолжение): ответ построен — склад помнит, какой
+        # вид ответил и несла ли его строка догадки (исход следующего
+        # повтора честен: без догадки повтор — не промах догадки;
+        # факт закрыл фразу — контекст исхода снят). Мера растёт тихо:
+        # догадка отступает только на фразах, где промах уже есть.
+        state.outcome.note(text, answerkind.kind(reason),
+                           embedspeak.carried(reply))
         # Этап 172 + 187: ответ построен — сверка прогноза модели себя
         # со словами реально сказанного и учёба (мера растёт тихо,
         # ответ не меняет). Прогноз мог быть пуст (мало опыта) —

@@ -35,6 +35,7 @@ from .meets import Meets
 from .memory import Memory
 from .methodstats import MethodStats
 from .opinion import Views
+from .outcome import Outcome
 from .owngoals import OwnGoals
 from .pending import Pending
 from .reach import Fresh
@@ -169,6 +170,17 @@ class AppState:
         # склад фраз со своим файлом (модель векторов не трогает).
         self.guess = (GuessModel() if ram
                       else GuessModel(path=paths.guess_path()))
+        # Исходы догадки: сигнал «прошлый ответ не помог» в
+        # data/outcome.json (этап 233, столп «Ученик мышления» —
+        # ревизия 37 разбора: контроль мышления не учился, повтор
+        # вопроса после догадки не менял НИЧЕГО, догадка звучала
+        # дословно при каждом повторе): повтор фразы, прошлый ответ
+        # которой нёс догадку порождения, копит промах по ветвям —
+        # и догадка учится ОТСТУПАТЬ (умолкает продолжение, знание
+        # ветви остаётся, фраза зовёт научить). Склад переживает
+        # перезапуск; путь живого оборота один (repl.turn).
+        self.outcome = Outcome() if ram else Outcome(
+            path=paths.outcome_path())
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам

@@ -82,11 +82,17 @@ def repl_learn(phrase: str, state) -> tuple:
     был один на всех. Возвращает (ответ, причина, уверенность).
     """
     from agi.console import repl
-    from agi.core import mind
+    from agi.core import answerkind, embedspeak, mind
 
     state.counters.bump("фразы")
+    # Этап 233 (столп «Ученик мышления»): исход прошлого ответа читается
+    # ДО мышления, ответ учитывается ПОСЛЕ — тот же порядок, что у живой
+    # реплики (repl.turn), путь один на всех.
+    state.outcome.arrive(phrase)
     version = state.memory.version
     reply, reason, confidence = mind.think_with_source(phrase, state)
+    state.outcome.note(phrase, answerkind.kind(reason),
+                       embedspeak.carried(reply))
     if mind.no_answer(reason):
         reply = repl.note_gap(phrase, reply, reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
