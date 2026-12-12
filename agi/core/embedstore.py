@@ -47,7 +47,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          events: Optional[Dict[str, int]] = None,
          ipairs: int = 0,
          vision: Optional[Dict] = None,
-         user_words: Optional[List[str]] = None) -> None:
+         user_words: Optional[List[str]] = None,
+         code_pos: int = 0) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -82,7 +83,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "sense": sense,
             "curious": dict(curious) if curious else {},
             "vision": dict(vision) if vision else {},
-            "user_words": list(user_words) if user_words else []},
+            "user_words": list(user_words) if user_words else [],
+            "code": int(code_pos)},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -154,6 +156,12 @@ def load(path: PathLike, dim: int,
     user_words = data.get("user_words")
     if not isinstance(user_words, list):
         user_words = []
+    # Позиция чтения карты кода (этап 222): целое неотрицательное;
+    # старый файл без поля — нуль (чтение начнётся с начала).
+    raw_pos = data.get("code")
+    code_pos = raw_pos if (isinstance(raw_pos, int)
+                           and not isinstance(raw_pos, bool)
+                           and raw_pos >= 0) else 0
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows,
             "hits": counters.get("hits", 0),
@@ -167,7 +175,8 @@ def load(path: PathLike, dim: int,
             "sense": counters.get("sense", 0),
             "curious": curious,
             "vision": data.get("vision"),
-            "user_words": user_words}
+            "user_words": user_words,
+            "code": code_pos}
 
 
 def empty() -> Dict:
@@ -177,7 +186,8 @@ def empty() -> Dict:
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
             "events": {"hits": 0, "tried": 0, "total": 0},
-            "sense": 0, "curious": {}, "vision": None, "user_words": []}
+            "sense": 0, "curious": {}, "vision": None, "user_words": [],
+            "code": 0}
 
 
 def _measure(source) -> Dict[str, int]:
