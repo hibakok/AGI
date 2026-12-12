@@ -111,7 +111,8 @@ def wire_save(model) -> None:
         return
     from . import embedstore
     embedstore.save(model._path, model._words, model._vec_in,
-                    model._vec_out, model._follows, model._hits,
+                    model._vec_out, model._follows, model.context,
+                    model._hits,
                     model._tried, model._total, model._trainer.pairs,
                     model._sense_count, model.own.pack(),
                     model._curiosity, model.branch.pack(),
@@ -125,7 +126,8 @@ def wire_save(model) -> None:
                     model._posw)
 
 
-def wire_load(model, dim: int, vocab_cap: int) -> None:
+def wire_load(model, dim: int, vocab_cap: int,
+               context: int = 3) -> None:
     """Читает модель из файла; битый файл — пустая модель (этап 223).
 
     Чужой формат молча отбрасывается: потеря модели не роняет
@@ -134,7 +136,18 @@ def wire_load(model, dim: int, vocab_cap: int) -> None:
     без новых полей читается честными пустотами (эволюция формата).
     """
     from . import embedstore
-    data = embedstore.load(model._path, dim, vocab_cap)
+    data = embedstore.load(model._path, dim, vocab_cap, context)
+    # Этап 239: ёмкость файла становится ёмкостью модели (векторы
+    # уже мигрированы хранилищем к ожидаемой dim; глубина — как
+    # в файле, веса позиций пересеяны к ней же).
+    model.dim = dim
+    model.context = data.get("context", context)
+    # Этап 239: миграция ИЗМЕНИЛА модель (векторы/веса пересеяны
+    # к новой ёмкости) — файл обязан записаться при прощании,
+    # иначе пережитый подъём ёмкости теряется первым вылетом
+    # (модель в памяти уже другой размерности, файл — прежний).
+    if data.get("migrated"):
+        model._dirty = True
     model._words = data["words"]
     model._vocab = {word: index
                     for index, word in enumerate(model._words)}
@@ -171,7 +184,18 @@ def wire_load(model, dim: int, vocab_cap: int) -> None:
     # с глубиной контекста двигателя (чужая длина — стартовые равные
     # веса, эволюция формата, не слом); хранилище уже проверило
     # числа (0..1), здесь — только договор размеров.
-    from . import embedtrain
+    from . import embedsize
+    # Веса позиций скрытого слоя (этап 232; этап 239 — глубина у модели):
+    # длина обязана совпасть с глубиной окна модели (чужая длина —
+    # стартовые равные веса, эволюция формата, не слом); хранилище уже
+    # проверило числа (0..1) и пересеяло к новой глубине при смене.
     if isinstance(data.get("posw"), list) \
-            and len(data["posw"]) == embedtrain.CONTEXT:
+            and len(data["posw"]) == model.context:
         model._posw = list(data["posw"])
+    # Этап 239: миграция ПРОЕКЦИЙ при смене dim — матрицы «признаки ->
+    # смысл» (зрение, слух) пересеиваются к ёмкости модели той же
+    # пробежкой (embedsize.grow_matrix): старые строки копируются,
+    # новые — малый шум. Проекция с чужим dim в файле — прежний
+    # честный отказ (свежая проекция), а не пересев наугад.
+    model.space.widen_to(model.dim)
+    model.sspace.widen_to(model.dim)

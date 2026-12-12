@@ -214,7 +214,7 @@ class OwnModel:
                 self._hits += 1
         marked = [self.MARK + word for word in words]
         self._model.teach(self._tail, marked)
-        self._tail = marked[-embedtrain.CONTEXT:]
+        self._tail = marked[-self._model.context:]
 
     # ---- честная мера ----
 

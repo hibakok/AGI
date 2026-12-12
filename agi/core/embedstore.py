@@ -38,8 +38,10 @@ from ..system.files import PathLike
 _CURIOUS_CAP = 256
 
 
-def save(path: PathLike, words: List[str], vec_in: List[List[float]],
+def save(path: PathLike, words: List[str],
+         vec_in: List[List[float]],
          vec_out: List[List[float]], follows: Dict[str, Dict[str, int]],
+         context: int,
          hits: int, tried: int, total: int, pairs: int,
          sense: int = 0, own: Optional[Dict[str, int]] = None,
          curious: Optional[Dict[str, int]] = None,
@@ -82,6 +84,7 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
         path,
         json.dumps({
             "dim": len(vec_in[0]) if vec_in else 0,
+            "context": context,
             "vocab": words,
             "in": [[round(value, 4) for value in row] for row in vec_in],
             "out": [[round(value, 4) for value in row] for row in vec_out],
@@ -108,13 +111,20 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
 
 
 def load(path: PathLike, dim: int,
-         vocab_cap: int) -> Dict:
+         vocab_cap: int, context: int = 3) -> Dict:
     """Читает модель: слова, векторы, индекс продолжений, счётчики.
 
-    Ожидаемые параметры передаёт модель (dim, vocab_cap): файл другой
-    размерности или словарь сверх потолка — пустая модель (чужой
-    формат честно отбрасывается, а не чинится наугад).
+    Ожидаемые параметры передаёт модель (dim, context, vocab_cap).
+    Этап 239 «Ёмкость — данные»: файл ДРУГОЙ размерности больше
+    не выбрасывается — векторы МИГРИРУЮТ в новую ёмкость пересевом
+    (embedsize.widen: копия начала + малый шум в хвосте; опыт
+    переживает смену ёмкости). Словарь сверх потолка — по-прежнему
+    пустая модель (чужой формат честно отбрасывается, а не чинится
+    наугад). Глубина окна читается из поля «context» (старый файл
+    без поля — 3, эволюция формата, не слом) и мигрируют веса
+    позиций до новой глубины.
     """
+    from . import embedsize
     raw = files.read_text(path)
     if raw is None:
         return empty()
@@ -122,16 +132,29 @@ def load(path: PathLike, dim: int,
         data = json.loads(raw)
     except ValueError:  # битый JSON
         return empty()
-    if not isinstance(data, dict) or data.get("dim") != dim:
+    if not isinstance(data, dict):
         return empty()
+    file_dim = data.get("dim")
+    if not isinstance(file_dim, int) or isinstance(file_dim, bool) \
+            or file_dim <= 0:
+        return empty()
+    file_context = data.get("context")
+    if not isinstance(file_context, int) or isinstance(file_context, bool) \
+            or file_context <= 0:
+        file_context = 3  # старый файл без поля (эволюция формата)
     words = data.get("vocab")
     if not isinstance(words, list) or len(words) > vocab_cap:
         return empty()
     words = [word for word in words if isinstance(word, str)]
-    vec_in = _vectors(data.get("in"), len(words), dim)
-    vec_out = _vectors(data.get("out"), len(words), dim)
+    vec_in = _vectors(data.get("in"), len(words), file_dim)
+    vec_out = _vectors(data.get("out"), len(words), file_dim)
     if vec_in is None or vec_out is None:
         return empty()
+    # Этап 239: чужая размерность — МИГРАЦИЯ, не пустая модель.
+    migrated = file_dim != dim or file_context != context
+    if file_dim != dim:
+        vec_in = embedsize.migrate(vec_in, dim)
+        vec_out = embedsize.migrate(vec_out, dim)
     follows: Dict[str, Dict[str, int]] = {}
     raw_follows = data.get("follows")
     if isinstance(raw_follows, dict):
@@ -191,8 +214,14 @@ def load(path: PathLike, dim: int,
     if isinstance(raw_posw, list) and raw_posw \
             and all(isinstance(value, (int, float))
                     and not isinstance(value, bool)
-                    and 0.0 <= value <= 1.0 for value in raw_posw):
+                    and 0.0 <= value <= 1.0 for value in raw_posw) \
+            and len(raw_posw) == file_context:
         posw = [float(value) for value in raw_posw]
+    # Этап 239: глубина окна МИГРИРУЕТ к ожидаемой — как векторы
+    # к dim. Живёт у модели; файл читается с новой глубиной.
+    if file_context != context:
+        posw = embedsize.context_weights(posw, context) if posw \
+            else None
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows,
             "hits": counters.get("hits", 0),
@@ -211,7 +240,9 @@ def load(path: PathLike, dim: int,
             "space": data.get("space"),
             "echo": data.get("echo"),
             "sspace": data.get("sspace"),
-            "posw": posw}
+            "posw": posw,
+            "context": context,
+            "migrated": migrated}
 
 
 def empty() -> Dict:
@@ -223,7 +254,7 @@ def empty() -> Dict:
             "events": {"hits": 0, "tried": 0, "total": 0},
             "sense": 0, "curious": {}, "vision": None, "user_words": [],
             "code": 0, "space": None, "echo": None, "sspace": None,
-            "posw": None}
+            "posw": None, "context": 3, "migrated": False}
 
 
 def _measure(source) -> Dict[str, int]:

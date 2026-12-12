@@ -68,7 +68,7 @@ from . import embedtrain, embedwords
 FEATURE_LEN = soundfeatures.SIZE
 
 # Размерность пространства смысла — та же, что у всей основы.
-DIM = embedtrain.DIM
+DIM = embedtrain.DIM  # этап 239: старт, живой размер — у модели
 
 # Скорость обучения и затухание — числа проекции зрения, Скорость
 # выше (0.15 против 0.06 у зрения): признаки слуха разрежены (у
@@ -275,6 +275,19 @@ class SoundProjection:
         return self._pairs
 
     # ---- хранение ----
+
+
+    def widen_to(self, dim: int) -> None:
+        """Этап 239: пересевает матрицу к новой ёмкости модели.
+
+        При смене dim модели проекция растёт/режется вместе с ней
+        (embedsize.grow_matrix: старые строки точно, новые — малый
+        шум). Равная размерность — ничего не делает (побитово).
+        """
+        if dim <= 0 or dim == len(self._matrix):
+            return
+        from . import embedsize
+        self._matrix = embedsize.grow_matrix(self._matrix, dim)
 
     def pack(self) -> Dict:
         """Данные проекции для файла: матрица, типичная картина

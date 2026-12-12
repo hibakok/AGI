@@ -43,7 +43,8 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import (embedstore, embedtext, embedtrain, embedwords, text)
+from . import (embedsize, embedstore, embedtext, embedtrain,
+               embedwords, text)
 from . import embedparts  # проводка хранения: wire_save/wire_load (этап 223)
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
@@ -102,9 +103,8 @@ LOOK_LEADS = ("как выглядит", "как может выглядеть",
 # (тот же потолок, что у поля и предсказателя).
 WORD_CAP = 12
 
-# Размерность векторов слов: 16 чисел — баланс между силой обобщения
-# и памятью среднего ПК (8192 понятий × 16 × 2 сторон ≈ 1 МБ файла;
-# честный потолок назван числом, как у всех констант методики).
+# Размерность векторов: ДАННЫЕ модели (этап 239, embedsize); псевдоним
+# для старых вызовов, живой размер — у модели (self.dim).
 DIM = embedtrain.DIM
 
 # Потолок словаря модели: память конечна (прецедент — CONCEPT_CAP поля).
@@ -179,6 +179,12 @@ class Embed:
         # констант этого модуля (изолированный кирпичик словаря).
         self.meaning_meet = MEANING_MEET
         self.min_norm = MIN_NORM
+        # Порог любопытства — данные модели (спрашивает embedstatus).
+        self.curious_demand = EMBED_CURIOUS_DEMAND
+        # Ёмкость субстрата — ДАННЫЕ модели (этап 239): переживают
+        # перезапуск, МИГРИРУЮТ при смене (embedsize), двигатель
+        # и ворота читают их у модели.
+        self.dim, self.context = embedsize.defaults()
         # Двигатель обучения: математика SGD, счётчик пар, генератор
         # (гигиена этапа 179 — прецедент blueprints из sandbox).
         self._trainer = embedtrain.Trainer()
@@ -188,8 +194,7 @@ class Embed:
         # (двигатель их учит, хранение — embedparts); старт — равные
         # веса, ТОЧНОЕ среднее этапов 179–231: поведение до первой
         # пары прежнее до буквы.
-        self._posw: List[float] = [1.0 / embedtrain.CONTEXT] \
-            * embedtrain.CONTEXT
+        self._posw: List[float] = [1.0 / self.context] * self.context
         # Честные счётчики меры (как у предсказателя этапа 170):
         # реплик всего, прогнозов непустых, попаданий.
         self._total = 0
@@ -239,28 +244,15 @@ class Embed:
     # ---- живой оборот ----
 
     def hear(self, phrase: str) -> None:
-        """Услышал реплику: сначала прогноз, потом сверка, потом учёба.
+        """Услышал реплику: прогноз ДО реплики, сверка, потом учёба.
 
-        Порядок честен, как у предсказателя этапа 170: прогноз строится
-        ДО реплики по контексту прошлой речи, сверяется с пришедшими
-        словами и только потом реплика учит модель. Пустой прогноз —
-        не попадание и не промах: модель честно молчит, пока опыта
-        мало. Реплика без смысловых слов считается, но контекст
-        не меняет и модель не учит. Спрос о смысле (DEAND_MARK) и
-        спрос о виде (LOOK_LEADS, этап 203) не слышатся: вопрос
-        К модели — не опыт ДЛЯ модели. Промах (прогноз был и не
-        угадал) копит удивление — этап 182: ошибка предсказания
-        стала голосом любопытства.
-        Ревизия 33 (живая проба): вопрос О СЛОВЕ («что такое берлин»)
-        тоже не опыт — ДО правки масштаба шага он тихо кормил модель
-        парой хвоста с предметом («германии» -> «берлин» между
-        повторами одного вопроса менял ранжир догадки), и слабый
-        шаг прятал это; усиленный шаг сделал сдвиг видимым.
-        Правило спроса: во фразе ЕСТЬ вопросное слово (ASK_STOP),
-        а после чистки осталось МЕНЬШЕ ДВУХ смысловых слов —
-        это спрос о слове, не рассказ о мире; фраза из двух и
-        более смысловых слов честно остаётся опытом (вопросные
-        слова в живой речи — «знаешь где москва» — тоже опыт).
+        Порядок честен, как у предсказателя этапа 170; пустой прогноз —
+        не попадание и не промах (модель молчит, пока опыта мало).
+        Спрос о смысле (DEMAND_MARK), спрос о виде (LOOK_LEADS) и
+        вопрос О СЛОВЕ (меньше двух смысловых слов после чистки —
+        ревизия 33) не слышатся: вопрос К модели — не опыт ДЛЯ
+        модели. Промах копит удивление (этап 182). Полная история
+        правила спроса — git/docs; суть здесь.
         """
         normalized = text.normalize(phrase)
         if DEMAND_MARK in normalized:
@@ -283,7 +275,7 @@ class Embed:
             else:
                 self._note_surprise(guess, words)
         self._trainer.learn_stream(self, self._last, words)
-        self._last = words[-embedtrain.CONTEXT:]
+        self._last = words[-self.context:]
         self._dirty = True
         if self._total % FLUSH_EVERY == 0:
             self._save()
@@ -338,7 +330,7 @@ class Embed:
         if hidden is None:
             return []
         votes: Dict[str, float] = {}
-        for word in context[-embedtrain.CONTEXT:]:
+        for word in context[-self.context:]:
             for other in self._follows.get(word, {}):
                 if other in votes:
                     continue
@@ -408,7 +400,7 @@ class Embed:
                 continue
             embedwords.note_user(self, words)  # речь журнала — живая (190)
             self._trainer.learn_stream(self, self._last, words)
-            self._last = words[-embedtrain.CONTEXT:]
+            self._last = words[-self.context:]
             if passage.is_material(phrase):
                 embedbook.replay_paragraph(self, marks, phrase)
         self._dirty = True
@@ -444,17 +436,6 @@ class Embed:
         тихая учёба; мера материала, не точности — как у речи)."""
         return self._sense_count
 
-    def curious(self) -> List[Tuple[str, int]]:
-        """Слова любопытства нейро-основы: [(слово, удивлений)] (этап 182).
-
-        По силе (сильнейшие раньше), при равенстве — алфавит
-        (детерминизм, тот же порядок, что у таблиц этапа 171).
-        Слова-однодневки (удивили один раз) — шум: порог не пропустит.
-        """
-        kept = {word: count for word, count in self._curiosity.items()
-                if count >= EMBED_CURIOUS_DEMAND}
-        return sorted(kept.items(), key=lambda item: (-item[1], item[0]))
-
     def knows(self, word: str) -> bool:
         """Слово уже в словаре модели (кирпичик честности «слова нет»)
         — делегат кирпичика embedwords."""
@@ -477,35 +458,15 @@ class Embed:
         return embedwords.all_words(self)
 
     def status_line(self) -> str:
-        """Строка для «статуса»: три честных числа, словарь, чувства.
+        """Строка для «статуса» — делегат кирпичика embedstatus
+        (гигиена этапа 239: показ меры — не данные модели)."""
+        from . import embedstatus
+        return embedstatus.status_line(self)
 
-        Доля не печатается как «качество»: молчание — не промах
-        (то же правило честности, что у предсказателя этапа 170).
-        Этап 181: поток восприятия — третий материал (тихая учёба),
-        число рядом с мерой речи. Этап 187: собственные ответы —
-        своя строка «предсказание себя» (own.status_line), здесь
-        их дублировать нечестно. Реплик и событий не было — пустая
-        строка: статус не шумит.
-        """
-        if not self._total and not self._sense_count:
-            return ""
-        line = ""
-        if self._total:
-            line = ("{} из {} реплик предсказал заранее (реплик всего: "
-                    "{}; слов со смыслом: {})".format(
-                        self._hits, self._tried, self._total,
-                        len(self._words)))
-        else:
-            line = "слов со смыслом: {}".format(len(self._words))
-        if self._sense_count:
-            line += "; событий восприятия услышала: {}".format(
-                self._sense_count)
-        # Этап 202: строка голоса — мера материала догадки (потоки).
-        from . import embedvoice
-        voice = embedvoice.voice_line(self)
-        if voice:
-            line += "; " + voice
-        return line
+    def curious(self) -> List[Tuple[str, int]]:
+        """Слова любопытства — делегат кирпичика embedstatus."""
+        from . import embedstatus
+        return embedstatus.curious(self)
 
     # ---- хранение ----
 
@@ -525,4 +486,8 @@ class Embed:
         отбрасывается — потеря модели не роняет программу, нейро-основа
         выучится заново из живой речи.
         """
-        embedparts.wire_load(self, DIM, VOCAB_CAP)
+        # Этап 239: модель несёт СВОЮ ёмкость (self.dim/self.context,
+        # установленные при создании из embedsize.defaults) — проводка
+        # мигрирует файл К НЕЙ, а не к константе модуля.
+        embedparts.wire_load(self, self.dim, self.vocab_cap,
+                             self.context)

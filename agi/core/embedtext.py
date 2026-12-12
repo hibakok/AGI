@@ -111,7 +111,7 @@ def hear_words(embed, words: List[str]) -> None:
         return
     embed._sense_count += 1
     embed._trainer.learn_stream(embed, embed._sense_tail, words)
-    embed._sense_tail = words[-embedtrain.CONTEXT:]
+    embed._sense_tail = words[-embed.context:]
     embed._dirty = True
     if embed._sense_count % FLUSH_EVERY == 0:
         embed._save()
@@ -149,7 +149,7 @@ def _portion(embed, sents: List[str], start: int,
             hear_words(embed, words)
         else:
             embed._trainer.learn_stream(embed, embed._sense_tail, words)
-            embed._sense_tail = words[-embedtrain.CONTEXT:]
+            embed._sense_tail = words[-embed.context:]
             embed.touch()
         fed += 1
     return fed, start + fed, more

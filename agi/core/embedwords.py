@@ -317,7 +317,7 @@ def candidates(model, context: List[str],
     """
     from . import embedtrain  # окно контекста — то же, что у движка
 
-    return _ranked(model, context, context[-embedtrain.CONTEXT:], limit)
+    return _ranked(model, context, context[-model.context:], limit)
 
 
 # Сколько ближайших соседей по смыслу делятся продолжениями с порождением
@@ -358,7 +358,7 @@ def generation_candidates(model, context: List[str],
     """
     from . import embedtrain  # окно контекста — то же, что у движка
 
-    window = context[-embedtrain.CONTEXT:]
+    window = context[-model.context:]
     sources = list(window)
     for word in window:
         near = neighbors(model, word, HOP_NEIGHBORS)
@@ -512,7 +512,7 @@ def contextual_words(model, context: List[str],
     """
     from . import embed, embedtrain  # окно и вопросные слова — одни
 
-    window = [word for word in context[-embedtrain.CONTEXT:]
+    window = [word for word in context[-model.context:]
               if word not in embed.ASK_STOP]
     # Тёплые слова окна: слышавшие продолжения (холодное вопросное
     # «чем» — присутствие, не голос: подтверждения не держит и не

@@ -116,17 +116,23 @@ def _fresh_model():
 def _with_depth(depth, action):
     """Запускает действие с подменённой глубиной контекста.
 
-    Глубина — атрибут модуля двигателя, подмена честна на время пробы
-    и ОБЯЗАТЕЛЬНО восстанавливается (проверки идут одним процессом:
-    чужая глубина не должна протекать в остальные проверки).
+    До этапа 239 глубина была константой модуля двигателя; теперь
+    глубина — ДАННЫЕ модели (model.context, embedsize.defaults),
+    и подмена обязана писать атрибут МОДЕЛИ. Проба заворачивает
+    _fresh_model() и восстанавливает глубину после (изоляция
+    проверок: чужая глубина не протекает в остальные пробы);
+    константа модуля синхронизируется для старых читателей
+    (двух мест правки нет — глубина одна, у модели).
     """
-    from agi.core import embedtrain
+    from agi.core import embedsize, embedtrain
 
     saved = embedtrain.CONTEXT
+    embedsize.START_CONTEXT = depth
     embedtrain.CONTEXT = depth
     try:
         return action()
     finally:
+        embedsize.START_CONTEXT = saved
         embedtrain.CONTEXT = saved
 
 

@@ -136,6 +136,23 @@ def _scaled_negatives(model) -> int:
     return max(1, min(NEGATIVES, len(model._words) // NEG_SHARE))
 
 
+def _dim(model) -> int:
+    """Размерность векторов СЕЙЧАС (этап 239: ёмкость — данные модели).
+
+    Модель с этапа 239 хранит свою ёмкость (model.dim); модели без
+    поля (внутренние кирпичики, старые вызовы) получают прежние
+    константы — поведение до этапа побитово прежнее.
+    """
+    size = getattr(model, "dim", None)
+    return size if isinstance(size, int) and size > 0 else DIM
+
+
+def _context(model) -> int:
+    """Глубина окна контекста СЕЙЧАС (этап 239: данные, не константа)."""
+    depth = getattr(model, "context", None)
+    return depth if isinstance(depth, int) and depth > 0 else CONTEXT
+
+
 class Trainer:
     """Двигатель SGD нейро-основы: меняет векторы ошибкой предсказания."""
 
@@ -184,7 +201,8 @@ class Trainer:
         рядом ещё нет (без этого имя «мороз.ppm» не попадало в модель
         вовсе — сколько картинок ни клади).
         """
-        chain = (tail[-CONTEXT:] if tail else []) + words
+        window = _context(model)
+        chain = (tail[-window:] if tail else []) + words
         if len(chain) == 1:
             self.remember(model, chain[0])
             return
@@ -210,9 +228,9 @@ class Trainer:
             target = chain[position]
             if target == chain[position - 1] and not series:
                 continue
-            context = [word for word in chain[max(0, position - CONTEXT):
-                                              position]]
-            self.step(model, context, target, series, internal)
+            near = [word for word in chain[max(0, position - window):
+                                           position]]
+            self.step(model, near, target, series, internal)
 
     def step(self, model, context: List[str], target: str,
              series: bool = False, internal: bool = False) -> None:
@@ -277,7 +295,8 @@ class Trainer:
         negatives = _scaled_negatives(model)
         if negatives != NEGATIVES and LR_BOOST:
             rate *= NEGATIVES / negatives
-        grad_hidden = [0.0] * DIM
+        dim = _dim(model)
+        grad_hidden = [0.0] * dim
         # Положительный пример: притянуть цель к контексту.
         self._pull(model, hidden, grad_hidden, model._vocab[target],
                    1.0, rate)
@@ -295,7 +314,7 @@ class Trainer:
         share = rate / len(known)
         for word in known:
             row = model._vec_in[model._vocab[word]]
-            for j in range(DIM):
+            for j in range(dim):
                 row[j] -= share * grad_hidden[j]
         # Веса позиций (этап 232): ошибка пары учит и ВЕС КАЖДОЙ
         # ПОЗИЦИИ контекста — h = Σ w_p·x_p / Σ w_p, честный градиент
@@ -307,7 +326,8 @@ class Trainer:
         # публичный порядок (прецедент этапа 188: чужие векторы
         # не трогаются).
         if not internal:
-            present = known[-CONTEXT:]
+            window = _context(model)
+            present = known[-window:]
             weights_sum = sum(
                 model._posw[len(present) - 1 - index]
                 for index in range(len(present)))
@@ -316,7 +336,7 @@ class Trainer:
                     position = len(present) - 1 - index
                     row = model._vec_in[model._vocab[word]]
                     grad = sum(grad_hidden[j] * (row[j] - hidden[j])
-                                for j in range(DIM)) / weights_sum
+                                for j in range(dim)) / weights_sum
                     model._posw[position] -= LR_W * grad
                 model._posw = [min(1.0, max(0.0, value))
                                for value in model._posw]
@@ -343,7 +363,7 @@ class Trainer:
         с весами. None — контекста нет или ни одно слово не в словаре:
         модель честно молчит про то, чего не видела.
         """
-        window = context[-CONTEXT:]
+        window = context[-_context(model):]
         rows = []
         for index, word in enumerate(window):
             if word in model._vocab:
@@ -362,9 +382,9 @@ class Trainer:
             # (живая проба этапа 232: падение живой программы
             # на втором обмене при унаследованных данных).
             return [sum(row[j] for _weight, row in rows) / len(rows)
-                    for j in range(DIM)]
+                    for j in range(_dim(model))]
         return [sum(weight * row[j] for weight, row in rows) / total
-                for j in range(DIM)]
+                for j in range(_dim(model))]
 
     # ---- слова и векторы ----
 
@@ -380,21 +400,23 @@ class Trainer:
         """
         if word in model._vocab:
             return True
+        dim = _dim(model)
         if len(model._words) >= model.vocab_cap:
             return False
         model._vocab[word] = len(model._words)
         model._words.append(word)
         internal = _is_internal(word)
-        model._vec_in.append(self._seed_vector(internal))
-        model._vec_out.append(self._seed_vector(internal))
+        model._vec_in.append(self._seed_vector(dim, internal))
+        model._vec_out.append(self._seed_vector(dim, internal))
         return True
 
-    def _seed_vector(self, internal: bool = False) -> List[float]:
+    def _seed_vector(self, dim: int,
+                     internal: bool = False) -> List[float]:
         """Малый стартовый вектор (равномерно в [-SCALE, SCALE]) —
         своим генератором пространства имён."""
-        scale = 0.5 / DIM
+        scale = 0.5 / dim
         row = []
-        for _ in range(DIM):
+        for _ in range(dim):
             row.append((self._next_random(internal) / 1073741824.0
                         - 1.0) * scale)
         return row
@@ -463,6 +485,7 @@ class Trainer:
         if error == 0.0:
             return
         scaled = error * rate
-        for j in range(DIM):
+        dim = _dim(model)
+        for j in range(dim):
             grad_hidden[j] += error * row[j]
             row[j] -= scaled * hidden[j]
