@@ -66,7 +66,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
-from . import field, text, visionmind
+from . import embedspace, field, text, visionmind
 from .passage import plural
 from .state import AppState
 
@@ -231,8 +231,27 @@ def _candidates(state: AppState, classes: Dict[str, List[str]]
     for name in state.album.names():
         cls = visionmind.image_class(state, name)
         if cls is None:
-            # Этап 204: неназванная картинка — глазами моста в смысл.
+            # Этап 223 (ревизия 27): неназванная картинка — сначала
+            # глазами ПРОЕКЦИИ в смысл (embed.space: пиксели прямо
+            # в предсказание слов, тот же счёт, что у речи). До этапа
+            # единственной дорогой был мост (строка имени класса);
+            # теперь у зрения два этажа — проекция (единое простран-
+            # ство смысла) и мост (своя геометрия признаков, этап
+            # 201), и каждая неназванная картинка честно пробует
+            # обе: проекция сильнее (порог SPACE_MIN дифференциаль-
+            # ного счёта), мост — запасной глаз с прежним порогом
+            # ALIKE_MIN косинуса.
             feats = state.album.features(name)
+            if feats is not None:
+                guessed = embedspace.guess_word(state.embed, feats)
+                if guessed is not None:
+                    words = _words(guessed)
+                    items.append(("картинка", name, words,
+                                  _line("картинка", name,
+                                        "{} — узнала в смысле".format(
+                                            guessed))))
+                    continue
+            # Этап 204: глаз моста — запасной путь безымянной картинки.
             seen = (state.embed.vision.view(feats)
                     if feats is not None else [])
             if not seen or seen[0][1] < ALIKE_MIN:

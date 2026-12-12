@@ -44,6 +44,7 @@ from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
 from . import (embedstore, embedtext, embedtrain, embedwords, text)
+from . import embedparts  # проводка хранения: wire_save/wire_load (этап 223)
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
 # (тот же состав, что у предсказателя этапа 170) ПЛЮС слова вопросной
@@ -466,52 +467,17 @@ class Embed:
     def _save(self) -> None:
         """Сохраняет модель и счётчики, если они долговременные.
 
-        Запись — кирпичиком embedstore: атомарно, с квантованием
-        весов. Неудачное сохранение не роняет модель (тихие ошибки).
-        Этап 202: книга голоса живёт в поле "user_words".
+        Проводка — кирпичиком embedparts.wire_save (модуль проводки:
+        гигиена потолка этапа 223 — embed.py держит ДАННЫЕ и живой
+        оборот, сборка частей и файл — embedparts).
         """
-        self._dirty = False
-        if self._path is None:
-            return
-        embedstore.save(self._path, self._words, self._vec_in,
-                        self._vec_out, self._follows, self._hits,
-                        self._tried, self._total, self._trainer.pairs,
-                        self._sense_count, self.own.pack(),
-                        self._curiosity, self.branch.pack(),
-                        self.events.pack(), self._trainer.ipairs,
-                        self.vision.pack(),
-                        sorted(self._user_words),
-                        self._code_pos)
+        embedparts.wire_save(self)
 
     def _load(self) -> None:
         """Читает модель из файла; битый файл — пустая модель.
 
-        Чтение — кирпичиком embedstore: чужой формат молча отбрасывается
-        — потеря модели не роняет программу, нейро-основа выучится
-        заново из живой речи.
+        Проводка — кирпичиком embedparts.wire_load: чужой формат молча
+        отбрасывается — потеря модели не роняет программу, нейро-основа
+        выучится заново из живой речи.
         """
-        data = embedstore.load(self._path, DIM, VOCAB_CAP)
-        self._words = data["words"]
-        self._vocab = {word: index
-                       for index, word in enumerate(self._words)}
-        self._vec_in = data["vec_in"]
-        self._vec_out = data["vec_out"]
-        self._follows = data["follows"]
-        self._hits = data["hits"]
-        self._tried = data["tried"]
-        self._total = data["total"]
-        self._trainer.pairs = data["pairs"]
-        self._trainer.ipairs = data["ipairs"]
-        self._sense_count = data["sense"]
-        self.own.restore(data["own"])
-        self.branch.restore(data["branch"])
-        self.events.restore(data["events"])
-        self.vision.restore(data.get("vision"))
-        self._curiosity = data["curious"]
-        # Книга голоса (этап 202) читается кирпичиком restore.
-        from . import embedvoice
-        embedvoice.restore(self, data.get("user_words", []))
-        # Позиция чтения карты кода (этап 222): старый файл без поля
-        # читается нулём — чтение карты начнётся с начала (эволюция
-        # формата, не слом).
-        self._code_pos = data.get("code", 0)
+        embedparts.wire_load(self, DIM, VOCAB_CAP)

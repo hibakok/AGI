@@ -65,3 +65,76 @@ def attach(model) -> None:
     # не трогает словарь и векторы смысла: глаза — отдельное
     # измерение опыта; переживает перезапуск файлом embed.json.
     model.vision = embedvision.VisionBridge()
+    # Проекция «признаки -> скрытый слой смысла» (этап 223, ревизия
+    # 27 разбора: материал этапа 204 возвращён по своему условию —
+    # корпус речи развёл выходные векторы класс-слов, косинусы
+    # 0.6–0.87 → ≤ 0.35). Матрица W переводит признаки картинки
+    # в ТО ЖЕ предсказание, каким живёт речь: пиксели впервые входят
+    # в пространство смысла, а не смотрят на него со стороны строкой
+    # имени класса. Векторы смысла не двигаются (шаг пишет только
+    # матрицу); переживает перезапуск файлом embed.json (поле "space").
+    from . import embedspace
+    model.space = embedspace.Projection()
+
+
+def wire_save(model) -> None:
+    """Пишет модель в файл атомарно (проводка хранения, этап 223).
+
+    Гигиена потолка: embed.py держит ДАННЫЕ и живой оборот, ФОРМАТ
+    файла — договор embedstore и модели, а ЗДЕСЬ живёт проводка
+    «какие части в какие поля» (порядок полей — порядок появления
+    этапов). Неудачное сохранение не роняет модель (тихие ошибки).
+    """
+    model._dirty = False
+    if model._path is None:
+        return
+    from . import embedstore
+    embedstore.save(model._path, model._words, model._vec_in,
+                    model._vec_out, model._follows, model._hits,
+                    model._tried, model._total, model._trainer.pairs,
+                    model._sense_count, model.own.pack(),
+                    model._curiosity, model.branch.pack(),
+                    model.events.pack(), model._trainer.ipairs,
+                    model.vision.pack(),
+                    sorted(model._user_words),
+                    model._code_pos,
+                    model.space.pack())
+
+
+def wire_load(model, dim: int, vocab_cap: int) -> None:
+    """Читает модель из файла; битый файл — пустая модель (этап 223).
+
+    Чужой формат молча отбрасывается: потеря модели не роняет
+    программу, нейро-основа выучится заново из живой речи. Порядок
+    restore — порядок появления частей (этапы 187–223); старый файл
+    без новых полей читается честными пустотами (эволюция формата).
+    """
+    from . import embedstore
+    data = embedstore.load(model._path, dim, vocab_cap)
+    model._words = data["words"]
+    model._vocab = {word: index
+                    for index, word in enumerate(model._words)}
+    model._vec_in = data["vec_in"]
+    model._vec_out = data["vec_out"]
+    model._follows = data["follows"]
+    model._hits = data["hits"]
+    model._tried = data["tried"]
+    model._total = data["total"]
+    model._trainer.pairs = data["pairs"]
+    model._trainer.ipairs = data["ipairs"]
+    model._sense_count = data["sense"]
+    model.own.restore(data["own"])
+    model.branch.restore(data["branch"])
+    model.events.restore(data["events"])
+    model.vision.restore(data.get("vision"))
+    model._curiosity = data["curious"]
+    # Книга голоса (этап 202) читается кирпичиком restore.
+    from . import embedvoice
+    embedvoice.restore(model, data.get("user_words", []))
+    # Позиция чтения карты кода (этап 222): старый файл без поля
+    # читается нулём — чтение карты начнётся с начала.
+    model._code_pos = data.get("code", 0)
+    # Проекция признаков в пространство смысла (этап 223): старый
+    # файл без поля "space" читается свежей проекцией (эволюция
+    # формата, не слом — как поле "vision" моста).
+    model.space.restore(data.get("space"))

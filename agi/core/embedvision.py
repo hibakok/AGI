@@ -156,6 +156,11 @@ def watch_image(state, name: str, vector: List[float]) -> None:
     (голое имя без смысла) — мост молчит: учиться неотому.
     Признаки берутся из альбома уже посчитанными (запись сделана
     читателем ДО этого кирпичика), вектор передаётся явно.
+    Этап 223 (ревизия 27): тем же взглядом кормится и ПРОЕКЦИЯ
+    (embed.space) — пиксели входят в пространство смысла, если
+    слово-класс живёт в словаре смысла (проекция честно молчит
+    на словах без выходного вектора — ей нечем их встретить;
+    мост учится и без словаря, у него своё пространство признаков).
     """
     from . import visionmind  # отложенный импорт: visionmind смотрит
     # на state (а state держит embed с мостом) — прямой импорт
@@ -164,6 +169,7 @@ def watch_image(state, name: str, vector: List[float]) -> None:
     words = [klass] if klass else embedsense_words(state, name)
     for word in words:
         state.embed.vision.watch(word, vector)
+        state.embed.space.watch(state.embed, word, vector)
 
 
 def embedsense_words(state, name: str) -> List[str]:

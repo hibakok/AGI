@@ -48,7 +48,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          ipairs: int = 0,
          vision: Optional[Dict] = None,
          user_words: Optional[List[str]] = None,
-         code_pos: int = 0) -> None:
+         code_pos: int = 0,
+         space: Optional[Dict] = None) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -62,7 +63,10 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
     (этап 202, свой голос порождения: записи живой речи без знака
     и записи тихих потоков со знаками «чуй:»/«умение:»; старый файл
     без поля читается пустой книгой — слова доучатся из потоков,
-    эволюция формата, не слом); старый файл без полей читается пустым.
+    эволюция формата, не слом); "space" — проекция признаков
+    в пространство смысла (этап 223: матрица, типичная картина
+    альбома, число взглядов; старый файл без поля читается пустой
+    проекцией). Старый файл без полей читается пустым.
     """
     files.write_text(
         path,
@@ -84,7 +88,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "curious": dict(curious) if curious else {},
             "vision": dict(vision) if vision else {},
             "user_words": list(user_words) if user_words else [],
-            "code": int(code_pos)},
+            "code": int(code_pos),
+            "space": dict(space) if space else {}},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -176,7 +181,8 @@ def load(path: PathLike, dim: int,
             "curious": curious,
             "vision": data.get("vision"),
             "user_words": user_words,
-            "code": code_pos}
+            "code": code_pos,
+            "space": data.get("space")}
 
 
 def empty() -> Dict:
@@ -187,7 +193,7 @@ def empty() -> Dict:
             "branch": {"hits": 0, "tried": 0, "total": 0},
             "events": {"hits": 0, "tried": 0, "total": 0},
             "sense": 0, "curious": {}, "vision": None, "user_words": [],
-            "code": 0}
+            "code": 0, "space": None}
 
 
 def _measure(source) -> Dict[str, int]:
