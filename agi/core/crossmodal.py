@@ -24,9 +24,9 @@
   общий кирпичик visionmind.spoken_forms) или просто слово; смысловые
   слова субъекта — слова имени + смысловой центр: класс картинки
   (из памяти), классы сцен видео (по похожести на названные картинки,
-  те же пороги зрения — одна честность на всё зрение) или только
-  имя звука (содержимое звука — громкости: смысла в них нет, выдумы-
-  вать нельзя);
+  те же пороги зрения — одна честность на всё зрение) или — С ЭТАПА
+  225 — слово УШЕЙ о звуке: проекция громкостей в смысл (главная
+  дорога) и мост слуха (запасное ухо), зеркало зрения этапов 223/204;
 - кандидаты — сущности опыта: названные картинки (класс из памяти),
   видео и звуки — и, С ЭТАПА 204, НЕНАЗВАННЫЕ картинки: у них нет
   класса в памяти, но зрительный мост (этап 201) узнаёт класс
@@ -67,6 +67,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from . import embedspace, field, text, visionmind
+from . import crossshow  # тексты ответов — свой модуль (гигиена 225)
 from .passage import plural
 from .state import AppState
 
@@ -178,8 +179,12 @@ def _entity_words(state: AppState, kind: str, name: str,
     """Смысловые слова сущности: имя + смысловой центр (класс).
 
     Картинка — класс из памяти (назвали в разговоре); видео — классы
-    сцен по похожести; звук — честно только имя: громкости смысла
-    не несут. Слова без повторов, порядок детерминирован.
+    сцен по похожести; звук — ЭТАП 225 (ревизия 29): громкости больше
+    не немы — уши говорят ДВУМЯ этажами, как глаза: ПРОЕКЦИЯ
+    (embedsound: громкости прямо в предсказание слов смысла —
+    сильнейшая дорога) и МОСТ (embedecho: своя геометрия признаков
+    слуха — запасное ухо). Ухо молчит — честно только имя: слух
+    не выдумывает. Слова без повторов, порядок детерминирован.
     """
     words = list(_name_words(name))
     if kind == "картинка":
@@ -188,21 +193,33 @@ def _entity_words(state: AppState, kind: str, name: str,
     elif kind == "видео":
         source = _scene_words(state, name, classes)
     else:
-        source = []
+        source, _mark = _heard_words(state, name)
     for word in source:
         if word not in words:
             words.append(word)
     return words
 
 
-def _line(kind: str, name: str, tail: str) -> str:
-    """Показ сущности одной скобкой: «картинка «кот4» (кот)».
+def _heard_words(state: AppState, name: str) -> Tuple[List[str], str]:
+    """Слова УШЕЙ о звуке: (слова, пометка показа) / ([], "").
 
-    tail — смысловой центр («кот» / «сцены: кот» / «» для звука:
-    честный звук без выдуманного смысла показывается именем).
+    Этап 225 (ревизия 29 разбора — остаток этапа 224): проекция
+    и мост слуха были построены, но ни один потребитель не читал
+    их — ухо в поиске было немо, «покажи похожее» видело от звука
+    только СЛОВА ИМЕНИ файла. Теперь громкости говорят двумя
+    этажами (зеркало зрения этапов 223/204) — ОБЩИМ кирпичиком
+    embedecho.recognised(state, name): проекция (главная дорога
+    в смысл), мост (запасное ухо, порог HEARD_MIN). Пустые
+    признаки (тишина) — честное молчание: тишина не опыт
+    (то же правило, что у пустого кадра зрения).
     """
-    return "{} «{}»{}".format(kind, name,
-                             " ({})".format(tail) if tail else "")
+    from . import embedecho
+    return embedecho.recognised(state, name)
+
+
+def _line(kind: str, name: str, tail: str) -> str:
+    """Показ сущности скобкой — делегат crossshow (тексты — там)."""
+    return crossshow.line(kind, name, tail)
 
 
 # Порог уверенности глаза: косинус признаков неназванной картинки
@@ -210,6 +227,13 @@ def _line(kind: str, name: str, tail: str) -> str:
 # 201 (свой класс 0.25–0.48, чужие до −0.5): ниже — глаз честно молчит,
 # узнаванием не считается.
 ALIKE_MIN = 0.2
+
+# Порог уверенности уха (этап 225): косинус признаков звука со словом-
+# классом моста слуха (embedecho). Тот же порядок, что у глаза
+# (ALIKE_MIN): ниже — ухо честно молчит, узнаванием не считается;
+# проекция (embedsound) главнее и порога не делит — у неё свой
+# дифференциальный косинус SPACE_MIN.
+HEARD_MIN = 0.2
 
 
 def _candidates(state: AppState, classes: Dict[str, List[str]]
@@ -268,9 +292,18 @@ def _candidates(state: AppState, classes: Dict[str, List[str]]
         scenes = _scene_words(state, name, classes)
         tail = "сцены: {}".format(", ".join(scenes)) if scenes else ""
         items.append(("видео", name, words, _line("видео", name, tail)))
+    # Этап 225 (ревизия 29): звук в поиске больше не немой — уши
+    # говорят громкостями ДВУМЯ этажами (проекция в смысл + мост
+    # слуха, как у неназванных картинок этапов 223/204). Ухо молчит
+    # (мало прослушиваний или тишина) — честно имя, как прежде.
     for name in state.soundlib.names():
-        items.append(("звук", name, _name_words(name),
-                      _line("звук", name, "")))
+        heard, mark = _heard_words(state, name)
+        words = list(_name_words(name))
+        for word in heard:
+            if word not in words:
+                words.append(word)
+        tail = "{} — {}".format(heard[0], mark) if heard and mark else ""
+        items.append(("звук", name, words, _line("звук", name, tail)))
     return items
 
 
@@ -303,53 +336,26 @@ def _why(state: AppState, subject_words: List[str],
 
 
 def _experience_line(state: AppState, classes: Dict[str, List[str]]) -> str:
-    """Что есть в опыте восприятия — для честного «не нашлось»."""
-    parts: List[str] = []
-    if classes:
-        parts.append("классы картинок: {}".format(", ".join(classes)))
-    if state.videolib.count():
-        parts.append("видео: {}".format(state.videolib.count()))
-    if state.soundlib.count():
-        parts.append("звуки: {}".format(state.soundlib.count()))
-    if not parts:
-        return ""
-    return " Мой опыт восприятия: {}.".format("; ".join(parts))
+    """Карта опыта восприятия — делегат кирпичика текстов crossshow."""
+    return crossshow._experience_line(state, classes)
 
 
 def _no_experience_reply() -> Tuple[str, str, str]:
-    """Совсем пустой опыт: искать не в чем — честно сказано."""
-    return ("Искать похожее мне пока не в чем: картинок, видео "
-            "и звуков я ещё не видел. Положите их в папку опыта "
-            "(data/опыт) — и поиск по смыслу заработает.",
-            "кросс-модальный поиск: опыта восприятия нет",
-            "не уверен")
+    """Совсем пустой опыт — делегат crossshow (тексты — там)."""
+    return crossshow.no_experience_reply()
 
 
 def _no_links_reply(subject_label: str, stem: str,
                     state: AppState,
                     classes: Dict[str, List[str]]) -> Tuple[str, str, str]:
-    """Субъект без смысла: у имени нет связей в опыте — не по чему искать."""
-    known = _experience_line(state, classes)
-    reply = ("Похожее на {} мне искать не по чему: связей с этим именем "
-             "в моём опыте нет. Скажите «{} это …» — и поиск "
-             "заработает.{}".format(subject_label, stem, known))
-    return reply, "кросс-модальный поиск: у субъекта нет смысла", \
-        "не уверен"
+    """Субъект без смысла — делегат crossshow (тексты — там)."""
+    return crossshow.no_links_reply(subject_label, stem, state, classes)
 
 
 def _not_found_reply(subject_label: str, state: AppState,
                      classes: Dict[str, List[str]]) -> Tuple[str, str, str]:
-    """Опыт есть, похожего не нашлось: карта опыта и путь научить."""
-    known = _experience_line(state, classes)
-    invite = (" Классы картинок мне ещё не назвали — скажите "
-              "«имя это …», и я начну искать похожее."
-              if not classes else "")
-    reply = ("Похожего на {} по смыслу не нашлось: в моём опыте нет "
-             "слов, встречавшихся рядом и с ним, и с другими предметами."
-             "{}{} Расскажите, что с чем связано, — связи появятся "
-             "сами.".format(subject_label, known, invite))
-    return reply, "кросс-модальный поиск: похожего не нашлось", \
-        "не уверен"
+    """Похожего не нашлось — делегат crossshow (тексты — там)."""
+    return crossshow.not_found_reply(subject_label, state, classes)
 
 
 def seen_by_meaning(state: AppState, word: str,
@@ -462,8 +468,5 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     found.sort(key=lambda one: (-one[0], _MODALITY_ORDER.index(one[1]),
                                 one[2]))
     lines = ["{} — {}".format(one[4], one[3]) for one in found[:SHOW_LIMIT]]
-    reply_text = ("Похожее на {}: {}. Это поиск по смыслу из всего "
-                  "моего опыта — вывод, не факт.".format(
-                      label, "; ".join(lines)))
-    reason = "кросс-модальный поиск по смыслу: {}".format(found[0][3])
-    return reply_text, reason, "не уверен"
+    # Текст ответа — делегат crossshow (тексты — там, гигиена 225).
+    return crossshow.found_reply(label, lines, found[0][3])

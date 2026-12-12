@@ -252,6 +252,15 @@ def _sound_reply(state: AppState, name: str) -> Tuple[str, str, str]:
     (embedecho.listen_sound), повторение накапливает различение
     тембра (одного чтения файла мало — та же честная цена
     различения, что у зрения). Мера не тронута, ответ не меняется.
+
+    Этап 225 (ревизия 29): уши теперь и ГОВОРЯТ — узнавание
+    слуха (embedecho.recognised: проекция в смысл главнее, мост —
+    запасное ухо) дописывается к событиям честной строкой
+    «Ухо слышит в этом смысле / Ухо узнаёт это на слух: слово
+    (вывод, не факт)» — зеркально классу глазами в ответе
+    о названной картинке (visiontalk.named_reply). Ухо молчит
+    (мало прослушиваний, тишина) — строка не пишется вовсе,
+    ответ прежний до буквы.
     """
     from . import embedecho  # лениво: без цикла импортов
     embedecho.listen_sound(state, name)
@@ -261,11 +270,21 @@ def _sound_reply(state: AppState, name: str) -> Tuple[str, str, str]:
                     state.soundlib.segments(name),
                     state.soundlib.pauses(name),
                     heard_ms / 1000.0)
-    return ("Звук {} — {} (из звука): {}.".format(
-                quoted, numbers, ", ".join(lines)),
-            "из звука: отрезки устоявшейся громкости и паузы "
-            "(аудиотека)",
-            "скорее уверен")
+    reply = "Звук {} — {} (из звука): {}.".format(
+        quoted, numbers, ", ".join(lines))
+    reason = ("из звука: отрезки устоявшейся громкости и паузы "
+              "(аудиотека)")
+    words, mark = embedecho.recognised(state, name)
+    if words:
+        line = " ".join(words)
+        if mark == "услышала в смысле":
+            reply += (" Ухо слышит в этом смысле: {} — вывод, "
+                      "не факт.".format(line))
+        else:
+            reply += (" Ухо узнаёт это на слух: {} — вывод, "
+                       "не факт.".format(line))
+        reason += "; узнавание слуха ({})".format(mark)
+    return reply, reason, "скорее уверен"
 
 
 def _list_reply(state: AppState) -> Tuple[str, str, str]:
