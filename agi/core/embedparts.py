@@ -121,7 +121,8 @@ def wire_save(model) -> None:
                     model._code_pos,
                     model.space.pack(),
                     model.echo.pack(),
-                    model.sspace.pack())
+                    model.sspace.pack(),
+                    model._posw)
 
 
 def wire_load(model, dim: int, vocab_cap: int) -> None:
@@ -166,3 +167,11 @@ def wire_load(model, dim: int, vocab_cap: int) -> None:
     # (эволюция формата, не слом — как "vision"/"space" до них).
     model.echo.restore(data.get("echo"))
     model.sspace.restore(data.get("sspace"))
+    # Веса позиций скрытого слоя (этап 232): длина обязана совпасть
+    # с глубиной контекста двигателя (чужая длина — стартовые равные
+    # веса, эволюция формата, не слом); хранилище уже проверило
+    # числа (0..1), здесь — только договор размеров.
+    from . import embedtrain
+    if isinstance(data.get("posw"), list) \
+            and len(data["posw"]) == embedtrain.CONTEXT:
+        model._posw = list(data["posw"])

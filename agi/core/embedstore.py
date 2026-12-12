@@ -51,7 +51,8 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
          code_pos: int = 0,
          space: Optional[Dict] = None,
          echo: Optional[Dict] = None,
-         sspace: Optional[Dict] = None) -> None:
+         sspace: Optional[Dict] = None,
+         posw: Optional[List[float]] = None) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
     Квантование четыре знака держит файл компактным; запись редко
@@ -72,7 +73,10 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
     классов в пространстве признаков слуха) и "sspace" — проекция
     громкостей в смысл (та же матрица, что "space", только для
     звука; старый файл без полей читается пустым мостом и свежей
-    проекцией). Старый файл без полей читается пустым.
+    проекцией); "posw" — веса позиций скрытого слоя (этап 232:
+    порядок слов в субстрате; старый файл без поля читается None —
+    проводка оставит равные веса, эволюция формата, не слом).
+    Старый файл без полей читается пустым.
     """
     files.write_text(
         path,
@@ -97,7 +101,9 @@ def save(path: PathLike, words: List[str], vec_in: List[List[float]],
             "code": int(code_pos),
             "space": dict(space) if space else {},
             "echo": dict(echo) if echo else {},
-            "sspace": dict(sspace) if sspace else {}},
+            "sspace": dict(sspace) if sspace else {},
+            "posw": [round(value, 4) for value in posw]
+            if posw else []},
             ensure_ascii=False, sort_keys=True))
 
 
@@ -175,6 +181,18 @@ def load(path: PathLike, dim: int,
     code_pos = raw_pos if (isinstance(raw_pos, int)
                            and not isinstance(raw_pos, bool)
                            and raw_pos >= 0) else 0
+    # Веса позиций скрытого слоя (этап 232): список чисел 0..1
+    # (длина — размер контекста модели, проверяет ПРОВОДКА, не
+    # хранилище: размер живёт в двигателе, хранилище знает формат).
+    # Чужой мусор и старый файл без поля — None (проводка оставит
+    # стартовые равные веса, эволюция формата, не слом).
+    raw_posw = data.get("posw")
+    posw = None
+    if isinstance(raw_posw, list) and raw_posw \
+            and all(isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and 0.0 <= value <= 1.0 for value in raw_posw):
+        posw = [float(value) for value in raw_posw]
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows,
             "hits": counters.get("hits", 0),
@@ -192,7 +210,8 @@ def load(path: PathLike, dim: int,
             "code": code_pos,
             "space": data.get("space"),
             "echo": data.get("echo"),
-            "sspace": data.get("sspace")}
+            "sspace": data.get("sspace"),
+            "posw": posw}
 
 
 def empty() -> Dict:
@@ -203,7 +222,8 @@ def empty() -> Dict:
             "branch": {"hits": 0, "tried": 0, "total": 0},
             "events": {"hits": 0, "tried": 0, "total": 0},
             "sense": 0, "curious": {}, "vision": None, "user_words": [],
-            "code": 0, "space": None, "echo": None, "sspace": None}
+            "code": 0, "space": None, "echo": None, "sspace": None,
+            "posw": None}
 
 
 def _measure(source) -> Dict[str, int]:
