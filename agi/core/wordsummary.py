@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relquestion, soundmind, text, visionmind
+from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relatenegate, relquestion, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -121,11 +121,20 @@ def _relation_lines(word: str, state: AppState) -> List[str]:
     «париж находится в франции» отвечала «ничего не знаю»). Кирпичик
     relationlisten.subject_facts — один источник строк; пометка
     «из разговора» — источник знания, тот же тон, что у фактов.
+    Этап 252 (ревизия 52): отрицательные факты-связи («пингвин
+    не ест рыбу») — тоже знание о слове, только полярностью «не»:
+    relatenegate.facts_of — второй источник строк; без него сводка
+    молчала бы о самом главном, что знает о пингвине.
     """
     found = relquestion.subject_facts(word, state)
-    return ["— «{}» — {} — «{}» (из разговора)."
-            .format(word, " ".join(relation), value)
-            for relation, value in found]
+    lines = ["— «{}» — {} — «{}» (из разговора)."
+             .format(word, " ".join(relation), value)
+             for relation, value in found]
+    denied = relatenegate.facts_of(word, state)
+    lines += ["— «{}» — НЕ {} — «{}» (из разговора)."
+              .format(word, " ".join(relation), value)
+              for relation, value in denied]
+    return lines
 
 
 def _form_fact_lines(word: str, state: AppState) -> List[str]:

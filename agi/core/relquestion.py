@@ -48,7 +48,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from . import relationlisten, roleparse, text
+from . import relatenegate, relationlisten, roleparse, text
 
 if TYPE_CHECKING:  # AppState — только аннотации: ветвь не тянет состояние
     from .state import AppState
@@ -236,9 +236,17 @@ def _forward_answer(subject: str, relation: Tuple[str, ...],
         if not key.startswith(prefix):
             continue
         rest = key[len(prefix):]
+        # Этап 252 (ревизия 52): отрицательный ключ «X не R Y» —
+        # тоже ответ о субъекте, только полярностью «не»: хвост
+        # названного «не» — часть связи для скана, найденное
+        # помечается «не» (значение честно названо с полярностью).
+        denied = rest.startswith(relatenegate.NOT + " ")
+        if denied:
+            rest = rest[len(relatenegate.NOT) + 1:]
         for link in links:
             if rest.startswith(link + " ") and len(rest) > len(link) + 1:
-                found.append("{} — «{}»".format(link, rest[len(link) + 1:]))
+                found.append("{}{} — «{}»".format(
+                    "НЕ " if denied else "", link, rest[len(link) + 1:]))
                 break
     if not found:
         return None

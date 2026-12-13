@@ -88,7 +88,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from ..system import files
-from . import roleparse, text
+from . import relatenegate, roleparse, text
 # Гигиена этапов 250–251 (потолок 500 строк, прецедент — деление
 # statetalk тем же шагом): тексты ответов связей живут в core/
 # reltalk.py; вызовы ниже — делегаты (имена продолжают работать
@@ -162,7 +162,10 @@ def segment(words: List[str], other: List[str]
     разбор с ОДИНАКОВЫМИ сторонами (повтор фразы с собственной
     копией из склада) отсеян вызывающим — нужен новый свидетель.
     Главнее кусок длиннее (более конкретная связь); при равных —
-    более ранний (детерминизм).
+    более ранний (детерминизм). Этап 252 (ревизия 52): сторона,
+    КОНЧАЮЩАЯСЯ на «не», — ФАНТОМ («кот не ест мясо» давала сторону
+    «кот не»): разбор отбрасывается — «не» перед куском полярность
+    фразы, не часть субъекта; «не»-повтор связью не учит.
     """
     best: Optional[Tuple[Tuple[str, ...], List[str], List[str],
                          List[str], List[str]]] = None
@@ -179,6 +182,13 @@ def segment(words: List[str], other: List[str]
                 best = (tuple(words[start:start + length]),
                         words[:start], words[start + length:],
                         other[:other_start], other[other_start + length:])
+    if best is None:
+        return None
+    _piece, before, after, other_before, other_after = best
+    for side in (before, other_before):
+        if side and (side[-1] == relatenegate.NOT
+                     or " ".join(side).endswith(" " + relatenegate.NOT)):
+            return None  # фантомная сторона «X не» — не встреча связи
     return best
 
 
@@ -191,6 +201,13 @@ def parse_known(words: List[str], relations: "Relations"
     совпадений главнее ДЛИННЕЕ, при равных — более раннее
     (детерминизм). «париж находится в франции» со связью
     («находится», «в») -> («париж», («находится», «в»), «франции»).
+    Этап 252 (ревизия 52): субъект, КОНЧАЮЩИЙСЯ на «не», —
+    ФАНТОМ («пингвин не ест рыбу» до этапа писала субъект
+    «пингвин не»): разбор честно молчит, отрицание разбирает
+    свой кирпичик (relatenegate.negation). Значение с «не»
+    НЕ трогается: «кот не спит» — отрицание, а «ест не рыбу» —
+    живая речь отрицает и значение (у троек тот же разбор:
+    «не» при значении — поправка этапа 251).
     """
     best: Optional[Tuple[str, Tuple[str, ...], str]] = None
     for relation in relations.list_relations():
@@ -202,6 +219,9 @@ def parse_known(words: List[str], relations: "Relations"
             value = " ".join(words[start + size:])
             if not subject or not value:
                 continue
+            if subject.endswith(" " + relatenegate.NOT) \
+                    or subject == relatenegate.NOT:
+                continue  # фантомный субъект «X не» — не разбор
             if best is None or size > len(best[1]):
                 best = (subject, relation, value)
     return best
@@ -381,6 +401,15 @@ def heard(phrase: str, state: AppState
     # кирпичик text.asked читает сырую фразу).
     if text.asked(phrase):
         return None
+    # Этап 252 (ревизия 52, проба ДО кода — tools/probe252_before.py):
+    # «не» перед выученной связью — отрицание действия, разбирается
+    # РАНЬШЕ позитивного пути (до этапа «пингвин не ест рыбу» писала
+    # позитивный факт с ФАНТОМНЫМ субъектом «пингвин не»).
+    from . import relatenegate  # лениво: та же изоляция, что opinion
+
+    denied = relatenegate.deny_known(state, phrase)
+    if denied is not None:
+        return denied
 
     relations: Relations = state.relations
     known = parse_known(words, relations)

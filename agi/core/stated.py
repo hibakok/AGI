@@ -327,6 +327,20 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # (фраза идёт обычным путём мышления, как раньше).
         from . import relationlisten  # лениво: тот же прецедент opinion
 
+        # Этап 252 (ревизия 52, живая проба ДО кода — tools/
+        # probe252_before.py): урок-отрицание ждущей зоны — ДО
+        # выученной связи и ДО позитивного выслушивания. «пингвин
+        # не ест рыбу» после вопроса зоны «пингвин ест что» падал
+        # в запасной отказ: связь не выучена, а «не» срывало матч
+        # зоны. Здесь «не» — полярность урока, не часть головы:
+        # матч зоны идёт по чистым словам, знание пишется
+        # отрицанием (relatenegate.deny_zone_lesson). Ниже —
+        # прежние дороги в прежнем порядке.
+        from . import relatenegate  # лениво: тот же прецедент opinion
+
+        denied_zone = relatenegate.deny_zone_lesson(phrase, state)
+        if denied_zone is not None:
+            return denied_zone
         heard_relation = relationlisten.heard(phrase, state)
         if heard_relation is None:
             # Этап 237 (ревизия 41): урок ждущей зоны — фраза
