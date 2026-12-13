@@ -14,6 +14,7 @@ from ..perception.soundlib import SoundLib
 from ..perception.videolib import VideoLib
 from ..system import paths
 from ..worlds.player import Player
+from .anaphora import SubjectThread
 from .bio import Bio
 from .cantdo import CantDo
 from .counters import Counters
@@ -343,6 +344,14 @@ class AppState:
         # слов с новыми фактами (только ОЗУ: перезапуск закрывает всё
         # полным прогоном гигиены).
         self.fresh = Fresh()
+        # Нить предмета разговора: последние подлежащие реплик (только
+        # ОЗУ, этап 258, столп «Понимание — данные»): фраза, начатая
+        # местоимением 3-го лица («он живёт в океане» после «кит это
+        # зверь»), разрешается предметом ДО мышления — уроки живой речи
+        # с местоимениями пишутся знанием о настоящем предмете, а не
+        # умирают кандидатами с фантомным «он». Встреча — единица
+        # жизни нити (как счётчики: перезапуск начинает новую).
+        self.thread = SubjectThread()
         # Откуда взялся последний ответ и насколько программа уверена —
         # заполняет цикл диалога, показывает команда «почему» (этап 8).
         self.last_reason = None      # str: причина ответа человеком языком

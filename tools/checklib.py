@@ -82,9 +82,20 @@ def repl_learn(phrase: str, state) -> tuple:
     был один на всех. Возвращает (ответ, причина, уверенность).
     """
     from agi.console import repl
-    from agi.core import answerkind, embedspeak, mind
+    from agi.core import (anaphora, answerkind, embedspeak, mind)
 
     state.counters.bump("фразы")
+    # Этап 258 (столп «Понимание — данные», анафора): тот же протокол
+    # живой реплики (repl.turn) — путь один на всех: местоимение-
+    # подлежащее разрешается предметом разговора ДО мышления, подлежа-
+    # щее замечается в нить, после мышления причина честно называет,
+    # как понято местоимение. Без этого фаззинг, золото и проверки
+    # этапов видели бы половину оборота местоименной фразы (прецедент
+    # — протокол предсказуемости этапа 256).
+    resolved = anaphora.resolve(phrase, state)
+    if resolved is not None:
+        phrase = resolved[0]
+    anaphora.note(phrase, state)
     # Этап 233 (столп «Ученик мышления»): исход прошлого ответа читается
     # ДО мышления, ответ учитывается ПОСЛЕ — тот же порядок, что у живой
     # реплики (repl.turn), путь один на всех.
@@ -98,6 +109,8 @@ def repl_learn(phrase: str, state) -> tuple:
     branchguess = state.embed.branch.foresee()
     version = state.memory.version
     reply, reason, confidence = mind.think_with_source(phrase, state)
+    if resolved is not None:
+        reason += anaphora.reason_note(resolved[1], resolved[2])
     state.outcome.note(phrase, answerkind.kind(reason),
                        embedspeak.carried(reply))
     state.embed.own.done(reply, selfguess)
