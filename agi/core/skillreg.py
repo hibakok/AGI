@@ -179,7 +179,18 @@ def _synonym_form_branch(phrase: str, state) -> Optional[Tuple[str, str, str, st
 
 
 def _why_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
-    """Причина: «почему X это Y» (этапы 166–167, 199)."""
+    """Причина: «почему X это Y» (этапы 166–167, 199; 253 — причина из опыта)."""
+    # Этап 253 (ревизия 53, живая проба ДО кода — tools/
+    # probe253_before.py): причина из ОПЫТА главнее факта-как-причины:
+    # «почему X R Y» сначала ищет записанную причину («камень падает
+    # потому что земля тянет камень» — causelisten.cause_reply),
+    # потом — прежний путь whythink (факт, граф, «не знаю»).
+    # Причины нет — ветвь whythink та же: одна валюта честности.
+    from . import causelisten  # лениво: без цикла импортов
+
+    cause = causelisten.cause_reply(phrase, state)
+    if cause is not None:
+        return cause[0], cause[1], cause[2], "факт"
     why = whythink.reply(state.memory, phrase, state)
     if why is None:
         return None

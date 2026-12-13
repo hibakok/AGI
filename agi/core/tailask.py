@@ -108,6 +108,15 @@ def tail_question(phrase: str,
     place = roleparse.question_at(words)
     if place is None:
         return None
+    # Этап 253 (ревизия 53): вопрос причины («почему X R Y») — не
+    # хвостовой вопрос по связи: спрашивают ПОЧЕМУ, а не хвост
+    # значения. До этапа «почему кот ест рыбу» разбирался хвостовым
+    # вопросом и отвечал мусором «ест — „рыбу потому что кот любит
+    # рыбу“» (ключ причины — ЧУЖАЯ тройка для этой ветви); дорога
+    # причины (causelisten + whythink) обязана быть чистой
+    # (прецедент — ворота relquestion/relforms тем же этапом).
+    if roleparse.role_word(place[1]) == "почему":
+        return None
     index, _word = place
     head = words[:index] + words[index + 1:]
     stripped = state.turns.strip(head)

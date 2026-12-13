@@ -354,6 +354,14 @@ def question_reply(phrase: str, state: "AppState"
         words = words[1:]
     if not words or words[0] not in roleparse.QUESTION_WORDS:
         return remembered
+    # Этап 253 (ревизия 53): вопрос причины («почему X R Y») — не
+    # форма вопроса по связи: догадка формы не перехватывает дорогу
+    # у причины из опыта (causelisten) и почему-машины (whythink).
+    # Ворота те же, что у relquestion (одно правило — одно место
+    # у каждой обёртки; прецедент — «что происходит в видео»
+    # этапа 226).
+    if roleparse.role_word(words[0]) == "почему":
+        return None
     # Этап 241 (ревизия 45): формы «что»-семейства («чем» и родня)
     # спрашивают то же, что «что» — набор WHAT_FORMS, одно место
     # правды (как у relquestion: без роли в понимании).
