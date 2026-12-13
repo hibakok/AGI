@@ -486,3 +486,12 @@ def reverse_subject(phrase: str) -> Optional[str]:
                 word for word in tail.split()
                 if word not in FILLERS) or None
     return None
+
+
+
+# Гигиена потолка 500 строк (этап 244, ревизия 48): чистые кирпичики
+# ПОЛОЖЕНИЯ вопросного слова переехали в core/questionspot.py —
+# перенесено без изменения смысла (прецедент mindimports.py).
+# Переэкспорт: старый код и проверки зовут roleparse.question_head
+# как раньше (zonelesson._zone_head, tailask.tail_question).
+from .questionspot import question_at, question_head  # noqa: E402,F401
