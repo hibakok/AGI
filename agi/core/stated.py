@@ -370,7 +370,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # догадка ролей (знание ветви назвало своё — спор и связь;
         # модель добавляет СВОЁ, «вывод, не факт»). Материала нет —
         # строки догадки нет, текст спора прежний до буквы.
-        supplement = _supplement(phrase, state, x, y)
+        # Этап 246: вид ветви — прямая связь человека («из разговора»),
+        # остывание читает его тем же префиксом, что answerkind.
+        supplement = _supplement(phrase, state, x, y,
+                                 kind="из разговора")
         if supplement is not None:
             reply += "\n" + supplement
     return reply, reason, confidence
@@ -394,8 +397,8 @@ def _talk_reply(key: str, state: AppState, x: str, y: str
             "скорее уверен")
 
 
-def _supplement(phrase: str, state: AppState, x: str, y: str
-                ) -> Optional[str]:
+def _supplement(phrase: str, state: AppState, x: str, y: str,
+                kind: str = "из разговора") -> Optional[str]:
     """Достройка выслушивания догадкой порождения: строка / None (этап 217).
 
     Шаг 7 столпа «Порождение» («Глобальные планы», уровень 10):
@@ -417,8 +420,18 @@ def _supplement(phrase: str, state: AppState, x: str, y: str
     """
     from . import embedspeak  # лениво: stated без цикла с embedspeak
 
+    # Этап 246 (столп «Ученик мышления»): вид ветви передаётся
+    # порождению — остывший вид (outcome.cooled) достройками умолкает
+    # на любой фразе. Выслушивание спорит двумя видами GUESS_KINDS
+    # («из разговора» и «из разговора по смыслу»); спор вызывается
+    # из прямой связи (вид «из разговора») и из догадки ролей
+    # (вид «из разговора по смыслу») — вид берётся из причины
+    # вызова: догадка ролей остывает отдельным видом от прямой
+    # связи человека (прямая связь несёт догадку достройкой —
+    # её вид и остывает).
     return embedspeak.supplement(
-        phrase, state, "{} {} {}".format(x, triples.LINK, y))
+        phrase, state, "{} {} {}".format(x, triples.LINK, y),
+        kind=kind)
 
 
 def _guess_reply(guess: Tuple[str, str], state: AppState, phrase: str
@@ -470,7 +483,10 @@ def _guess_reply(guess: Tuple[str, str], state: AppState, phrase: str
     # Материала нет — строки догадки нет (текст прежний до буквы).
     # Спор (note выше) — тоже достраивается: спор ждёт правды,
     # модель подсказывает её продолжение тем же кирпичиком.
-    supplement = _supplement(phrase, state, x, y)
+    # Этап 246: вид ветви — догадка ролей («из разговора по смыслу»),
+    # остывание накрывает её отдельно от прямой связи человека.
+    supplement = _supplement(phrase, state, x, y,
+                             kind="из разговора по смыслу")
     if supplement is not None:
         reply += "\n" + supplement
     return reply, reason, "не уверен"

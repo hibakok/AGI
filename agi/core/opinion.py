@@ -84,7 +84,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from . import morph, text
+from . import answerkind, morph, text
 from .opinionhear import (  # гигиена этапа 218: разбор — свой модуль
     ASK_PREFIXES, EVAL_VERBS, EVAL_WORDS, LEAD as _LEAD,
     NOT_SUBJECT, NOT_TAIL, RETHINK_LEADS, RETHINK_SORRY,
@@ -198,8 +198,14 @@ def _supplemented(phrase: str, state: AppState, subject: str,
     """
     from . import embedspeak  # лениво: stated -> opinion без цикла
 
+    # Этап 246 (столп «Ученик мышления»): вид ветви передаётся
+    # порождению — остывший вид (outcome.cooled) достройками
+    # умолкает на любой фразе. Вид берётся из СВОЕЙ причины ветви
+    # (answerkind.kind): «ваше мнение»/«перемена мнения» — честные
+    # виды GUESS_KINDS, остывание накрывает обе дороги мнений.
     supplement = embedspeak.supplement(
-        phrase, state, "{} {}".format(subject, reason))
+        phrase, state, "{} {}".format(subject, reason),
+        kind=answerkind.kind(reason))
     if supplement is None:
         return reply, reason, "скорее уверен"
     return reply + "\n" + supplement, reason, "скорее уверен"

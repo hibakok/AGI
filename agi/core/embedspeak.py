@@ -196,7 +196,8 @@ def generate(context: List[str], state: AppState) -> List[str]:
     return [_sound(word) for word in guessed]
 
 
-def guess(phrase: str, state: AppState) -> Optional[List[str]]:
+def guess(phrase: str, state: AppState,
+          kind: Optional[str] = None) -> Optional[List[str]]:
     """Догадка-продолжение мысли: [слово, …] / None (этап 191).
 
     Публичный кирпичик порождения для ветвей мышления: seed фразы
@@ -214,7 +215,21 @@ def guess(phrase: str, state: AppState) -> Optional[List[str]]:
     порождение (знание ветви и зов научить остаются), новая
     формулировка — свежая догадка. Одно место на все ветви:
     здесь рождаются ВСЕ догадки (ответ и достройка).
+    Этап 246 (столп «Ученик мышления», шаг после 5; живая проба
+    tools/probe246_cooling.py ДО кода): вид ветви, чьи догадки
+    не помогали на разных фразах, остывает ВЕЗДЕ — параметр kind
+    называет вид ВЕТВИ, для которой рождается догадка (виды
+    детерминированы: ветвь знает свой вид до ответа — префиксы
+    причин answerkind), и остывший вид (outcome.cooled: промахи
+    не меньше COOL_PHRASES разных фраз И не меньше доли COOL_SHARE
+    от фраз, несших догадку) догадки не получает вовсе — на ЛЮБОЙ
+    фразе, не только на повторенной. Глушение своей фразы (muted)
+    и остывание вида (cooled) — два этажа одного сигнала: случай
+    и закономерность; None без вида (kind=None) — порождение
+    для проверок и проб без охлаждения (прежние вызовы живы).
     """
+    if kind is not None and state.outcome.cooled(kind):
+        return None
     if state.outcome.muted(phrase):
         return None
     context = _seed(phrase, state)
@@ -269,8 +284,8 @@ def carried(reply: str) -> bool:
     return SPEAK_MARK in reply.lower()
 
 
-def supplement(phrase: str, state: AppState, known: str
-               ) -> Optional[str]:
+def supplement(phrase: str, state: AppState, known: str,
+               kind: Optional[str] = None) -> Optional[str]:
     """Достройка ответа ветви догадкой: строка / None (этап 218).
 
     ОБЩИЙ кирпичик достройки для ветвей мышления (обобщение
@@ -289,8 +304,12 @@ def supplement(phrase: str, state: AppState, known: str
     SPEAK_MIN) — None, текст ветви прежний до буквы, выдумки без
     опыта нет. Догадка звучит ПОСЛЕ знания ветви (ветвь назвала
     своё — модель добавляет СВОЁ, «вывод, не факт»).
+    Этап 246: kind называет вид ВЕТВИ для остывания (outcome.cooled
+    умолкает достройками остывшего вида на любой фразе); None —
+    прежняя семантика (вид не остывает никогда; старые вызовы
+    без вида живы без изменений).
     """
-    guessed = guess(phrase, state)
+    guessed = guess(phrase, state, kind=kind)
     if guessed is None:
         return None
     state.guess.note(phrase, guessed, known)
@@ -320,9 +339,11 @@ def reply(phrase: str,
     продолжение короче SPEAK_MIN): честная тишина запасного ответа
     остаётся. Ответ честно называет догадку догадкой и зовёт научить
     правильному ответу (тот же зов, что у соседей по смыслу —
-    embedmind, этап 179).
+    embedmind, этап 179). Этап 246: вид ветви передаётся порождению
+    («нейро-генерация») — остывший вид умолкает целиком, как
+    догадочные достройки остальных ветвей.
     """
-    guessed = guess(phrase, state)
+    guessed = guess(phrase, state, kind="нейро-генерация")
     if guessed is None:
         return None
     # Этап 193 (сверка догадки): догадка ЗВУЧИТ — ожидание сверки
