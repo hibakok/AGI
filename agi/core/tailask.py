@@ -103,6 +103,21 @@ def tail_question(phrase: str,
     words = text.normalize(phrase).split()
     while words and words[0] in roleparse.FILLERS:
         words = words[1:]
+    # ЭТАП 264 (столп «Понимание — данные», живая проба ДО кода —
+    # tools/probe264_before.py): свойственный вопрос («море какое?»,
+    # «кот какие?» — слово формы свойством ПОСЛЕДНЕЕ, questionspot.
+    # property_ask) спрашивает СВОЙСТВА подлежащего, не связь:
+    # до этапа вопрос падал запасным отказом при живом факте
+    # «море синее». Ответ — кирпичик predicatehear.predicate_answer
+    # (скан фактов свойств предмета); знание главных ветвей связи
+    # не трогает. Свойства нет — фраза живёт прежним путём. Стоит
+    # ДО потолка трёх слов: свойственный вопрос живой речи КОРОЧЕ
+    # («море какое» — 2 слова), потолок же требовал трёх — вопрос
+    # умирал до разбора вовсе.
+    from . import predicatehear, questionspot  # лениво: лёгкие модули
+
+    if questionspot.property_ask(words):
+        return predicatehear.predicate_answer(phrase, state)
     if len(words) < 3:
         return None
     place = roleparse.question_at(words)

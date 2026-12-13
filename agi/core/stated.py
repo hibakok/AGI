@@ -415,6 +415,21 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             # не становится.
             lesson = zonelesson.heard(phrase, state)
             if lesson is None:
+                # ЭТАП 264 (столп «Понимание — данные», живая проба ДО
+                # кода — tools/probe264_before.py; честный остаток
+                # ревизий 62–63): предикатный урок «море синее» —
+                # ПОСЛЕДНЯЯ дорога выслушивания (после тройки, мнения,
+                # причин, связей и урока зоны — всё понято раньше
+                # свойством не становится). Фраза «X Y» без «это»,
+                # без оценки, без связи — свойство предмета: пишется
+                # фактом «из разговора» ключом-фразой (прецедент —
+                # связи-тройки: ключ «X R Y»), до этапа умирала
+                # запасным отказом молча.
+                from . import predicatehear  # лениво: та же изоляция
+
+                property_fact = predicatehear.heard(phrase, state)
+                if property_fact is not None:
+                    return property_fact
                 return None
             return lesson
         # Этап 245 (столп «Понимание — данные»): урок разобран
