@@ -99,6 +99,18 @@ class SubjectThread:
         """Последний предмет разговора (None — разговора о предметах не было)."""
         return self._items[-1] if self._items else None
 
+    def mentioned(self, subject: str) -> bool:
+        """Правда ли, что предмет живёт в нити (был предметом разговора).
+
+        Этап 262: нить — свидетель группы-головы для повтора структуры
+        (relationwitness.group_head) — группа, знакомая выученной
+        связью («красное море находится в египте» знакомит нить
+        «красное море»), известна разговором, даже когда тройкой её
+        в памяти нет. Чистый предикат: ничего не пишет.
+        """
+        clean = " ".join(subject.split())
+        return bool(clean) and clean in self._items
+
 
 def subject_head(phrase: str) -> Optional[str]:
     """Первое слово фразы, если оно похоже на подлежащее-предмет: слово / None.

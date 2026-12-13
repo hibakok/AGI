@@ -186,7 +186,8 @@ def _speakable(words: List[str]) -> bool:
     return True
 
 
-def segment(words: List[str], other: List[str]
+def segment(words: List[str], other: List[str], head: int = 0,
+            other_head: int = 0
             ) -> Optional[Tuple[Tuple[str, ...], List[str], List[str],
                                 List[str], List[str]]]:
     """Общий строго внутренний кусок двух фраз: (связь, 4 стороны) / None.
@@ -198,6 +199,21 @@ def segment(words: List[str], other: List[str]
     или у конца — не связь: «очень красивый дом» + «очень красивый
     кот» не учат «очень красивый» связью (общая приставка стоит
     спереди, а не между).
+
+    ЭТАП 262 (ревизия 61, столп «Понимание — данные»): расширение
+    общими ПРЕФИКСАМИ-группами. head/other_head — длина самой длинной
+    ИЗВЕСТНОЙ группы-головы каждой фразы (relationwitness.group_head;
+    0 — группы нет, поведение побитово прежнее): кусок обязан
+    начинаться НЕ РАНЬШЕ группы — кусок, начинающийся ВНУТРИ группы
+    («море» в «красное море тёплое» + «красное море глубокое»),
+    — часть ИМЕНИ группы, не отношение (до этапа такая пара
+    рождала мусорную связь «море», рвавшую все будущие группы).
+    Пол группы не приговор паре: сегмент честно ищет СЛЕДУЮЩИЙ
+    кусок после группы — «красное море граничит с египтом» +
+    «красное море граничит с суданом» рождают связь «граничит с»
+    с субъектом-ГРУППОЙ «красное море» (до этапа кусок «море
+    граничит с» глотал существительное группы и рвал субъект
+    на «красное»).
 
     Стороны: слова до куска и после в каждой фразе. Стороны НЕ
     обязаны различаться у обеих фраз сразу: «кот ест рыбу» +
@@ -212,8 +228,8 @@ def segment(words: List[str], other: List[str]
     """
     best: Optional[Tuple[Tuple[str, ...], List[str], List[str],
                          List[str], List[str]]] = None
-    for start in range(1, len(words) - 1):
-        for other_start in range(1, len(other) - 1):
+    for start in range(max(1, head), len(words) - 1):
+        for other_start in range(max(1, other_head), len(other) - 1):
             length = 0
             while (start + length < len(words) - 1
                    and other_start + length < len(other) - 1

@@ -148,6 +148,31 @@ def witness(words: List[str], state: "AppState"
             " ".join(other_after))
 
 
+def group_head(words: List[str], state: "AppState") -> int:
+    """Длина самой длинной известной группы-головы фразы / 0 (этап 262).
+
+    Группа-голова — МНОГОСЛОВНЫЙ префикс фразы, известный как ПРЕДМЕТ
+    разговора: субъект фактов памяти (factindex.subject_lookup —
+    определение «красное море это море» пишет тройку с субъектом-
+    группой) или недавний предмет нити (anaphora.mentioned — группа,
+    знакомая выученной связью: «красное море находится в египте»
+    знакомит нить «красное море» даже без тройки). Однословные
+    префиксы группой не считаются: кусок и так начинается не раньше
+    первого слова (строго внутренний), однословный предмет повтора
+    не рвёт. Ни память, ни нить не знают префикса — группы нет (0),
+    серединный кусок прежний. Чистый предикат: ничего не пишет.
+    """
+    from . import anaphora  # лёгкий модуль (roleparse, text); цикла нет
+
+    best = 0
+    for size in range(2, len(words) + 1):
+        prefix = " ".join(words[:size])
+        if factindex.subject_lookup(state.memory, prefix) is not None \
+                or state.thread.mentioned(prefix):
+            best = size
+    return best
+
+
 def match(words: List[str], state: "AppState"
           ) -> Optional[Tuple[Tuple[str, ...], str, str, str,
                               List[str], List[str]]]:
@@ -161,7 +186,21 @@ def match(words: List[str], state: "AppState"
     не забывает — только находит. Один поиск на две дороги
     этапа 257: ворота stated.reply (witness) и запись (heard
     через _learn_by_repeat) — задвоения перебора нет.
+
+    ЭТАП 262 (ревизия 61, столп «Понимание — данные»): пары
+    с ИЗВЕСТНОЙ группой-головой — пол группы каждой фразе
+    (group_head; группа свежей фразы считается раз на оборот —
+    перебор кандидатов её не меняет). Кусок, начинающийся ВНУТРИ
+    группы («море» в «красное море тёплое» + «красное море
+    глубокое»), — часть ИМЕНИ группы, не отношение: мусорная
+    связь не рождается, пары свойств группы не рвут будущие
+    группы («чёрное море штормовое» субъектом «чёрное»).
+    Настоящая связь ПОСЛЕ группы рождается с субъектом-ГРУППОЙ:
+    «красное море граничит с египтом» + «красное море граничит
+    с суданом» -> связь «граничит с», субъект «красное море»
+    (до этапа — мусор «море граничит с» с субъектом «красное»).
     """
+    head = group_head(words, state)
     best: Optional[Tuple[Tuple[str, ...], str, str, str, str]] = None
     for candidate in state.relations.candidates():
         other = _words(candidate)
@@ -169,7 +208,7 @@ def match(words: List[str], state: "AppState"
             continue
         if other == words:
             continue  # дубль фразы: не доказательство повтора (себя)
-        found = segment(words, other)
+        found = segment(words, other, head, group_head(other, state))
         if found is None:
             continue
         piece, before, after, other_before, other_after = found

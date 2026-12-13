@@ -111,7 +111,8 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import morph, relationlisten, roleparse, text
+from . import morph, questionspot, relationlisten, relationwitness, \
+    roleparse, text
 from .state import AppState
 
 # Потолки урока — те же, что у фраз-кандидатов связей (одна валюта
@@ -446,6 +447,17 @@ def _waiting_pair(words: List[str], state: AppState
                           Optional[Tuple[str, ...]]]] = None
     best_mark: Optional[Tuple[int, int, int]] = None
     for index, (asked, count) in enumerate(state.gaps.items()):
+        # ЭТАП 263 (живая проба ДО кода — tools/probe263_before.py):
+        # вопрос о СВОЙСТВЕ подлежащего (слово формы — ПОСЛЕДНЕЕ
+        # слово вопроса, questionspot.property_ask) уроком-связью
+        # не закрывается: голова такой зоны — предмет ЦЕЛИКОМ
+        # (группа «красное море»), а связь рождается из ПОСЛЕДНЕГО
+        # слова головы урока — для группы это существительное её
+        # имени. До этапа зона рвала группы-предметы мусорной
+        # связью («красное» — море — «тёплое») и съедала настоящее
+        # мнение («красивое» — оценочное слово, дорога мнения).
+        if questionspot.property_ask(text.normalize(asked).split()):
+            continue
         zone = _zone_head(asked)
         if zone is None:
             continue
@@ -462,6 +474,15 @@ def _waiting_pair(words: List[str], state: AppState
                 continue
             head, tail = near[0], near[1]
             piece = tuple(near[2])
+        # ЭТАП 263 (та же проба): голова урока ЦЕЛИКОМ известная
+        # группа (relationwitness.group_head — субъект фактов памяти
+        # или недавний предмет нити) — последнее слово головы лежит
+        # ВНУТРИ имени группы, связью быть не может: «красное море
+        # какого цвета?» + «красное море синее» при определении
+        # группы рождает мусор «море», а не уважает предмет.
+        # Та же честность, что у повтора структуры (этап 262).
+        if relationwitness.group_head(head, state) >= len(head):
+            continue
         mark = (len(zone), count, -index)
         if best_mark is None or mark > best_mark:
             best, best_mark = (head, tail, asked, piece), mark
