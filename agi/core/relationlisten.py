@@ -89,6 +89,13 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from ..system import files
 from . import roleparse, text
+# Гигиена этапов 250–251 (потолок 500 строк, прецедент — деление
+# statetalk тем же шагом): тексты ответов связей живут в core/
+# reltalk.py; вызовы ниже — делегаты (имена продолжают работать
+# для старого кода и проверок).
+from .reltalk import dispute as _dispute
+from .reltalk import known_reply as _known_reply
+from .reltalk import learned_reply as _learned_reply
 
 if TYPE_CHECKING:  # AppState — только аннотации: склад не тянет состояние
     from .state import AppState
@@ -365,6 +372,15 @@ def heard(phrase: str, state: AppState
         return None
     if not _speakable(words):
         return None
+    # Этап 250 (ревизия 51): фраза с вопросительной интонацией —
+    # вопрос, не утверждение; связь НЕ выучивается и НЕ пишет факт
+    # по расспросу («лондон находится в британии?» — спрос, не
+    # рассказ: живая проба ДО кода писала факт «из разговора»).
+    # Ворота здесь, а не в _words: интонация — свойство ФРАЗЫ,
+    # не её нормализованных слов (нормализация знак режет —
+    # кирпичик text.asked читает сырую фразу).
+    if text.asked(phrase):
+        return None
 
     relations: Relations = state.relations
     known = parse_known(words, relations)
@@ -452,49 +468,3 @@ def _apply_backlog(state: AppState) -> int:
         relations.forget(candidate)
         understood += 1
     return understood
-
-
-def _dispute(state, subject: str, relation: Tuple[str, ...]) -> str:
-    """Строка спора фактов-связей при записи (мост к relquestion) / «».
-
-    Спор называется в момент записи — как dispute_note у «это»-троек
-    (этап 61). Текст живёт в relquestion (модуль отображения связей);
-    импорт ленивый (relquestion импортирует parse_known отсюда — прямой
-    создал бы цикл; прецедент — ленивые opinion/meaninglisten в stated).
-    """
-    from . import relquestion
-
-    return relquestion.dispute_note(state, subject, relation)
-
-
-def _known_reply(subject: str, relation: Tuple[str, ...],
-                 value: str) -> Tuple[str, str, str]:
-    """Ответ услышанной связью: тот же тон, что у _talk_reply (stated)."""
-    link = " ".join(relation)
-    return ("Услышал и запомнил: «{}» — {} — «{}»."
-            .format(subject, link, value),
-            "из разговора: вы сказали «{}» — {} — «{}»"
-            .format(subject, link, value),
-            "скорее уверен")
-
-
-def _learned_reply(piece: Tuple[str, ...], witness: str, subject: str,
-                   value: str, applied: int) -> Tuple[str, str, str]:
-    """Ответ с честной пометкой научения: связь — вывод из повтора.
-
-    Пометка звучит только при ВЫУЧИВАНИИ (первая встреча связи);
-    сам факт — услышанный человеком («скорее уверен»), выводом
-    является понимание СВЯЗИ, не факта.
-    """
-    link = " ".join(piece)
-    note = (" Связь «{}» я поняла сама: она повторилась в двух ваших "
-            "фразах («{}») — вывод, не факт.".format(link, witness))
-    if applied == 1:
-        note += " И ещё одну прошлую фразу поняла задним числом."
-    elif applied > 1:
-        note += " И ещё {} прошлых фраз поняла задним числом.".format(applied)
-    return ("Услышал и запомнил: «{}» — {} — «{}»."
-            .format(subject, link, value) + note,
-            "из разговора: вы сказали «{}» — {} — «{}»"
-            .format(subject, link, value),
-            "скорее уверен")

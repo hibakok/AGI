@@ -298,3 +298,40 @@ zonelesson._zone_head и tailask.tail_question работают без прав�
 | `tools/stage247_check.py` | — | 64 проверки | реестр полон/упорядочен; батарея эквивалентности побитово; ветви честны; mind — цикл |
 | `tools/stage248_check.py` | — | 30 проверок | разбор просьб операций, честные границы, остаток/ноль, живой оборот, регрессия |
 | `tools/stage249_check.py` | — | 21 проверка | главный сценарий, связь шагов, честность, границы, регрессия |
+
+## agi/core/text.py — asked(): интонация конца фразы (этап 250, ревизия 51)
+
+Карточка в CODE_MAP_1 (функция в таблице text.py) дополнена: `asked(raw)`
+— правда ли, что фраза произнесена с вопросом; последний непробельный
+знак — «?», «?!», «!?»; вызывается воротами писателей знаний ДО
+нормализации (normalize знак режет).
+
+## agi/core/statetalk.py — НОВЫЙ (гигиена этапов 250–251)
+
+| Кирпичик | Вход | Выход | Функция |
+|---|---|---|---|
+| `statetalk.talk_reply(key, state, x, y)` | ключ, состояние, стороны тройки | (текст, причина, уверенность) | текст знания «из разговора» (прежний stated._talk_reply этапа 57); делегат stated._talk_reply |
+| `statetalk.supplement(phrase, state, x, y, kind)` | фраза, состояние, стороны, вид ветви | строка / None | достройка выслушивания догадкой порождения (этап 217, обёртка embedspeak.supplement; прежний stated._supplement); делегат stated._supplement |
+| `statetalk.guess_reply(guess, state, phrase)` | догадка ролей, состояние, фраза | (текст, причина, уверенность) / None | выслушать определение, угаданное по смыслу (этап 155; прежний stated._guess_reply); делегат stated._guess_reply |
+
+## agi/core/reltalk.py — НОВЫЙ (гигиена этапов 250–251)
+
+| Кирпичик | Вход | Выход | Функция |
+|---|---|---|---|
+| `reltalk.dispute(state, subject, relation)` | состояние, субъект, связь | строка | строка спора фактов-связей при записи (мост к relquestion; прежний relationlisten._dispute); делегат relationlisten._dispute |
+| `reltalk.known_reply(subject, relation, value)` | стороны тройки | (текст, причина, уверенность) | ответ услышанной связью (прежний relationlisten._known_reply); делегат relationlisten._known_reply |
+| `reltalk.learned_reply(piece, witness, subject, value, applied)` | связь, фраза-свидетель, стороны, число задним числом | (текст, причина, уверенность) | ответ с честной пометкой научения (прежний relationlisten._learned_reply); делегат relationlisten._learned_reply |
+
+## Изменённые модули этапов 250–251 (сводка)
+
+| Место | Что изменилось |
+|---|---|
+| `agi/core/text.py` | + `asked()` — интонация конца фразы (этап 250) |
+| `agi/core/stated.py` | ворота «?» в statement и reply (этап 250); тексты ответов переехали в statetalk (гигиена потолка) |
+| `agi/core/relationlisten.py` | ворота «?» в heard (этап 250); тексты ответов переехали в reltalk (гигиена потолка) |
+| `agi/core/disputesolve.py` | поправка отрицанием при одном знании (этап 251): _remove_side, _bump_fixed; прежние пути живы |
+| `agi/core/identity.py` | VERSION = 0.242.0 |
+| `tools/stage250_check.py` — НОВЫЙ | 26 проверок: ворота «?» (тройка, связь, урок зоны, контроль), поправка (все дороги, чужое, регрессия) |
+| `tools/stage210_check.py` | проверка поправки обновлена под этап 251 (подсказка-тупик → поправка) |
+| `tools/probe250_before.py` — НОВЫЙ | живая проба ДО кода: «?»-канал утверждения и тупик поправки |
+| `tools/stages.py` | реестр проверок: + stage250_check |
