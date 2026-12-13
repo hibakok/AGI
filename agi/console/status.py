@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from typing import List
 
-from ..core import filefeed, mount, reliability, router, triples
+from ..core import absorb, filefeed, mount, reliability, router, triples
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
@@ -168,6 +168,16 @@ def cmd_status(args: str, state: AppState) -> str:
                 "ь" if mount.count(state) == 1 else "ей",
                 ", ".join(state.sandbox.subjects()[:5]))]
             if mount.count(state) else []
+        ),
+        # Этап 256 (столп «Единое ядро», шаг 6 — ПОГЛОЩЕНИЕ ВЕТВЕЙ
+        # ОБУЧАЕМЫМ ЯДРОМ): мышление сжимается от собственной
+        # предсказуемости — ядро, стабильно угадывающее вид ответа
+        # заранее, ставит ветвь в начало перебора её сегмента.
+        # Строка называет поглощённые ветви (нет — тишина, как у всех
+        # мер: ядро ещё не учит).
+        *(
+            ["— {}".format(absorb.status_line(state.absorb, state))]
+            if absorb.status_line(state.absorb, state) else []
         ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()

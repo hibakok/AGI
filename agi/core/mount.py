@@ -166,16 +166,30 @@ def answer(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     мышления mind._single_answer). Меняется ТОЛЬКО состав перебора:
     врождённый порядок (с роутером этапа 254) + ветви принятых
     способностей в конце.
+
+    Этап 256 (столп «Единое ядро», шаг 6 — ПОГЛОЩЕНИЕ ВЕТВЕЙ
+    ОБУЧАЕМЫМ ЯДРОМ; живая проба ДО кода tools/probe256_before.py):
+    порядок перебора видит ПРЕДСКАЗУЕМОСТЬ — ядро, стабильно
+    угадывающее вид ответа заранее (склад поглощения state.absorb,
+    учёт — repl.turn), ставит поглощённые ветви ВВЕРХ их сегментов
+    (absorb.order — тот же сегмент, те же стены ярусов; пустой
+    склад — порядок роутера побитово, первый оборот свежей памяти
+    прежний). Перебор фраз предсказанного вида начинается с самой
+    ветви — мышление СЖИМАЕТСЯ от собственной предсказуемости,
+    не меняя ни одного ответа: ветвь молчит — перебор честно идёт
+    дальше прежним порядком (фолбэк — полный список сегментов).
     """
     from . import router  # лениво: роутер — порядок, не данные
 
     mounted = {name: call for name, call in (
         _branch_of(subject) for subject in state.sandbox.subjects())}
-    for name, call in router.routed(state):
+    from . import absorb  # лениво: поглощение — порядок над роутером
+
+    for name, call in absorb.pairs(state):
         found = call(phrase, state)
         if found is not None:
             return found
-    for call in mounted.values():
+    for name, call in mounted.items():
         found = call(phrase, state)
         if found is not None:
             return found

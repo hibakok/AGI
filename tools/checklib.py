@@ -89,10 +89,19 @@ def repl_learn(phrase: str, state) -> tuple:
     # ДО мышления, ответ учитывается ПОСЛЕ — тот же порядок, что у живой
     # реплики (repl.turn), путь один на всех.
     state.outcome.arrive(phrase)
+    # Этап 256 (поглощение ветвей, столп «Единое ядро»): прогноз вида
+    # ДО мышления и сверка ПОСЛЕ — тот же протокол, что у живой реплики
+    # (repl.turn): путь один на всех, предсказуемость копится и здесь
+    # (branchmodel.done учит и меру, и склад поглощения — одно место).
+    state.embed.own.asked(phrase)
+    selfguess = state.embed.own.foresee()
+    branchguess = state.embed.branch.foresee()
     version = state.memory.version
     reply, reason, confidence = mind.think_with_source(phrase, state)
     state.outcome.note(phrase, answerkind.kind(reason),
                        embedspeak.carried(reply))
+    state.embed.own.done(reply, selfguess)
+    state.embed.branch.done(reason, branchguess)
     if mind.no_answer(reason):
         reply = repl.note_gap(phrase, reply, reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
