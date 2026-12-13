@@ -336,18 +336,46 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
         lesson_waits = zonelesson.waiting(phrase, state)
         if not lesson_waits:
-            from . import opinion  # лениво: stated без цикла с passage
+            # ЭТАП 257 (столп «Понимание — данные», живая проба ДО
+            # кода — tools/probe257_before.py): фраза, которую поймут
+            # СВЯЗИ (не»-отрицание при известной связи, установленная
+            # связь, пара кандидатов — предикат relationlisten.
+            # evidence), главнее мнения и смысла ролей — та же
+            # честность, что урок ждущей зоны этапа 238. До этапа:
+            # «кит дышит лёгкими» СЪЕДАЛАСЬ МНЕНИЕМ (корень «лёгк»
+            # оценочного «лёгкий» совпал с «лёгкими» — творительный
+            # падеж «лёгкое», орган дыхания), связь «дышит» не рож-
+            # далась вовсе, знание не писалось нигде: естественный
+            # порядок обучения (высказывания вперёд, вопросы потом)
+            # умирал в ветви мнений. Ворота ПРЕДИКАТОМ (чист, ничего
+            # не пишет): свидетельство есть — мнение и смысл молчат,
+            # фраза идёт прежним порядком выслушивания, и связь
+            # рождается тем же кирпичиком heard, что и всегда
+            # (запись — одно место).
+            from . import relationwitness  # лениво: та же изоляция
+            from .opinionhear import verb_led  # сильное мнение глаголом
 
-            heard_view = opinion.heard(phrase, state)
-            if heard_view is not None:
-                return heard_view
-            # Этап 155: выслушивание по смыслу — фраза без связи,
-            # которую опыт понимает ролями выученных определений.
-            from . import meaninglisten  # лениво: тот же прецедент opinion
+            # Сильное мнение ГЛАГОЛОМ («я люблю рыбу жареную») не
+            # уступает ворота: глагольный оборот — несмешиваемый
+            # сигнал языка; хрупкая корневая догадка прилагательного
+            # («лёгкими» как «лёгкий») — уступает (живая проба
+            # этапа: «я люблю рыбу жареную» стала связью «любву» —
+            # чинится здесь; «кит дышит лёгкими» остаётся свидетель-
+            # ством, как задумано).
+            if verb_led(phrase) \
+                    or not relationwitness.evidence(phrase, state):
+                from . import opinion  # лениво: stated без цикла с passage
 
-            guess = meaninglisten.guessed(phrase, state)
-            if guess is not None:
-                return _guess_reply(guess, state, phrase)
+                heard_view = opinion.heard(phrase, state)
+                if heard_view is not None:
+                    return heard_view
+                # Этап 155: выслушивание по смыслу — фраза без связи,
+                # которую опыт понимает ролями выученных определений.
+                from . import meaninglisten  # лениво: тот же прецедент opinion
+
+                guess = meaninglisten.guessed(phrase, state)
+                if guess is not None:
+                    return _guess_reply(guess, state, phrase)
         # Этап 177: выслушивание связей-глаголов — фраза без
         # связи «это» и без поддержки ролей («париж находится
         # в франции»: глагольная связь, не определение). Связь

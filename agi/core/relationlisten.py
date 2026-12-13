@@ -29,7 +29,27 @@
 связь-тройка «X — R — Y» пишется ключом-фразой «X R Y»
 со значением-хвостом «франции»: запись видна существующим ветвям,
 зона фразы закрывается фактом. Выученные связи живут своим складом
-(data/relations.json) и переживают перезапуск.
+(data/relations.json, гигиена этапа 257 — relationstore.py)
+и переживают перезапуск.
+
+ЭТАП 257 (столп «Понимание — данные», живая проба ДО кода —
+tools/probe257_before.py): НОВЫЕ кирпичики evidence и witness.
+Разрыв, который не видела ни одна ревизия: в ЕСТЕСТВЕННОМ порядке
+обучения (ВЫСКАЗЫВАНИЯ ВПЕРЁД, вопросы потом) вторая фраза пары
+СЪЕДАЛАСЬ МНЕНИЕМ раньше выслушивания связей («кит дышит
+лёгкими» — мнение о предмете «кит дышит»: корень «лёгк»
+оценочного «лёгкий» совпал с «лёгкими» — творительным падежом
+«лёгкое», органом дыхания), и связь не рождалась вовсе. witness —
+чистый предикат (та же философия, что zonelesson.waiting этапа
+238): пара «свежая фраза + кандидат склада» даёт общий строго
+внутренний кусок с непустыми сторонами у обеих — готовое рождение
+связи; evidence — тот же предикат для ВСЕХ дорог heard (отрицание
+при известной связи, установленная связь, пара). Ворота
+в stated.reply (этап 257): свидетельство есть — мнение и смысл
+ролей молчат, фраза идёт прежним порядком выслушивания, и связь
+рождается тем же кирпичиком heard, что и всегда (запись — одно
+место). Поиск пары один на две дороги (ворота и запись) —
+_match_witness, рефактор _learn_by_repeat без дублирования.
 
 Вопросы по связям (одна валюта с графом знания — шестая дорога):
 «где находится париж» — вперёд, «что/кто находится в франции» —
@@ -50,6 +70,10 @@
   не кандидат (прецедент — маркеры в stated, этап 167); слова
   обратной цепочки («является») связями не становятся — ветвь
   reversemind не перехватывается;
+- свидетельство этапа 257 ПОЗИТИВНО: «не»-отрицание и «?»-интонация
+  не разбираются вовсе (отрицание — свой путь relatenegate,
+  расспрос — не рассказ): ворота не пропускают мимо мнения фразу,
+  которая не несла бы рождения связи;
 - неуверенность не притворяется знанием: связи или факта нет —
   честный зов научить, зона живёт (no_answer — как у обратного
   вывода); спор значений одной пары X R Y называется в момент
@@ -61,8 +85,8 @@
 
 Кирпичики модуля (по методике: вход, выход, функция):
 
-- Relations — склад: кандидаты (фразы) и связи (слова + счёт),
-  переживает перезапуск (data/relations.json);
+- Relations — склад (relationstore.py, гигиена этапа 257):
+  кандидаты (фразы) и связи (слова + счёт), переживает перезапуск;
 - segment(words, other) -> связь / None — общий строго внутренний
   кусок двух фраз (кандидат в связь);
 - parse_known(words, relations) -> (субъект, связь, значение) / None —
@@ -70,10 +94,16 @@
 - heard(phrase, state) -> (текст, причина, уверенность) / None —
   выслушивание: известная связь разбирает фразу сразу; новая
   выучивается повтором (и задним числом понимает прошлых
-  кандидатов); ни то ни другое — фраза кандидат.
+  кандидатов); ни то ни другое — фраза кандидат;
+- evidence(phrase, state) -> bool (этап 257) — чистый предикат:
+  поняла бы ли ветвь эту фразу (отрицание / установленная /
+  пара) — ворота stated.reply;
+- witness(words, state) -> разбор / None (этап 257) — пара
+  «свежая фраза + кандидат склада»: чистый предикат, ничего
+  не пишет; поиск пары — общий с записью (_match_witness).
 
 Вопросы по выученным связям («где R X», «что R Y», «кто R Y»)
-и факты-связи для сводки о слове — вторая половина этапа,
+и факты-связи для сводки о слове — вторая половина этапа 177,
 agi/core/relquestion.py (гигиена лимита строк: разделение
 по прецеденту perceive.py этапа 174 — выслушивание и вопрос
 не мешают друг другу расти).
@@ -83,11 +113,8 @@ agi/core/relquestion.py (гигиена лимита строк: разделе�
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from ..system import files
 from . import relatenegate, roleparse, text
 # Гигиена этапов 250–251 (потолок 500 строк, прецедент — деление
 # statetalk тем же шагом): тексты ответов связей живут в core/
@@ -96,6 +123,22 @@ from . import relatenegate, roleparse, text
 from .reltalk import dispute as _dispute
 from .reltalk import known_reply as _known_reply
 from .reltalk import learned_reply as _learned_reply
+# Гигиена этапа 257 (потолок 500 строк relationlisten.py у этапа
+# 256 — 499; прецеденты — viewstore.py из opinion.py этапа 113,
+# reltalk.py из relationlisten.py этапа 250): склад Relations
+# переехал в relationstore.py без изменения смысла; переэкспорт
+# держит старые вызовы (state.py: relationlisten.Relations,
+# инструменты: relationlisten.MIN_REPEAT).
+from .relationstore import Relations  # noqa: F401 — переэкспорт
+from .relationstore import (  # noqa: F401 — переэкспорт констант
+    MIN_REPEAT, MAX_CANDIDATES, MAX_RELATIONS)
+# Этап 257: предикаты свидетеля (evidence, witness, match) —
+# в relationwitness.py (гигиена потолка, прецедент reltalk/
+# relquestion). Импорта НЕТ нарочно: relationwitness импортирует
+# нас (общие кирпичи _words/_speakable/segment/parse_known),
+# а запись зовёт его поиск лениво внутри _learn_by_repeat —
+# цикл импортов разорван, имена живут у себя (stated.reply
+# и проверки зовут relationwitness напрямую).
 
 if TYPE_CHECKING:  # AppState — только аннотации: склад не тянет состояние
     from .state import AppState
@@ -227,123 +270,10 @@ def parse_known(words: List[str], relations: "Relations"
     return best
 
 
-class Relations:
-    """Склад выученных связей и фраз-кандидатов: data/relations.json.
-
-    Кандидат — фраза без связи «это», которую не понял ни один
-    механизм выслушивания: она ждёт повторения своей структуры.
-    Связь — выученный внутренний кусок: слова связи, счёт встреч
-    и фраза-свидетель (для честной строки «повторилась в «…»»).
-    path=None — склад только в ОЗУ (проверки, «статус»: файлы
-    не трогаются — тот же договор, что у всех частей состояния).
-    """
-
-    def __init__(self, path: Optional[Path] = None):
-        """path=None — склад только в ОЗУ; иначе — долговременный."""
-        self._path = path
-        self._candidates: Dict[str, int] = {}
-        self._relations: Dict[str, Dict[str, object]] = {}
-        if self._path is not None:
-            self._load()
-
-    def _load(self) -> None:
-        """Чтение файла склада: тихая ошибка = пустой склад."""
-        raw = files.read_text(self._path)
-        if not raw:
-            return
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            return
-        if not isinstance(data, dict):
-            return
-        candidates = data.get("candidates")
-        if isinstance(candidates, dict):
-            self._candidates = {
-                str(phrase): 1 for phrase in candidates
-                if isinstance(phrase, str)}
-        relations = data.get("relations")
-        if isinstance(relations, dict):
-            for key, value in relations.items():
-                if (isinstance(key, str) and isinstance(value, dict)
-                        and isinstance(value.get("count"), int)
-                        and value["count"] >= MIN_REPEAT):
-                    self._relations[key] = {
-                        "count": value["count"],
-                        "example": str(value.get("example", "")),
-                    }
-
-    def _save(self) -> None:
-        """Сохранение склада; тихая ошибка не роняет научение."""
-        if self._path is None:
-            return
-        files.write_text(
-            self._path,
-            json.dumps({"candidates": self._candidates,
-                        "relations": self._relations},
-                       ensure_ascii=False))
-
-    def remember(self, phrase: str) -> None:
-        """Фраза — кандидат: ждёт повторения своей структуры."""
-        key = text.normalize(phrase)
-        if not key or key in self._candidates:
-            return
-        self._candidates[key] = 1
-        while len(self._candidates) > MAX_CANDIDATES:
-            oldest = next(iter(self._candidates))
-            del self._candidates[oldest]
-        self._save()
-
-    def forget(self, phrase: str) -> None:
-        """Кандидат понят (стал фактом) — уходит из склада."""
-        if self._candidates.pop(text.normalize(phrase), None) is not None:
-            self._save()
-
-    def candidates(self) -> List[str]:
-        """Кандидаты в порядке прихода (старшие первыми)."""
-        return list(self._candidates)
-
-    def learn(self, relation: Tuple[str, ...], example: str) -> None:
-        """Выучить связь: рождение = повторы двух фраз-свидетелей.
-
-        Рождение связи уже есть встреча в MIN_REPEAT фразах (текущая
-        и свидетель повтора — обе приняты одной проверкой), счёт
-        растёт с каждого нового разбора (reinforce); фраза-свидетель
-        хранится для честной строки «повторилась в «…»». Дубль фразы
-        отсеян раньше (кандидаты не дублируются), разобранная фраза
-        уходит из склада — счёт не накручивается повтором одного
-        высказывания.
-        """
-        key = " ".join(relation)
-        entry = self._relations.get(key)
-        if entry is None:
-            if len(self._relations) >= MAX_RELATIONS:
-                oldest = next(iter(self._relations))
-                del self._relations[oldest]
-            entry = {"count": MIN_REPEAT - 1, "example": ""}
-            self._relations[key] = entry
-        entry["count"] = int(entry["count"]) + 1
-        entry["example"] = text.normalize(example)
-        self._save()
-
-    def reinforce(self, relation: Tuple[str, ...]) -> None:
-        """Разбор фразы известной связью — тоже встреча связи."""
-        entry = self._relations.get(" ".join(relation))
-        if entry is not None:
-            entry["count"] = int(entry["count"]) + 1
-            self._save()
-
-    def list_relations(self) -> List[Tuple[str, ...]]:
-        """Выученные связи списками слов (алфавит — детерминизм)."""
-        return sorted(tuple(key.split()) for key in self._relations)
-
-    def count_relations(self) -> int:
-        """Сколько связей выучено (для «статуса» и проверок)."""
-        return len(self._relations)
-
-    def count_candidates(self) -> int:
-        """Сколько кандидатов ждёт повтора (для «статуса» и проверок)."""
-        return len(self._candidates)
+# Гигиена этапа 257: класс Relations (этап 177) переехал в
+# relationstore.py целиком — ключи, счётчики, потолки и формат
+# файла прежние до байта (переэкспорт выше держит старые вызовы;
+# карточка — docs/части/CODE_MAP_13.md, дополнение — CODE_MAP_19).
 
 
 def fact_key(subject: str, relation: Tuple[str, ...], value: str) -> str:
@@ -433,43 +363,29 @@ def _learn_by_repeat(words: List[str], phrase: str, state: AppState
                      ) -> Optional[Tuple[str, str, str]]:
     """Выучить связь повтором структуры: ответ с пометкой / None.
 
-    Прошлые кандидаты перебираются в порядке прихода: общий строго
-    внутренний кусок (длиннее — главнее) становится связью, ОБЕ
-    фразы-свидетеля становятся фактами, остальные кандидаты той же
-    структуры понимаются задним числом тоже (научение — не только
-    о текущей фразе).
+    Поиск пары — общий кирпичик relationwitness.match (один порядок
+    честности на две дороги этапа 257: предикат ворот stated.reply
+    и запись здесь — задвоения перебора нет; ленивый импорт держит
+    цикл импортов разорванным). Прошлые кандидаты перебираются
+    в порядке прихода: общий строго внутренний кусок (длиннее —
+    главнее) становится связью, ОБЕ фразы-свидетеля становятся
+    фактами, остальные кандидаты той же структуры понимаются
+    задним числом тоже (научение — не только о текущей фразе).
     """
-    relations: Relations = state.relations
-    best: Optional[Tuple[Tuple[str, ...], str, str, str, str, str]] = None
-    for candidate in relations.candidates():
-        other = _words(candidate)
-        if not (MIN_WORDS <= len(other) <= MAX_WORDS):
-            continue
-        if other == words:
-            continue  # дубль фразы: не доказательство повтора (себя)
-        found = segment(words, other)
-        if found is None:
-            continue
-        piece, before, after, other_before, other_after = found
-        subject = " ".join(before)
-        value = " ".join(after)
-        witness_subject = " ".join(other_before)
-        witness_value = " ".join(other_after)
-        if not subject or not value:
-            continue
-        if not witness_subject or not witness_value:
-            continue
-        if subject == witness_subject and value == witness_value:
-            continue  # один и тот же разбор — нового повтора нет
-        if best is None or len(piece) > len(best[0]):
-            best = (piece, candidate, subject, value,
-                    witness_subject, witness_value)
-    if best is None:
+    from . import relationwitness  # лениво: предикат над нами
+
+    found = relationwitness.match(words, state)
+    if found is None:
         return None
-    piece, witness, subject, value, witness_subject, witness_value = best
+    piece, witness, subject, value, other_before, other_after = found
+    witness_subject = " ".join(other_before)
+    witness_value = " ".join(other_after)
+    relations: Relations = state.relations
     relations.learn(piece, witness)
     _store(state, subject, piece, value)
     _store(state, witness_subject, piece, witness_value)
+    # Кандидат-свидетель уходит из склада ПО СВОЕМУ ключу (его и
+    # вернул перебор); текущая фраза — своим (разобрана тоже).
     relations.forget(witness)
     relations.forget(phrase)
     applied = _apply_backlog(state)
