@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from typing import List
 
-from ..core import filefeed, reliability, router, triples
+from ..core import filefeed, mount, reliability, router, triples
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
@@ -157,6 +157,17 @@ def cmd_status(args: str, state: AppState) -> str:
         *(
             ["— {}".format(state and router.status_line(state))]
             if router.status_line(state) else []
+        ),
+        # Этап 255 (столп «Единое ядро», шаг 5 — МОНТАЖ ВЕТВЕЙ):
+        # состав мышления растёт из опыта — принятые способности
+        # песочницы встают ветвями реестра (mount.names). Строка
+        # называет рост состава (нет ветвей опыта — тишина).
+        *(
+            ["— состав мышления: {} ветв{} из моего опыта ({})".format(
+                mount.count(state),
+                "ь" if mount.count(state) == 1 else "ей",
+                ", ".join(state.sandbox.subjects()[:5]))]
+            if mount.count(state) else []
         ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()

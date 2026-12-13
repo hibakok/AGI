@@ -261,6 +261,29 @@ class Sandbox:
         self._ensure()
         return list(self._mounted)
 
+    def mounted_module(self, subject: str) -> Optional[types.ModuleType]:
+        """Модуль принятого кирпичика / None (этап 255 — монтаж ветвей).
+
+        Публичный доступ к принятой способности: ветви мышления
+        (mount.py) отвечают её модулем — теми же текстами sanstext,
+        что ветвь «песочница» сегодня. None — предмет не принят
+        (проверки красные или предмет чужой).
+        """
+        self._ensure()
+        found = self._mounted.get(subject)
+        return found[0] if found else None
+
+    def checks_of(self, subject: str) -> int:
+        """Число зелёных проверок принятого кирпичика (0 — не принят).
+
+        Этап 255: источник ветви способности называет живое число
+        проверок («мой новый кирпичик «X», проверен N проверками») —
+        та же валюта честности, что у ветви «песочница».
+        """
+        self._ensure()
+        found = self._mounted.get(subject)
+        return found[1] if found else 0
+
     def registry_path(self):
         """Путь реестра синтезированных способностей / None (этап 156).
 
