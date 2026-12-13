@@ -311,6 +311,18 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             if lesson is None:
                 return None
             return lesson
+        # Этап 245 (столп «Понимание — данные»): урок разобран
+        # ИЗВЕСТНОЙ связью (established путь этапа 177 — разбор
+        # не меняется), но пара «зона + урок» для ВОПРОСНОГО
+        # ОБОРОТА обязана быть замечена той же точкой правды
+        # (_turn_born): без этого кирпичика вторая пара терялась
+        # (живая проба ДО правки: «оборотов выучено: 0» после двух
+        # полных циклов «вопрос оборотом + урок»). Пустая строка —
+        # ни одна зона не покрывается; текст established не меняется.
+        turn_note = zonelesson.turn_noted(phrase, state)
+        if turn_note:
+            return (heard_relation[0] + " " + turn_note,) \
+                + tuple(heard_relation[1:])
         return heard_relation
     x, y = sides
     key = triples.triple_key(x, y)

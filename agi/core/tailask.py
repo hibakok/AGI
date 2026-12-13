@@ -92,6 +92,13 @@ def tail_question(phrase: str,
     субъекта при связи (дорога relquestion._forward_answer).
     Головы нет, связи нет, знания нет — None (фраза живёт дальше
     по цепочке ветвей, как раньше).
+
+    Этап 245 (столп «Понимание — данные»): ВЫУЧЕННЫЙ оборот
+    («по профессии», рождённый парами вопрос—урок) срезается из
+    головы тем же кирпичиком state.turns.strip — выученная форма
+    работает как врождённое вопросное слово; спрос «пушкин по
+    профессии был кем» разбирается вопросом по связи «был»
+    и отвечает знанием без всякой правки ветвей.
     """
     words = text.normalize(phrase).split()
     while words and words[0] in roleparse.FILLERS:
@@ -103,6 +110,22 @@ def tail_question(phrase: str,
         return None
     index, _word = place
     head = words[:index] + words[index + 1:]
+    stripped = state.turns.strip(head)
+    if stripped is not None:
+        # Этап 245: выученный оборот срезан — и голова после среза
+        # может встать обратным порядком («по профессии кем был
+        # пушкин» -> [был, пушкин] -> реверс [пушкин, был]: связь
+        # «был», субъект «пушкин»): ВЫУЧЕННАЯ форма сама переворачи-
+        # вает порядок головы, как зона этапа 241 реверсует свою.
+        # Врождённые порядки прежние: без среза реверса нет — ветвь
+        # честна своей дороге (порядок — форма, знание — одно),
+        # проверки 236/241 живут.
+        for order in (stripped, list(reversed(stripped))):
+            for subject, relation, _ask in _splits(order, state):
+                answer = relquestion._forward_answer(subject, relation, state)
+                if answer is not None:
+                    return answer
+        return None
     if len(head) < 2:
         return None
     for subject, relation, _ask in _splits(head, state):

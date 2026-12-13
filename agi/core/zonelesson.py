@@ -197,7 +197,7 @@ def heard(phrase: str,
     pair = _waiting_pair(words, state)
     if pair is None:
         return None
-    head, tail, asked = pair
+    head, tail, asked, piece = pair
     # Этап 244 (ревизия 48): субъект и связь — из ГОЛОВЫ УРОКА,
     # в порядке живой речи («кит дышит лёгкими» — субъект «кит»,
     # связь «дышит»): голова ЗОНЫ лишь свидетельствует совпадение
@@ -214,15 +214,76 @@ def heard(phrase: str,
     state.relations.learn((link,), phrase)
     relationlisten._store(state, subject, (link,), value)
     state.relations.forget(phrase)
+    # Этап 245 (столп «Понимание — данные»): урок покрыл голову
+    # зоны с непокрытым куском (форма между субъектом и связью) —
+    # кусок уходит в склад вопросных оборотов (первый свидетель
+    # хранится, второй ДРУГОЙ зоны — рождение, обе пары поняты).
+    turn_note = ""
+    if piece is not None:
+        turn_note = _turn_born(piece, asked, phrase, state)
     note = (" Связь «{}» я поняла сама из вашей пары — вопрос «{}» "
             "и урок «{}» — вывод, не факт."
             .format(link, asked, text.normalize(phrase)))
+    if turn_note:
+        note += " " + turn_note
     return ("Услышал и запомнил урок для вашего вопроса: «{}» — {} — "
             "«{}».{}".format(subject, link, value, note)
             + relationlisten._dispute(state, subject, (link,)),
             "из разговора: вы ответили на «{}» — «{}» — {} — «{}»"
             .format(asked, subject, link, value),
             "скорее уверен")
+
+
+def _turn_born(piece: Tuple[str, ...], asked: str, lesson: str,
+               state: AppState) -> str:
+    """Рождение вопросного оборота из пары: строка пометки / «».
+
+    Кусок — непрерывные слова головы зоны между покрытыми уроком
+    (субъектом и связью), не покрытые хвостом урока: форма, а не
+    содержание. Первый свидетель хранится и ждёт второго (ДРУГОЙ
+    зоны — повтор той же зоны не улика); второй — рождение, ОБЕ
+    пары понимаются (вторая сразу, первая задним числом — как
+    связи понимают прошлых кандидатов). Рождение — вывод, не
+    сказанное человеком: честная пометка в ответе урока. Пустая
+    строка — склад ждёт второго свидетеля (рождение не
+    объявляется до рождения).
+    """
+    born = state.turns.note_pair(piece, asked, text.normalize(lesson))
+    if born is None:
+        return ""
+    first_zone, first_lesson = born
+    state.turns.learn(piece, text.normalize(lesson))
+    return ("Оборот «{}» я поняла сама по двум вашим парам — вопрос "
+            "«{}» и урок «{}» — вывод, не факт; теперь я слышу эту "
+            "форму вопроса без подсказок.".format(
+                " ".join(piece), first_zone, first_lesson))
+
+
+def turn_noted(lesson: str, state: AppState) -> str:
+    """Пара для оборота с дороги ИЗВЕСТНОЙ СВЯЗИ: строка пометки / «».
+
+    Этап 245 (столп «Понимание — данные», вторая дорога урока):
+    урок «гагарин был лётчиком» после вопроса «гагарин по профессии
+    был кем» разбирается УЖЕ ВЫУЧЕННОЙ связью «был»
+    (relationlisten.heard — established путь этапа 177) раньше
+    урока зоны, и без этого кирпичика пара для оборота терялась
+    (живая проба ДО правки: «оборотов выучено: 0» после двух
+    полных циклов). Зовётся stated.reply ПОСЛЕ established:
+    разбор известной связью не должен меняться (ничего не ломает),
+    но пара «зона + урок» для оборота обязана быть замечена той же
+    точкой правды (_turn_born). Пустая строка — ни одна ждущая
+    зона не покрывается уроком с куском.
+    """
+    words = _prepared(lesson)
+    if words is None:
+        return ""
+    pair = _waiting_pair(words, state)
+    if pair is None:
+        return ""
+    _head, _tail, _asked, piece = pair
+    if piece is None:
+        return ""
+    return _turn_born(piece, _asked, lesson, state)
 
 
 def _zone_head(phrase: str) -> Optional[List[str]]:
@@ -354,26 +415,54 @@ def _meaningful(words: List[str]) -> bool:
 
 
 def _waiting_pair(words: List[str], state: AppState
-                  ) -> Optional[Tuple[List[str], List[str], str]]:
-    """Ждущая зона для урока: (голова урока, хвост, фраза зоны) / None.
+                  ) -> Optional[Tuple[List[str], List[str], str,
+                                      Optional[Tuple[str, ...]]]]:
+    """Ждущая зона для урока: (голова урока, хвост, фраза зоны,
+    кусок оборота) / None.
 
     Лучший вопрос среди зон: голова зоны длиннее — вопрос
     специфичнее; при равенстве — спрашиваемая чаще (горячее); при
     равенстве — старше (порядок прихода, детерминизм). Зон без
     пары много — честное молчание. Возврат — голова УРОКА в порядке
-    живой речи и хвост правды за ней (этап 244: спрашиваемое слово
-    зоны в знание не попадает, слово из середины пропущено).
+    живой речи, хвост правды за ней и НЕПОКРЫТЫЙ кусок головы зоны
+    (этап 244: спрашиваемое слово зоны в знание не попадает, слово
+    из середины пропущено; этап 245: непокрытый кусок — кандидат
+    в вопросные обороты, None — матч чистый, прежняя дорога).
+
+    Порядок честности этапа 245 (столп «Понимание — данные»):
+    голова зоны сначала ЧИСТИТСЯ ОТ ВЫУЧЕННОГО ОБОРОТА
+    (state.turns.strip): «пушкин по профессии был кем» с оборотом
+    «по профессии» даёт голову [пушкин, был], и урок «пушкин был
+    писателем» покрывается ПРЕЖНИМ матчем — форма живёт не
+    в позиции, а в самой голове; выученный оборот работает как
+    врождённое вопросное слово. Оборота ещё нет — урок пробуется
+    матчем С КУСКОМ (askforms.near_piece): покрытые субъект
+    и связь остаются в голове урока, непокрытый кусок между ними
+    уходит кандидатом в обороты.
     """
-    best: Optional[Tuple[List[str], List[str], str]] = None
+    from . import askforms  # лениво: strip/near_piece — чистые кирпичики
+
+    best: Optional[Tuple[List[str], List[str], str,
+                          Optional[Tuple[str, ...]]]] = None
     best_mark: Optional[Tuple[int, int, int]] = None
     for index, (asked, count) in enumerate(state.gaps.items()):
-        head = _zone_head(asked)
-        if head is None:
+        zone = _zone_head(asked)
+        if zone is None:
             continue
-        found = _matches_head(words, head)
-        if found is None:
-            continue
-        mark = (len(head), count, -index)
+        stripped = state.turns.strip(zone)
+        if stripped is not None:
+            zone = stripped
+        piece: Optional[Tuple[str, ...]] = None
+        found = _matches_head(words, zone)
+        if found is not None:
+            head, tail = found
+        else:
+            near = askforms.near_piece(words, zone)
+            if near is None:
+                continue
+            head, tail = near[0], near[1]
+            piece = tuple(near[2])
+        mark = (len(zone), count, -index)
         if best_mark is None or mark > best_mark:
-            best, best_mark = (found[0], found[1], asked), mark
+            best, best_mark = (head, tail, asked, piece), mark
     return best

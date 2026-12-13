@@ -40,6 +40,7 @@ from .owngoals import OwnGoals
 from .pending import Pending
 from .reach import Fresh
 from .relationlisten import Relations
+from .askforms import Turns
 from .embed import Embed
 from .sandbox import Sandbox
 from .scripts import Scripts
@@ -152,6 +153,17 @@ class AppState:
         # то, что повторилось между сторонами).
         self.relations = (Relations() if ram
                           else Relations(path=paths.relations_path()))
+        # Склад вопросных оборотов: вопросы-кандидаты и выученные
+        # обороты в data/turns.json (этап 245, столп «Понимание —
+        # данные»): «пушкин по профессии был кем» + «гагарин по
+        # профессии был кем» — общий внутренний кусок «по профессии»
+        # в позиции вопросного слова рождает оборот; третий вопрос
+        # этой формы разбирается сразу. Понимание растёт из опыта
+        # без правки кода (никакого ключевого слова: оборот — то,
+        # что повторилось между сторонами двух вопросов). Склад
+        # переживает перезапуск.
+        self.turns = (Turns() if ram
+                      else Turns(path=paths.turns_path()))
         # Подтверждения цепного вывода: фразы, которые вывод обещал словом
         # («если верно — просто скажите мне: …»), в data/pending.json
         # (этап 178, общий кирпичик для цепного «это»-вывода и цепного
