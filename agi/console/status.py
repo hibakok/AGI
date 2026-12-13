@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from typing import List
 
-from ..core import filefeed, reliability, triples
+from ..core import filefeed, reliability, router, triples
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
@@ -149,6 +149,14 @@ def cmd_status(args: str, state: AppState) -> str:
         *(
             ["— исходы догадки: {}".format(state.outcome.status_line())]
             if state.outcome.signals() else []
+        ),
+        # Этап 254 (столп «Единое ядро», шаг 4 — роутер): порядок
+        # мышления растёт из методстата — уверенное семейство видов
+        # поднимается в своём сегменте, остывшее опускается; строка
+        # называет передвинутые ветви (порядок врождённый — тишина).
+        *(
+            ["— {}".format(state and router.status_line(state))]
+            if router.status_line(state) else []
         ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()
