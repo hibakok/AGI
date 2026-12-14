@@ -169,6 +169,17 @@ def absorb_path() -> Path:
     return data_dir() / "absorb.json"
 
 
+def twin_path() -> Path:
+    """Файл склада поглощаемости: data/twin.json (этап 275).
+
+    Двойник ветви (столп «Поглощение порождением», шаг 1): тихая
+    сверка порождения из нейро-основы с работой ветвей мышления —
+    сколько ответов каждого вида двойник воспроизвёл дословно
+    (см. agi/core/absorbtwin.py).
+    """
+    return data_dir() / "twin.json"
+
+
 def turns_path() -> Path:
     """Файл склада вопросных оборотов: data/turns.json (этап 245).
 

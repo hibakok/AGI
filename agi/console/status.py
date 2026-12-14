@@ -32,7 +32,8 @@ from __future__ import annotations
 
 from typing import List
 
-from ..core import absorb, filefeed, mount, reliability, router, triples
+from ..core import (absorb, absorbtwin, filefeed, mount, reliability,
+                    router, triples)
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
@@ -178,6 +179,14 @@ def cmd_status(args: str, state: AppState) -> str:
         *(
             ["— {}".format(absorb.status_line(state.absorb, state))]
             if absorb.status_line(state.absorb, state) else []
+        ),
+        # Этап 275 (столп «Поглощение порождением», шаг 1 — ДВОЙНИК
+        # ВЕТВИ): тихая сверка порождения из нейро-основы с работой
+        # ветвей — какие виды двойник воспроизводит дословно (нет —
+        # тишина, как у всех мер: порождение порядок ещё не держит).
+        *(
+            ["— {}".format(absorbtwin.status_line(state.twin))]
+            if absorbtwin.status_line(state.twin) else []
         ),
         "— целей в списке: {} (незавершённых: {})".format(
             state.goals.count(), state.goals.open_count()

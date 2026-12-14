@@ -43,6 +43,7 @@ from .reach import Fresh
 from .relationlisten import Relations
 from .askforms import Turns
 from .absorb import PredictStore
+from .absorbtwin import TwinStore
 from .embed import Embed
 from .sandbox import Sandbox
 from .scripts import Scripts
@@ -211,6 +212,18 @@ class AppState:
         # перечитывается каждый оборот (письменности порядка нет).
         self.absorb = (PredictStore() if ram
                       else PredictStore(path=paths.absorb_path()))
+        # Склад поглощаемости: дословные воспроизведения ответов
+        # ветвей порождением из нейро-основы в data/twin.json
+        # (этап 275, столп «Поглощение порождением» — шаг 1 «двойник
+        # ветви», открыт ревизией 75 «Критического разбора»): двойник
+        # тихо проходит порождением от хвоста своей прошлой речи
+        # и сверяет ПОСЛЕДОВАТЕЛЬНОСТЬ смысловых слов с настоящим
+        # ответом ветви; сколько ответов каждого вида воспроизведено
+        # дословно — копится по видам. Зеркало, не руль: ответы
+        # не меняются, мера растёт тихо — материал будущих шагов
+        # столпа (первая ветвь, чью работу порождение заберёт).
+        self.twin = (TwinStore() if ram
+                     else TwinStore(path=paths.twin_path()))
         # Список прочитанных файлов опыта: «имя -> размер, время правки»
         # в data/feed.json (этап 70 docs/ROADMAP.md, ступень R6 — шаг 1:
         # файл, положенный в папку опыта data/опыт без команды, сам

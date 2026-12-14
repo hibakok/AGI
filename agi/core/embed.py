@@ -316,15 +316,20 @@ class Embed:
         """
         embedtext.hear_words(self, words)
 
-    def foresee(self, context: List[str]) -> List[str]:
-        """Прогноз следующих слов по контексту речи: [слово, …] ≤ TOP.
+    def foresee(self, context: List[str],
+                limit: int = TOP) -> List[str]:
+        """Прогноз следующих слов по контексту речи: [слово, …] ≤ limit.
 
         Кандидаты — слова, встречавшиеся после контекстных слов (индекс
         продолжений); каждый меряется скалярным произведением скрытого
         слоя (среднее векторов контекста — двигателем) с его выходным
-        вектором. Итог — топ TOP; при равенстве — алфавит (детерми-
+        вектором. Итог — топ limit (по умолчанию TOP — все прежние
+        вызовы побитовы); при равенстве — алфавит (детерми-
         низм). Пустой контекст или словарь — пустой список: честное
-        молчание, а не выдумка.
+        молчание, а не выдумка. Параметр limit — двойнику ветви
+        (этап 275, absorbtwin.walk): проходу порождения нужен весь
+        ранжированный список, повторы срезает сам (урок порождения
+        этапа 190: потолок топ-3 режет свежие слова и душит проход).
         """
         hidden = self._trainer.hidden(self, context)
         if hidden is None:
@@ -338,7 +343,7 @@ class Embed:
                 votes[other] = sum(one * two
                                    for one, two in zip(hidden, row))
         ranked = sorted(votes.items(), key=lambda item: (-item[1], item[0]))
-        return [word for word, _score in ranked[:TOP]]
+        return [word for word, _score in ranked[:limit]]
 
     def _note_surprise(self, guess: List[str], words: List[str]) -> None:
         """Копит удивление нейро-основы: слова непредсказанной реплики (этап 182).

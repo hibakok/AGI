@@ -82,7 +82,8 @@ def repl_learn(phrase: str, state) -> tuple:
     был один на всех. Возвращает (ответ, причина, уверенность).
     """
     from agi.console import repl
-    from agi.core import (anaphora, answerkind, embedspeak, mind)
+    from agi.core import (absorbtwin, anaphora, answerkind, embedspeak,
+                          mind)
 
     state.counters.bump("фразы")
     # Этап 258 (столп «Понимание — данные», анафора): тот же протокол
@@ -116,6 +117,11 @@ def repl_learn(phrase: str, state) -> tuple:
         reason += anaphora.reason_note(resolved[1], resolved[2])
     state.outcome.note(phrase, answerkind.kind(reason),
                        embedspeak.carried(reply))
+    # Этап 275 (столп «Поглощение порождением», шаг 1 — двойник
+    # ветви): та же точка живого оборота, что в repl.turn (путь
+    # один на всех) — тихая сверка порождения с ответом ветви
+    # ДО учёбы ответа (анти-самоэхо этапа 200).
+    absorbtwin.note(state, answerkind.kind(reason), reply)
     state.embed.own.done(reply, selfguess)
     state.embed.branch.done(reason, branchguess)
     if mind.no_answer(reason):

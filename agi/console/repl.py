@@ -45,8 +45,8 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import (answerkind, anaphora, embedspeak, filefeed, mind,
-                    slowmap)
+from ..core import (absorbtwin, answerkind, anaphora, embedspeak,
+                    filefeed, mind, slowmap)
 from ..core.state import AppState
 from . import commands, learn, reader, remind, ui
 from .reflection import (  # гигиена этапа 173: тексты моментов — в reflection.py
@@ -340,6 +340,16 @@ def turn(text: str, state: AppState):
         # догадка отступает только на фразах, где промах уже есть.
         state.outcome.note(text, answerkind.kind(reason),
                            embedspeak.carried(reply))
+        # Этап 275 (столп «Поглощение порождением», шаг 1 — ДВОЙНИК
+        # ВЕТВИ): тихая сверка порождения с работой ответившей ветви.
+        # Двойник проходит порождением от хвоста своей ПРОШЛОЙ речи
+        # и меряет, воспроизводит ли он последовательность смысловых
+        # слов настоящего ответа, — ДО учёбы этого ответа (анти-самоэхо
+        # этапа 200: ответ оборота не может сверять сам себя). Зеркало,
+        # не руль: ответ не меняется, копится поглощаемость вида —
+        # материал будущих шагов столпа (ветвь, чей ответ порождение
+        # доказанно воспроизводит, уступает ему место).
+        absorbtwin.note(state, answerkind.kind(reason), reply)
         # Этап 172 + 187: ответ построен — сверка прогноза модели себя
         # со словами реально сказанного и учёба (мера растёт тихо,
         # ответ не меняет). Прогноз мог быть пуст (мало опыта) —
