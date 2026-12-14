@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agi.core.embed import Embed, TOP  # noqa: E402
-from agi.core import embedwords  # noqa: E402
+from agi.core import embedrank, embedwords  # noqa: E402
 
 
 def _jump_forecast(model, context, limit=TOP):
@@ -55,7 +55,7 @@ def _jump_forecast(model, context, limit=TOP):
         near = embedwords.neighbors(model, word, 5)
         if near:
             sources.extend(near)
-    return embedwords._ranked(model, context, sources, limit)
+    return embedrank._ranked(model, context, sources, limit)
 
 
 def _recorded_hear(records):

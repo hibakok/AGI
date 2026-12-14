@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agi.core.embed import Embed, TOP  # noqa: E402
-from agi.core import embedwords  # noqa: E402
+from agi.core import embedrank, embedwords  # noqa: E402
 
 
 def _window(model, ctx):
@@ -79,7 +79,7 @@ def measure_jump_empty(model, ctx, limit=TOP):
         near = embedwords.neighbors(model, word, 5)
         if near:
             sources.extend(near)
-    return embedwords._ranked(model, ctx, sources, limit)
+    return embedrank._ranked(model, ctx, sources, limit)
 
 
 MEASURES = (
