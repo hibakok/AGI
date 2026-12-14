@@ -336,6 +336,31 @@ class World:
                         answer += ", открылся {}".format(self.layout.effect)
                     return answer
             return "не могу: тут нет предмета"
+        # Этап 270 (игра-эксперимент, столп «Открытый автономный опыт» —
+        # шаг 3): действие «брось» — честная симметрия «возьми». Без
+        # него контрольная группа эксперимента невозможна: проверить
+        # догадку «лаз появляется, только когда оба предмета вместе»
+        # может только партия, где предмет НАМЕРЕННО выпущен. Бросок
+        # кладёт предмет в текущую клетку (обратная сторона подъёма),
+        # эффект пары гаснет честно по правилу «все предметы в руках»:
+        # не в руках — эффекта нет. Бросать можно только из рук
+        # (голоса пустых рук — «не могу: у меня нет этого»).
+        if "брось" in action or "выпусти" in action:
+            for name in self.layout.marks:
+                if name in action and self.held[name]:
+                    self.held[name] = False
+                    self.items.append((name, self.position))
+                    answer = "выпустил {}".format(name)
+                    if not all(self.held[one] for one in self.layout.marks):
+                        # эффект пары держится только полными руками —
+                        # мир честно отвечает, что явление погасло
+                        answer += ", {} пропал".format(self.layout.effect)
+                    return answer
+            held_names = [name for name in self.layout.marks
+                          if self.held[name]]
+            if held_names:
+                return "не могу: у меня нет этого"
+            return "не могу: руки пусты"
         return "не понимаю: {}".format(action)
 
     def finished(self) -> bool:

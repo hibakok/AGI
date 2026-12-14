@@ -77,10 +77,19 @@ def practice(state: AppState) -> Optional[str]:
     (материал, не экзамен — как у всех тихих потоков); инвариант
     концепций жив: летопись, тройки и общие счётчики растут только
     от ВСТРЕЧИ с человеком (свежая программа не врёт «я училась»).
+    Этап 270 (игра-эксперимент, столп «Открытый автономный опыт» —
+    шаг 3): после живой серии в каждом мире Агни сам СТАВИТ
+    ЭКСПЕРИМЕНТ над своей догадкой о мире (experiments.run — пара
+    партий «несу оба предмета» / «бросаю запасной»): проверка
+    перестаёт быть пассивным накоплением свидетелей, рост идёт
+    из ЗАМЫСЛА — тех самых контрсостояний, которых повторение
+    пути не рождает. Строки исходов дописываются к баннеру
+    практики (гипотезы нет — тишина).
     Возвращает готовую строку баннера: сколько партий, сколько
     победами, лучший путь; миров нет — None (тишина).
     """
-    from ..worlds import insights_game, player as player_module, registry
+    from ..worlds import experiments, insights_game
+    from ..worlds import player as player_module, registry
     from . import embedgame
 
     worlds = list(registry.WORLDS)
@@ -136,4 +145,11 @@ def practice(state: AppState) -> Optional[str]:
         if best is not None:
             line += ", лучший путь — {} {}".format(
                 best, plural(best, "ход", "хода", "ходов"))
-    return line + "."
+    line += "."
+    # Этап 270 (игра-эксперимент): после серии — эксперимент над догадкой
+    # в каждом мире (строки исходов; гипотезы нет — тишина). Опыт
+    # эксперимента пишется игроку его же note_game внутри run.
+    experiment_lines = experiments.lines(state)
+    if experiment_lines:
+        line += "\n" + "\n".join(experiment_lines)
+    return line

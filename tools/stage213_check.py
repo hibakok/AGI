@@ -59,10 +59,18 @@ def check_practice() -> None:
     line = autonomy.practice(state)
     games_after = state.player.games
     worlds = len(registry.WORLDS)
-    expect("практика: игр сыграно SERIES на каждый мир",
-           games_after - games_before == player_module.SERIES * worlds,
-           "было {}, стало {}, миров {}".format(
-               games_before, games_after, worlds))
+    # Этап 270 (игра-эксперимент, намеренная смена поведения — та же
+    # философия потолка): после серии Агни проверяет догадку о мире
+    # парой партий (при находке): потолок стал «серия + пара
+    # эксперимента» на мир. Обновлено тем же шагом, что и код этапа
+    # (прецедент — обновление проверок 263 этапом 264).
+    experiment_cap = 2 * worlds
+    expect("практика: игр сыграно SERIES на каждый мир (+ пара эксперимента при находке)",
+           player_module.SERIES * worlds
+           <= games_after - games_before
+           <= player_module.SERIES * worlds + experiment_cap,
+           "было {}, стало {}, миров {}, потолок эксперимента {}".format(
+               games_before, games_after, worlds, experiment_cap))
     expect("практика: старт кормит нейро-основу (гарантия этапа 216)",
            state.embed.words() > words_before
            and state.embed.sense_count() > 0
