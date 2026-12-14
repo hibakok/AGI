@@ -95,7 +95,10 @@ def repl_learn(phrase: str, state) -> tuple:
     resolved = anaphora.resolve(phrase, state)
     if resolved is not None:
         phrase = resolved[0]
-    anaphora.note(phrase, state)
+    # Этап 273: note видит и РЕШЕНИЕ оборота — «они»-класс предметом
+    # разговора не живёт (нить остаётся на том, кто представил класс);
+    # тот же протокол, что у живой реплики (repl.turn).
+    anaphora.note(phrase, state, resolved)
     # Этап 233 (столп «Ученик мышления»): исход прошлого ответа читается
     # ДО мышления, ответ учитывается ПОСЛЕ — тот же порядок, что у живой
     # реплики (repl.turn), путь один на всех.
