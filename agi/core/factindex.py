@@ -80,8 +80,9 @@ FormEntry = Tuple[str, str]
 
 def _build(memory: Memory) -> Tuple[Dict[str, ExactEntry],
                                     Dict[str, ExactEntry],
+                                    Dict[str, List[FormEntry]],
                                     Dict[str, List[FormEntry]]]:
-    """Один проход по фактам -> (точный индекс, индекс субъектов, индекс форм).
+    """Один проход по фактам -> (точный, субъекты, формы, краткие формы).
 
     Строится из memory.items() — тот же алфавитный порядок, что
     у линейных сканов: первый кандидат индексов равен первому
@@ -93,6 +94,7 @@ def _build(memory: Memory) -> Tuple[Dict[str, ExactEntry],
     exact: Dict[str, ExactEntry] = {}
     subjects: Dict[str, ExactEntry] = {}
     forms: Dict[str, List[FormEntry]] = {}
+    briefs: Dict[str, List[FormEntry]] = {}
     for key, value in memory.items():
         normalized = text.normalize(key)
         if normalized:
@@ -105,11 +107,19 @@ def _build(memory: Memory) -> Tuple[Dict[str, ExactEntry],
             concepts = [normalized] if normalized else []
         for concept in concepts:
             forms.setdefault(morph.stem(concept), []).append((key, value))
-    return exact, subjects, forms
+            # Этап 267: корзина кратких форм — понятие кладётся в корзину
+            # brief_basket («кит», «море»), чтобы падежные формы из запроса
+            # («кита», «китам», «моря») находили его: корень stem их не
+            # сводит (остаток короче MIN_STEM), а корзина — сводит.
+            basket = morph.brief_basket(concept)
+            if basket is not None:
+                briefs.setdefault(basket, []).append((key, value))
+    return exact, subjects, forms, briefs
 
 
 def _index(memory: Memory) -> Tuple[Dict[str, ExactEntry],
                                     Dict[str, ExactEntry],
+                                    Dict[str, List[FormEntry]],
                                     Dict[str, List[FormEntry]]]:
     """Индекс фактов памяти (кэш по версии: не менялась — тот же).
 
@@ -159,10 +169,21 @@ def form_candidates(memory: Memory, word: str) -> List[FormEntry]:
     скан пропускал — «точное совпадение — дело точного поиска»;
     вызывающий фильтрует его сам (form_key), здесь корзина целиком.
     Пустое слово — пустой список (морфология честно молчит).
+    Этап 267: к корзине корня добавляется корзина кратких форм
+    (brief_basket: «кита» -> «кит», «моря» -> «мор»), когда у слова
+    есть корзина: порядок — сперва корень, за ним краткие; алфавит
+    ключей внутри каждой корзины цел.
     """
     if not word:
         return []
-    return list(_index(memory)[2].get(morph.stem(word), ()))
+    entries = list(_index(memory)[2].get(morph.stem(word), ()))
+    basket = morph.brief_basket(word)
+    if basket is not None:
+        seen_keys = {key for key, _value in entries}
+        for key, value in _index(memory)[3].get(basket, ()):
+            if key not in seen_keys:
+                entries.append((key, value))
+    return entries
 
 
 def drop_cache(memory: Memory) -> None:

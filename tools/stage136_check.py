@@ -44,7 +44,14 @@ def _scan_exact(memory, word):
 
 
 def _scan_form(memory, word):
-    """Линейный скан подбора формы (как form_key до этапа 136)."""
+    """Линейный скан подбора формы (как form_key до этапа 136).
+
+    Этап 267: скан честно повторяет и корзину кратких форм (brief),
+    которая вошла в form_candidates: «рифом» находит «риф» второй
+    дорогой сличения (корень stem их не сводит). Проверка
+    эквивалентности — про индекс против скана, а не про старое
+    поведение, поэтому скан расширен той же дорогой.
+    """
     from agi.core import morph, text, triples
 
     candidates = []
@@ -53,7 +60,7 @@ def _scan_form(memory, word):
             continue
         sides = triples.parse(key, value)
         concept = sides[0] if sides is not None else text.normalize(key)
-        if morph.alike(concept, word):
+        if morph.alike(concept, word) or morph.brief(concept, word):
             candidates.append(key)
     return candidates[0] if len(candidates) == 1 else None
 
