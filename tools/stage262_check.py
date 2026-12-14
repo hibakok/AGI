@@ -71,12 +71,19 @@ def check_no_garbage_relation() -> None:
     _say("красное море глубокое", state)
     expect("262-мусор: связь «море» не рождается",
            ("море",) not in state.relations.list_relations())
-    expect("262-мусор: обе фразы живут кандидатами",
-           "красное море тёплое" in state.relations.candidates()
-           and "красное море глубокое" in state.relations.candidates())
-    expect("262-мусор: факт мусорным путём не пишется",
-           state.memory.get_fact("красное море глубокое") is None
-           and state.memory.get_fact("красное глубокое") is None)
+    # ЭТАП 265 (намеренная смена поведения, прецедент — обновление
+    # проверки 263 этапом 264): пара свойств ЗНАКОМОЙ группы живёт
+    # ЗНАНИЕМ свойств (predicatehear.subject_witness: тройка знакомит
+    # группу — свидетель предмета), не кандидатом склада: фраза
+    # получила ответ, и гигиена этапа 177 честно забывает кандидата.
+    # Суть этапа 262 цела: мусорная связь «море» не рождается.
+    expect("262-мусор: обе фразы живут знанием свойств (этап 265)",
+           state.memory.get_fact("красное море тёплое") == "тёплое"
+           and state.memory.get_fact("красное море глубокое")
+           == "глубокое")
+    expect("262-мусор: разорванных субъектов нет",
+           state.memory.get_fact("красное глубокое") is None
+           and state.memory.get_fact("красное тёплое") is None)
     expect("262-нить: группа держится после пары",
            state.thread.last() == "красное море")
     # Новые группы не рвутся: мусорной связи нет — разбора
@@ -86,15 +93,18 @@ def check_no_garbage_relation() -> None:
            state.memory.get_fact("чёрное море штормовое") is None)
     expect("262-разрыв групп: связь «море» так и не родилась",
            ("море",) not in state.relations.list_relations())
-    # Пара через местоимение (нить этапа 261 даёт настоящую группу).
+    # Пара через местоимение (нить этапа 261 даёт настоящую группу):
+    # ЭТАП 265 — разрешённая фраза о знакомой группе пишется знанием
+    # свойства ЦЕЛИКОМ (ключ-группа), мусорная связь не рождается.
     pronoun = _fresh()
     _say("красное море это море", pronoun)
     _say("красное море тёплое", pronoun)
     _say("оно глубокое", pronoun)
     expect("262-местоимение: мусор через анафору не рождается",
            ("море",) not in pronoun.relations.list_relations()
-           and "красное море глубокое" in pronoun.relations.candidates()
-           and pronoun.memory.get_fact("красное море глубокое") is None)
+           and pronoun.memory.get_fact("красное море глубокое")
+           == "глубокое"
+           and pronoun.memory.get_fact("красное глубокое") is None)
 
 
 def check_group_subject_relation() -> None:
@@ -137,8 +147,12 @@ def check_thread_group_source() -> None:
     _say("красное море глубокое", state)
     expect("262-нить-источник: мусорная связь не рождается",
            ("море",) not in state.relations.list_relations())
-    expect("262-нить-источник: факт о группе не пишется мусором",
-           state.memory.get_fact("красное море глубокое") is None)
+    # ЭТАП 265 (намеренная смена поведения): группа, знакомая СВЯЗЬЮ
+    # (ключ факта «красное море находится в египте» — свидетель
+    # предмета), свойством живёт знанием — не мусорной связью.
+    expect("262-нить-источник: свойство группы знанием (этап 265)",
+           state.memory.get_fact("красное море глубокое") == "глубокое"
+           and state.memory.get_fact("красное глубокое") is None)
 
 
 def check_classic_pairs_intact() -> None:
