@@ -168,13 +168,31 @@ def _portion_parts(portion: str,
     или связь-глагол «X R Y» (выученная связь). Ни то ни другое —
     None: порция без сторон не рождает ключа причины. Порядок —
     тот же, что у выслушивания: тройка главнее (знание этапа 57).
+
+    Этап 271 (ревизия 71, живая проба ДО кода — tools/
+    probe271_before.py): прямое высказывание причины бесхвостой
+    связи («камень падает потому что земля тянет» при выученной
+    связи «падает») молча терялось — parse_known требует НЕПУСТОЕ
+    значение, а зона-путь той же причины («почему камень падает»
+    → «потому что земля тянет») уже понимал пустое значение
+    кирпичиком _relation_sides_state. Асимметрия двух дорог одного
+    контура обучения закрыта: порция бесхвостой связи разбирается
+    тем же кирпичиком, значение — честная пустая строка (та же
+    валюта, что у cause_question/hear_bare). Требования 2/3 цели:
+    пользователь не обязан «добывать» причину вопросом — прямое
+    высказывание учит с первой встречи.
     """
     sides = _triple_sides(portion)
     if sides is not None:
         x, y = sides
         return x, (triples.LINK,), y
     words = text.normalize(portion).split()
-    return relationlisten.parse_known(words, state.relations)
+    known = relationlisten.parse_known(words, state.relations)
+    if known is not None:
+        return known
+    # Этап 271: бесхвостая связь («камень падает») — значение пусто,
+    # разбор тем же кирпичиком, каким зона-путь понимал её всегда.
+    return _relation_sides_state(words, state)
 
 
 def _triple_sides(portion: str) -> Optional[Tuple[str, str]]:
@@ -203,17 +221,33 @@ def _triple_sides(portion: str) -> Optional[Tuple[str, str]]:
 
 def cause_key(subject: str, relation: Tuple[str, ...],
               value: str, reason: str) -> str:
-    """Ключ знания причины: «X R Y потому что Z»."""
-    return " ".join([text.normalize(subject), " ".join(relation),
-                     text.normalize(value), CAUSE_MARKS[0],
-                     text.normalize(reason)])
+    """Ключ знания причины: «X R Y потому что Z».
+
+    Этап 271: значение бывает ПУСТЫМ (бесхвостая связь «камень
+    падает») — пустая строка в ключ не входит вовсе («камень
+    падает потому что …», без двойного пробела), как hear_bare
+    всегда писал зона-путь: одна валюта ключа на обе дороги.
+    """
+    parts = [text.normalize(subject), " ".join(relation)]
+    if value:
+        parts.append(text.normalize(value))
+    parts.extend([CAUSE_MARKS[0], text.normalize(reason)])
+    return " ".join(parts)
 
 
 def _portion_key(subject: str, relation: Tuple[str, ...],
                  value: str) -> str:
-    """Ключ факта порции: «X R Y» (та же дорога, что всегда)."""
+    """Ключ факта порции: «X R Y» (та же дорога, что всегда).
+
+    Этап 271: пустое значение (бесхвостая связь) даёт ключ «X R» —
+    ключ связи без значения, как fact_key связей всегда писал бы;
+    факт пишется СВОИМ ключом, значение факта — пустая строка
+    (глагол без дополнения: «камень падает» — честно пусто).
+    """
     if tuple(relation) == (triples.LINK,):
         return triples.triple_key(subject, value)
+    if not value:
+        return " ".join([text.normalize(subject), " ".join(relation)])
     return relationlisten.fact_key(subject, relation, value)
 
 
@@ -246,14 +280,22 @@ def heard(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         state.memory.set_fact(_portion_key(subject, relation, value),
                               value, factkind.TALK)
     link = " ".join(relation)
-    shown = ("Услышала причину: «{}» — {} — «{}» — потому что «{}». "
+    # Этап 271: пустое значение (бесхвостая связь) не печатается —
+    # «Услышала причину: «камень» — падает — потому что «…»»,
+    # тот же показ, каким hear_bare всегда отвечал зона-пути.
+    shown_value = " — «{}»".format(value) if value else ""
+    shown = ("Услышала причину: «{}» — {}{} — потому что «{}». "
              "Причину запомнила; утверждение — знанием."
-             .format(subject, link, value, reason))
+             .format(subject, link, shown_value, reason))
     if again:
         shown = "Причину «{} — {} — {}» я уже слышала — повтор." \
             .format(subject, link, value)
-    reason_note = ("из разговора: причина «{}» для «{} {} {}»"
-                   .format(reason, subject, link, value))
+    # Этап 271: пустое значение не входит в показ причины ответа —
+    # «для „камень падает“», без хвостового пробела.
+    shown_portion = " ".join(
+        part for part in (subject, link, value) if part)
+    reason_note = ("из разговора: причина «{}» для «{}»"
+                   .format(reason, shown_portion))
     return shown, reason_note, "скорее уверен"
 
 
@@ -330,14 +372,21 @@ def cause_reply(phrase: str,
     subject, relation, value = asked
     # Ключ причины зависит от хвоста: перебор причин памяти по префиксу
     # «X R Y потому что» — причина любая, первая по порядку склада.
-    prefix = " ".join([text.normalize(subject), relation,
-                       text.normalize(value), CAUSE_MARKS[0]])
+    # Этап 271: значение ПУСТО (бесхвостая связь) в префикс не входит —
+    # ключ причины писался той же валюотой (cause_key этапа 271),
+    # двойной пробел не ищется вовсе.
+    parts = [text.normalize(subject), relation]
+    if value:
+        parts.append(text.normalize(value))
+    prefix = " ".join(parts + [CAUSE_MARKS[0]])
     found = _lookup_cause(prefix, state)
     if found is None:
         return None
     reason_value, reason_key = found
-    answer = ("Почему «{}» — {} — «{}» — потому что «{}» (из разговора)."
-              .format(subject, relation, value, reason_value))
+    # Этап 271: пустое значение не печатается — показ hear_bare.
+    shown_value = " — «{}»".format(value) if value else ""
+    answer = ("Почему «{}» — {}{} — потому что «{}» (из разговора)."
+              .format(subject, relation, shown_value, reason_value))
     return answer, "причина из разговора: {}".format(reason_key), \
         "скорее уверен"
 

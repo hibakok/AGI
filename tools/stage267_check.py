@@ -114,8 +114,19 @@ def check_basket_brick() -> None:
            morph.brief_basket("кот") != morph.brief_basket("код")
            and morph.brief_basket("котёл") == "котёл",
            "кот/код/котёл")
-    expect("267-корзина: вырожденная основа не трогается",
-           morph.brief_basket("оса") is None, "оса")
+    # Этап 271 (намеренная смена контракта, прецедент 263->264):
+    # вырожденные основы из 2 букв живут своей корзиной «~ос»
+    # (probe271_before: «осы» теряли знание «оса» молча); чужие
+    # вырожденные НЕ сливаются — «оса» и «осы» вместе, «осёл»
+    # отдельно, обрывки молчат.
+    expect("267-корзина: вырожденные — одна корзина (этап 271)",
+           morph.brief_basket("оса") == morph.brief_basket("осы")
+           and morph.brief_basket("оса") is not None,
+           "{}/{}".format(morph.brief_basket("оса"),
+                          morph.brief_basket("осы")))
+    expect("267-корзина: чужие вырожденные врозь (этап 271)",
+           morph.brief_basket("осёл") != morph.brief_basket("оса")
+           and morph.brief_basket("я") is None, "осёл/оса/я")
 
 
 def check_index_basket() -> None:
