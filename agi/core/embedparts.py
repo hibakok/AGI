@@ -123,7 +123,8 @@ def wire_save(model) -> None:
                     model.space.pack(),
                     model.echo.pack(),
                     model.sspace.pack(),
-                    model._posw)
+                    model._posw,
+                    model._nexts)
 
 
 def wire_load(model, dim: int, vocab_cap: int,
@@ -154,6 +155,9 @@ def wire_load(model, dim: int, vocab_cap: int,
     model._vec_in = data["vec_in"]
     model._vec_out = data["vec_out"]
     model._follows = data["follows"]
+    # Индекс преемников (этап 276): старый файл без поля читается
+    # пустым индексом — хранилище уже проверило формат (_pairs).
+    model._nexts = data["nexts"]
     model._hits = data["hits"]
     model._tried = data["tried"]
     model._total = data["total"]

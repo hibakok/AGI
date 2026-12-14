@@ -22,6 +22,8 @@ from __future__ import annotations
 import math
 from typing import List, Optional
 
+from . import embednext
+
 # Размерность векторов: та же константа, что у модели (embed.DIM);
 # двигатель — единственный потребитель математикой, размерность
 # передаётся моделью при создании шага (число хранится в одном
@@ -352,10 +354,9 @@ class Trainer:
                 if total > 1e-9:
                     model._posw = [value / total
                                    for value in model._posw]
-        # Индекс продолжений: кандидаты прогноза из реальной речи.
-        for word in known:
-            row = model._follows.setdefault(word, {})
-            row[target] = row.get(target, 0) + 1
+        # Индексы пар опыта: продолжения (этап 179) и преемники —
+        # переход «слово -> следующее слово» (этап 276, embednext).
+        embednext.note(model, known, target)
 
     def hidden(self, model, context: List[str]) -> Optional[List[float]]:
         """Скрытый слой: ВЗВЕШЕННОЕ среднее входных векторов слов окна.
