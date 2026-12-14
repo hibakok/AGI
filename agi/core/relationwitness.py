@@ -31,9 +31,10 @@ tools/probe257_before.py): разрыв, который не видела ни �
   значение свидетеля); чистый предикат, ничего не пишет;
 - match(слова, state) -> разбор-пары / None — один поиск
   на две дороги (ворота и запись в relationlisten._learn_by_
-  repeat): (связь, ключ кандидата, субъект, значение, слова
-  свидетеля ДО, слова ПОСЛЕ); дубль фразы и одинаковые стороны
-  — не свидетель; «?»-расспрос и «не» не разбираются вовсе;
+  repeat): (связь свежей фразы, связь свидетеля, ключ кандидата,
+  субъект, значение, слова свидетеля ДО, слова ПОСЛЕ); дубль
+  фразы и одинаковые стороны — не свидетель; «?»-расспрос
+  и «не» не разбираются вовсе;
 - subject_witness(фраза, state) -> bool (этап 259) — свидетель
   подлежащего: правдоподобный ПЕРВЫЙ урок новой связи о предмете,
   о котором уже есть знание, при хрупком сигнале мнения в хвосте
@@ -143,7 +144,7 @@ def witness(words: List[str], state: "AppState"
     found = match(words, state)
     if found is None:
         return None
-    _piece, _candidate, subject, value, other_before, other_after = found
+    _piece, _piece_other, _candidate, subject, value, other_before, other_after = found
     return (subject, value, " ".join(other_before),
             " ".join(other_after))
 
@@ -199,9 +200,14 @@ def match(words: List[str], state: "AppState"
     «красное море граничит с египтом» + «красное море граничит
     с суданом» -> связь «граничит с», субъект «красное море»
     (до этапа — мусор «море граничит с» с субъектом «красное»).
+
+    ЭТАП 269 (формы глагола в повторе структуры): кусок несёт
+    СВОИ слова в каждой фразе (piece — свежей, piece_other —
+    свидетеля: «дышат» у китов, «дышит» у кита), возвращаемый
+    кортеж дополнен piece_other сразу за piece.
     """
     head = group_head(words, state)
-    best: Optional[Tuple[Tuple[str, ...], str, str, str, str]] = None
+    best: Optional[Tuple[Tuple[str, ...], Tuple[str, ...], str, str, str, str]] = None
     for candidate in state.relations.candidates():
         other = _words(candidate)
         if not (MIN_WORDS <= len(other) <= MAX_WORDS):
@@ -211,7 +217,7 @@ def match(words: List[str], state: "AppState"
         found = segment(words, other, head, group_head(other, state))
         if found is None:
             continue
-        piece, before, after, other_before, other_after = found
+        piece, piece_other, before, after, other_before, other_after = found
         subject = " ".join(before)
         value = " ".join(after)
         witness_subject = " ".join(other_before)
@@ -223,12 +229,12 @@ def match(words: List[str], state: "AppState"
         if subject == witness_subject and value == witness_value:
             continue  # один и тот же разбор — нового повтора нет
         if best is None or len(piece) > len(best[0]):
-            best = (piece, candidate, subject, value,
+            best = (piece, piece_other, candidate, subject, value,
                     witness_subject, witness_value)
     if best is None:
         return None
-    piece, candidate, subject, value, witness_subject, witness_value = best
-    return (piece, candidate, subject, value,
+    piece, piece_other, candidate, subject, value, witness_subject, witness_value = best
+    return (piece, piece_other, candidate, subject, value,
             witness_subject.split(), witness_value.split())
 
 

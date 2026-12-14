@@ -115,7 +115,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from . import relatenegate, roleparse, text
+from . import morph, relatenegate, roleparse, text
 # Гигиена этапов 250–251 (потолок 500 строк, прецедент — деление
 # statetalk тем же шагом): тексты ответов связей живут в core/
 # reltalk.py; вызовы ниже — делегаты (имена продолжают работать
@@ -188,8 +188,8 @@ def _speakable(words: List[str]) -> bool:
 
 def segment(words: List[str], other: List[str], head: int = 0,
             other_head: int = 0
-            ) -> Optional[Tuple[Tuple[str, ...], List[str], List[str],
-                                List[str], List[str]]]:
+            ) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...],
+                                List[str], List[str], List[str], List[str]]]:
     """Общий строго внутренний кусок двух фраз: (связь, 4 стороны) / None.
 
     Кусок — наибольший общий непрерывный отрезок слов, который
@@ -225,25 +225,54 @@ def segment(words: List[str], other: List[str], head: int = 0,
     КОНЧАЮЩАЯСЯ на «не», — ФАНТОМ («кот не ест мясо» давала сторону
     «кот не»): разбор отбрасывается — «не» перед куском полярность
     фразы, не часть субъекта; «не»-повтор связью не учит.
+
+    ЭТАП 269 (столп «Понимание — данные», живая проба ДО кода —
+    tools/probe269_before.py; честный остаток ревизии 68): сличение
+    слов общего куска допускает ФОРМЫ ГЛАГОЛА (morph.conjugate:
+    общий префикс-основа + спряжённые хвосты «дышит»/«дышат»,
+    «живёт»/«живут»). До этапа точное равенство слов рвало пару:
+    «акула дышит жабрами» + «киты дышат лёгкими» не рождали связь
+    «дышит» (урок падал в мнение с мусорным предметом), а пара
+    «кит живёт в океане» + «они живут в океане» рождала МУСОРНУЮ
+    связь «в» с глаголом в субъекте («они живут» — факт писался
+    в память). Теперь сличение слов — равенство ИЛИ conjugate;
+    кусок возвращается ДВУМЯ формами: словами каждой фразы
+    («дышит» у свидетеля-кита, «дышат» у свежих китов), обе фразы
+    пишутся фактами со СВОИМИ глаголами (глагол уходит из субъекта:
+    «киты» + «дышат» + «жабрами» и «кит» + «дышит» + «лёгкими»).
+    Честные границы: conjugate НЕ сводит существительные (падежные
+    хвосты — гласные, alike их слушает), усечения основы и супплетивы
+    («ест»/«едят») не трогает вовсе; времена («дышит»/«дышал»)
+    сводит — связь одна, время меняется.
     """
-    best: Optional[Tuple[Tuple[str, ...], List[str], List[str],
-                         List[str], List[str]]] = None
+    best: Optional[Tuple[Tuple[str, ...], Tuple[str, ...], List[str],
+                         List[str], List[str], List[str]]] = None
     for start in range(max(1, head), len(words) - 1):
         for other_start in range(max(1, other_head), len(other) - 1):
             length = 0
             while (start + length < len(words) - 1
-                   and other_start + length < len(other) - 1
-                   and words[start + length] == other[other_start + length]):
-                length += 1
+                   and other_start + length < len(other) - 1):
+                word = words[start + length]
+                other_word = other[other_start + length]
+                if word == other_word:
+                    length += 1
+                elif morph.conjugate(word, other_word):
+                    # Этап 269: спряжённая форма — та же связь
+                    # («дышит» в одной фразе, «дышат» в другой);
+                    # ниже кусок пишется словами КАЖДОЙ фразы.
+                    length += 1
+                else:
+                    break
             if length == 0:
                 continue
             if best is None or length > len(best[0]):
                 best = (tuple(words[start:start + length]),
+                        tuple(other[other_start:other_start + length]),
                         words[:start], words[start + length:],
                         other[:other_start], other[other_start + length:])
     if best is None:
         return None
-    _piece, before, after, other_before, other_after = best
+    piece, piece_other, before, after, other_before, other_after = best
     for side in (before, other_before):
         if side and (side[-1] == relatenegate.NOT
                      or " ".join(side).endswith(" " + relatenegate.NOT)):
@@ -273,7 +302,14 @@ def parse_known(words: List[str], relations: "Relations"
         size = len(relation)
         for start in range(1, len(words) - size + 1):
             if tuple(words[start:start + size]) != relation:
-                continue
+                # ЭТАП 269 (формы глагола): связь живёт словами СВИДЕТЕЛЯ
+                # («дышит» — первый урок пары), а живая речь может сказать
+                # её спряжённой формой («киты дышат жабрами»): каждое слово
+                # куска равняется ИЛИ сводится conjugate — разбор честен.
+                if not all(word == rel or morph.conjugate(rel, word)
+                           for word, rel in zip(words[start:start + size],
+                                                relation)):
+                    continue
             subject = " ".join(words[:start])
             value = " ".join(words[start + size:])
             if not subject or not value:
@@ -393,13 +429,18 @@ def _learn_by_repeat(words: List[str], phrase: str, state: AppState
     found = relationwitness.match(words, state)
     if found is None:
         return None
-    piece, witness, subject, value, other_before, other_after = found
+    piece, piece_other, witness, subject, value, other_before, other_after = found
     witness_subject = " ".join(other_before)
     witness_value = " ".join(other_after)
     relations: Relations = state.relations
-    relations.learn(piece, witness)
+    # ЭТАП 269: связь пишется словами СВИДЕТЕЛЯ-КАНДИДАТА (пришёл
+    # раньше — его форма первична: «дышит» у первого урока кита);
+    # свежая фраза — фактом СВОИМИ словами («киты дышат жабрами»),
+    # свидетель — своими («кит дышит лёгкими»); parse_known сводит
+    # спряжённые формы, поэтому «дышат» тоже разбирается связью.
+    relations.learn(piece_other, witness)
     _store(state, subject, piece, value)
-    _store(state, witness_subject, piece, witness_value)
+    _store(state, witness_subject, piece_other, witness_value)
     # Кандидат-свидетель уходит из склада ПО СВОЕМУ ключу (его и
     # вернул перебор); текущая фраза — своим (разобрана тоже).
     relations.forget(witness)
