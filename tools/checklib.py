@@ -122,6 +122,12 @@ def repl_learn(phrase: str, state) -> tuple:
     # один на всех) — тихая сверка порождения с ответом ветви
     # ДО учёбы ответа (анти-самоэхо этапа 200).
     absorbtwin.note(state, answerkind.kind(reason), reply)
+    # Этап 277 (шаг 3 — ПЕРВОЕ ПОГЛОЩЕНИЕ): та же замена, что
+    # в repl.turn (путь один на всех) — готовый вид отвечает
+    # порождением ЦЕЛИКОМ, ветвь — фолбэк тупика.
+    taken = absorbtwin.taken(state, answerkind.kind(reason))
+    if taken is not None:
+        reply, reason, confidence = taken
     state.embed.own.done(reply, selfguess)
     state.embed.branch.done(reason, branchguess)
     if mind.no_answer(reason):
