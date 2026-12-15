@@ -113,15 +113,21 @@ def check_first_takeover_live() -> None:
 
 
 def check_deadend_fallback() -> None:
-    """3: тупик прохода — ветвь отвечает своим текстом."""
+    """3: тупик прохода — ветвь отвечает своим текстом.
+
+    Этап 281 (парные преемники): тупик требует вынуть и ПАРНЫЙ
+    индекс (первый этаж каскада twinwalk) — иначе проход живёт
+    парами, и проверка мерит не тупик, а живое поглощение.
+    """
     state = _fresh()
     for _ in range(8):
         repl_learn("привет", state)
-    # Тупик: хвост вне словарей пар — проход пуст.
+    # Тупик: хвост вне словарей пар — проход пуст (все этажи).
     tail = state.embed.own.tail_words()
     for word in set(tail):
         state.embed._nexts.pop(word, None)
         state.embed._follows.pop(word, None)
+        state.embed._pnexts.pop(word, None)
     reply, reason, _ = repl_learn("привет", state)
     expect("277-фолбэк: тупик — текст ветви прежний",
            reply.startswith("Здравствуй"),

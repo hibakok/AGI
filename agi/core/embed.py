@@ -43,8 +43,8 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import (embedsize, embedstore, embedtext, embedtrain,
-               embedwords, text)
+from . import (embedforesee, embedsize, embedstore, embedtext,
+               embedtrain, embedwords, text)
 from . import embedparts  # проводка хранения: wire_save/wire_load (этап 223)
 
 # Служебные слова, не несущие смысла: их порядок — шум для модели
@@ -173,6 +173,11 @@ class Embed:
         # встречи}} — только дистанция 0, цепной порядок порождения.
         self._follows: Dict[str, Dict[str, int]] = {}
         self._nexts: Dict[str, Dict[str, int]] = {}
+        # Индекс ПАРНЫХ преемников (этап 281, развязка повторов):
+        # {предшественник: {слово: {СЛЕДУЮЩЕЕ: встречи}}} — ключ
+        # двухсловный, контекст повтора различает ветви продолжения
+        # («форме слова» -> мурену против «форму слова» -> мурена).
+        self._pnexts: Dict[str, Dict[str, Dict[str, int]]] = {}
         # Потолок словаря — двигателю (embedtrain.remember сверяется
         # с ним, заводя новое слово; число живёт здесь, у данных).
         self.vocab_cap = VOCAB_CAP
@@ -183,6 +188,13 @@ class Embed:
         self.min_norm = MIN_NORM
         # Порог любопытства — данные модели (спрашивает embedstatus).
         self.curious_demand = EMBED_CURIOUS_DEMAND
+        # Потолок слов удивления — данные модели (спрашивает
+        # embedforesee.note_surprise; копия константы — модель
+        # данных, кирпичик не лезет в модуль).
+        self.curiosity_cap = EMBED_CURIOUS_CAP
+        # Потолок слов прогноза — данные модели (спрашивает
+        # embedforesee.foresee при пустом limit).
+        self.TOP = TOP
         # Ёмкость субстрата — ДАННЫЕ модели (этап 239): переживают
         # перезапуск, МИГРИРУЮТ при смене (embedsize), двигатель
         # и ворота читают их у модели.
@@ -320,50 +332,15 @@ class Embed:
 
     def foresee(self, context: List[str],
                 limit: Optional[int] = TOP) -> List[str]:
-        """Прогноз следующих слов по контексту речи: [слово, …] ≤ limit.
-
-        Кандидаты — слова, встречавшиеся после контекстных слов (индекс
-        продолжений); каждый меряется скалярным произведением скрытого
-        слоя с его выходным вектором. Итог — топ limit (по умолчанию
-        TOP — прежние вызовы побитовы); при равенстве — алфавит
-        (детерминизм). Пустой контекст или словарь — пустой список:
-        честное молчание. Параметр limit (этап 275) — проходу
-        порождения нужен весь ранг: повторы срезает сам (урок
-        этапа 190: потолок топ-3 душит проход). Этап 280: limit=None —
-        весь ранг (модель себя фильтрует знаки конца ДО среза).
-        """
-        hidden = self._trainer.hidden(self, context)
-        if hidden is None:
-            return []
-        votes: Dict[str, float] = {}
-        for word in context[-self.context:]:
-            for other in self._follows.get(word, {}):
-                if other in votes:
-                    continue
-                row = self._vec_out[self._vocab[other]]
-                votes[other] = sum(one * two
-                                   for one, two in zip(hidden, row))
-        ranked = sorted(votes.items(), key=lambda item: (-item[1], item[0]))
-        return [word for word, _score in ranked[:limit]]
+        """Прогноз следующих слов по контексту речи — делегат
+        кирпичика embedforesee (гигиена потолка этапа 281; вход-выход
+        и честные пределы — там)."""
+        return embedforesee.foresee(self, context, limit)
 
     def _note_surprise(self, guess: List[str], words: List[str]) -> None:
-        """Копит удивление нейро-основы: слова непредсказанной реплики (этап 182).
-
-        Сюрприз честен в двух порогах, тех же, что у таблиц (этап 171):
-        модель ПРОБОВАЛА предсказать и не угадала. Отличие голоса
-        векторов: таблица считала удивлённым любое слово промаха,
-        модель слышит СВОЮ ошибку точнее — удивляет слово ВНЕ
-        прогноза (называл других, а пришло это). Попадание и молчание
-        — не удивление. Число промахов слова — валюта любопытства
-        (порог EMBED_CURIOUS_DEMAND отделяет интерес от шума).
-        """
-        for word in words:
-            if word in guess:
-                continue  # названное заранее — не сюрприз
-            if word in self._curiosity:
-                self._curiosity[word] += 1
-            elif len(self._curiosity) < EMBED_CURIOUS_CAP:
-                self._curiosity[word] = 1
+        """Копит удивление нейро-основы — делегат embedforesee
+        .note_surprise (гигиена потолка этапа 281)."""
+        embedforesee.note_surprise(self, guess, words)
 
     def neighbors(self, word: str,
                   limit: int = NEIGHBOR_LIMIT) -> Optional[List[str]]:

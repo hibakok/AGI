@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 from typing import List, Optional
 
-from . import embednext
+from . import embednext, embedpair, embedvocab
 
 # Размерность векторов: та же константа, что у модели (embed.DIM);
 # двигатель — единственный потребитель математикой, размерность
@@ -355,8 +355,11 @@ class Trainer:
                     model._posw = [value / total
                                    for value in model._posw]
         # Индексы пар опыта: продолжения (этап 179) и преемники —
-        # переход «слово -> следующее слово» (этап 276, embednext).
+        # переход «слово -> следующее слово» (этап 276, embednext);
+        # парные преемники — переход «предшественник + слово ->
+        # следующее» (этап 281, развязка повторов, embedpair).
         embednext.note(model, known, target)
+        embedpair.note(model, known, target)
 
     def hidden(self, model, context: List[str]) -> Optional[List[float]]:
         """Скрытый слой: ВЗВЕШЕННОЕ среднее входных векторов слов окна.
@@ -398,88 +401,28 @@ class Trainer:
     # ---- слова и векторы ----
 
     def remember(self, model, word: str) -> bool:
-        """Заводит слово малыми случайными векторами; False — потолок.
-
-        Векторы НЕ нулевые: при нулевой инициализации градиент пары
-        нулев всюду (скрытый слой и выходной вектор гасят друг друга —
-        холодный старт, находка smoke-пробы этапа). Малые значения даёт
-        свой детерминированный генератор — внутреннее слово сеется
-        ВНУТРЕННИМ генератором (публичная последовательность примеров
-        не расходуется — изоляция пространств имён, этап 188).
-        """
-        if word in model._vocab:
-            return True
-        dim = _dim(model)
-        if len(model._words) >= model.vocab_cap:
-            return False
-        model._vocab[word] = len(model._words)
-        model._words.append(word)
-        internal = _is_internal(word)
-        model._vec_in.append(self._seed_vector(dim, internal))
-        model._vec_out.append(self._seed_vector(dim, internal))
-        return True
-
-    def _seed_vector(self, dim: int,
-                     internal: bool = False) -> List[float]:
-        """Малый стартовый вектор (равномерно в [-SCALE, SCALE]) —
-        своим генератором пространства имён."""
-        scale = 0.5 / dim
-        row = []
-        for _ in range(dim):
-            row.append((self._next_random(internal) / 1073741824.0
-                        - 1.0) * scale)
-        return row
-
-    def _next_random(self, internal: bool = False) -> int:
-        """Следующее число своего конгруэнтного генератора (состояние
-        живёт в атрибуте — генераторы пространств имён независимы)."""
-        if internal:
-            self._internal_rng = (self._internal_rng * 1103515245
-                                  + 12345) % 2147483648
-            return self._internal_rng
-        self._rng = (self._rng * 1103515245 + 12345) % 2147483648
-        return self._rng
+        """Заводит слово малыми случайными векторами — делегат
+        embedvocab.remember (гигиена потолка этапа 281)."""
+        return embedvocab.remember(self, model, word)
 
     def _random_index(self, model,
                       internal: bool = False) -> Optional[int]:
-        """Номер случайного слова СВОЕГО пространства имён (свой
-        конгруэнтный генератор).
+        """Номер случайного слова СВОЕГО пространства имён — делегат
+        embedvocab.random_index (гигиена потолка этапа 281)."""
+        return embedvocab.random_index(self, model, internal)
 
-        None — слов этого пространства нет. Публичная последователь-
-        ность примеров не расходуется внутренними парами (и наоборот):
-        пространства имён не вмешиваются в чужое обучение (гигиена
-        этапа 188). Детерминизм: один и тот же порядок опыта даёт одно
-        и то же обучение (никакого системного random — проверки и
-        золото не должны дрожать). Публичная жеребьёвка идёт
-        по числу публичных слов — как до слияния само-моделей:
-        речь и ответы учатся прежней траекторией.
-        """
-        self._refresh(model)
-        if internal:
-            if not self._internal_idx:
-                return None
-            return self._internal_idx[
-                self._next_random(True) % len(self._internal_idx)]
-        if not self._public_idx:
-            return None
-        return self._public_idx[self._next_random(False)
-                                % len(self._public_idx)]
+    def _seed_vector(self, dim: int,
+                     internal: bool = False) -> List[float]:
+        """Малый стартовый вектор — делегат embedvocab._seed_vector."""
+        return embedvocab._seed_vector(self, dim, internal)
+
+    def _next_random(self, internal: bool = False) -> int:
+        """Следующее число генератора — делегат embedvocab."""
+        return embedvocab._next_random(self, internal)
 
     def _refresh(self, model) -> None:
-        """Перестраивает кэши индексов слов, если словарь вырос.
-
-        Словарь только растёт (remember дописывает) — сверка размера
-        дешевле пересборки; перестройка O(словарь) случается раз
-        на новое слово, не раз на пару.
-        """
-        if len(model._words) == self._cache_size:
-            return
-        self._cache_size = len(model._words)
-        self._public_idx = [index for index, word in enumerate(model._words)
-                            if not _is_internal(word)]
-        self._internal_idx = [index for index, word
-                              in enumerate(model._words)
-                              if _is_internal(word)]
+        """Перестройка кэшей индексов — делегат embedvocab._refresh."""
+        embedvocab._refresh(self, model)
 
     def _pull(self, model, hidden: List[float],
               grad_hidden: List[float], index: int, truth: float,
