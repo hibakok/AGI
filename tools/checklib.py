@@ -124,8 +124,11 @@ def repl_learn(phrase: str, state) -> tuple:
     absorbtwin.note(state, answerkind.kind(reason), reply)
     # Этап 277 (шаг 3 — ПЕРВОЕ ПОГЛОЩЕНИЕ): та же замена, что
     # в repl.turn (путь один на всех) — готовый вид отвечает
-    # порождением ЦЕЛИКОМ, ветвь — фолбэк тупика.
-    taken = absorbtwin.taken(state, answerkind.kind(reason))
+    # порождением ЦЕЛИКОМ, ветвь — фолбэк тупика. Этап 279 —
+    # ворота поглощения: работа берётся только ответом, который
+    # проход воспроизводит ЦЕЛИКОМ (reply — параметр, как
+    # в живой реплике).
+    taken = absorbtwin.taken(state, answerkind.kind(reason), reply)
     if taken is not None:
         reply, reason, confidence = taken
     state.embed.own.done(reply, selfguess)
