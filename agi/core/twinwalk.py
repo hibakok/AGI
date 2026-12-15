@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from . import embedpair, ownmodel
+from . import embedpair, embedq, ownmodel
 
 
 def _clean(word: str) -> str:
@@ -51,7 +51,8 @@ def _score(hidden, model, word: str) -> float:
     return sum(one * two for one, two in zip(hidden, row))
 
 
-def _chain_ranked(model, window: List[str]) -> List[str]:
+def _chain_ranked(model, window: List[str],
+                  ask: Optional[List[str]] = None) -> List[str]:
     """Цепной ранг: преемники ПОСЛЕДНЕГО слова окна, [слово, …].
 
     Шаг 2 столпа (этап 276, живые пробы ДО кода — tools/
@@ -77,8 +78,22 @@ def _chain_ranked(model, window: List[str]) -> List[str]:
     слоя. Окно из одного слова (и пустой парный ряд — пара не
     встречалась) честно падает к прежнему каскаду.
 
-    Каскад ТРЁХ сетей кандидатов: (1) ПАРНЫЕ преемники окна
-    (двухсловный ключ, этап 281); (2) при пустоте — ПРЕЕМНИКИ
+    ЭТАП 282 (связь с вопросом, живая проба ДО кода — tools/
+    probe282_before.py, заморожена сессией этапа 281): проход
+    НЕ СВЯЗАН С ВОПРОСОМ — семя чистый хвост ответа, и узел «всё
+    знаю» с {мурену: 12, осётра: 9} решался встречами (проход
+    отвечал чужим предметом, 0 дословных из 9). Потому НУЛЕВЫМ
+    этажом каскада стали ВОПРОСНЫЕ преемники (embedq, этап 282):
+    при живом вопросе ранг спрашивает ключ «вопрос + предшественник
+    + последнее слово» — переход «осётра + всё знаю -> осётра»
+    принадлежит только осётру, шаблон развязан вопросом БЕЗ очков
+    скрытого слоя. Вопроса нет (пустой ask — прямой вызов, ответ
+    ветви без вопроса) или пара не встречалась — честное падение
+    к парному каскаду как прежде.
+
+    Каскад ЧЕТЫРЁХ сетей кандидатов: (0) ВОПРОСНЫЕ преемники окна
+    (трёхсловный ключ с вопросом, этап 282); (1) ПАРНЫЕ преемники
+    окна (двухсловный ключ, этап 281); (2) при пустоте — ПРЕЕМНИКИ
     последнего слова окна (дистанция 0, этап 276); (3) при пустоте —
     его продолжения (все дистанции, этап 179): сеть для старых
     моделей без преемников (эволюция формата файла — порядок слабее,
@@ -94,7 +109,9 @@ def _chain_ranked(model, window: List[str]) -> List[str]:
         return []
     last = window[-1]
     prev = window[-2] if len(window) > 1 else None
-    row = embedpair.row(model, prev, last) if prev else {}
+    row = embedq.row(model, ask, prev, last) if prev else {}
+    if not row:
+        row = embedpair.row(model, prev, last) if prev else {}
     if not row:
         row = model._nexts.get(last, {})
     if not row:
@@ -109,7 +126,8 @@ def _chain_ranked(model, window: List[str]) -> List[str]:
     return [word for word, _meet in ranked]
 
 
-def walk(model, tail: List[str]) -> List[str]:
+def walk(model, tail: List[str],
+         ask: Optional[List[str]] = None) -> List[str]:
     """Жадный ЦЕПНОЙ проход порождения от хвоста цепи ответов: [слово, …].
 
     Каждый шаг — продолжение ПОСЛЕДНЕГО слова окна (_chain_ranked):
@@ -135,12 +153,21 @@ def walk(model, tail: List[str]) -> List[str]:
     Возврат — ЧИСТЫЕ слова (знак «отв:» срезается: сверяется
     с настоящим ответом, а не с внутренним пространством имён;
     знак конца в проход НЕ попадает — он сигнал, а не слово).
+    ЭТАП 282 (связь с вопросом): ask — хвост вопроса в МАРКИРОВАННОЙ
+    валюте («отв:осётра», ownmodel.ask_words); при живом вопросе
+    ОКНО носит его ПЕРВЫМ слотом (окно = вопрос + последние слова
+    цепи) — именно этими ключами записан индекс ВОПРОСНЫХ преемников
+    (ключ ЗЕРКАЛИТ окно), и предмет вопроса выбирает ветвь шаблона.
+    Вопрос — НЕ часть ответа: в walked он не попадает (слот только
+    ключа); вопроса нет — проход прежний, парным каскадом.
     """
     walked: List[str] = []
     marked: List[str] = []
     for _ in range(_steps_cap()):
         window = (tail + marked)[-model.context:]
-        ranked = _chain_ranked(model, window)
+        if ask:
+            window = ask + window[1:]
+        ranked = _chain_ranked(model, window, ask)
         fresh = [word for word in ranked
                  if word != window[-1]]
         if not fresh or ownmodel.OwnModel.is_end(fresh[0]):
@@ -167,18 +194,22 @@ def reply_words(model, reply: str) -> List[str]:
     return model.content(reply) if reply else []
 
 
-def compare(model, tail: List[str], reply: str) -> Optional[bool]:
+def compare(model, tail: List[str], reply: str,
+            ask: Optional[List[str]] = None) -> Optional[bool]:
     """Сверка прохода с ответом: True/False, None — не событие.
 
     None — ответ без смысловых слов (нечего воспроизводить);
     False — и молчание порождения тоже: ветвь ответила, порождение
     обязано суметь воспроизвести, не сумело — честный промах
-    (мера воспроизведения, не предсказания).
+    (мера воспроизведения, не предсказания). ask — хвост вопроса
+    (этап 282): сверка идёт тем же проходом, каким поглощение
+    заберёт работу (вопрос выбирает ветвь шаблона и в мере,
+    и в деле — одна валюта).
     """
     words = reply_words(model, reply)
     if not words:
         return None
-    return walk(model, tail) == words
+    return walk(model, tail, ask) == words
 
 
 def _steps_cap() -> int:

@@ -172,11 +172,17 @@ def note(state, kind: str, reply: str) -> None:
     делом возвращается потерянный хвост (restore_tail — живой
     оборот новой сессии начинает с пустым хвостом модели себя,
     а хвост сеет контекст обучения).
+    ЭТАП 282 (связь с вопросом): сверка идёт с хвостом вопроса
+    (ownmodel.ask_words — «отв:осётра»), тем же проходом, каким
+    поглощение заберёт работу: вопрос выбирает ветвь шаблона
+    и в МЕРЕ, и в ДЕЛЕ (мера и дело — один язык, прецедент
+    валюты этапа 279).
     """
     if not kind or kind == "прочее":
         return
     restore_tail(state)
-    matched = compare(state.embed, _seed(state, kind), reply)
+    matched = compare(state.embed, _seed(state, kind), reply,
+                      state.embed.own.ask_words())
     if matched is None:
         return
     state.twin.note(kind, matched)
@@ -225,6 +231,14 @@ def taken(state, kind: str, reply: str) -> Optional[tuple]:
     проход ответ целиком — работа остаётся ветви (длинные ответы
     не берутся, пока порождение не научится звучать полно).
 
+    ЭТАП 282 (связь с вопросом): проход идёт с хвостом вопроса
+    (ownmodel.ask_words — «отв:осётра» в первом слоте окна) —
+    вопрос выбирает ветвь шаблона ответа; без него узел «всё
+    знаю» решался встречами, и готовый вид отвечал ЧУЖИМ предметом
+    (живая проба tools/probe282_before.py: 0 дословных из 9
+    у осётра при готовом виде). Мера и дело — один язык: свёрка
+    note() идёт тем же вопросным проходом.
+
     Правила честности:
 
     - пустой проход (тупик цепи) — None: ветвь отвечает своим
@@ -243,7 +257,8 @@ def taken(state, kind: str, reply: str) -> Optional[tuple]:
     """
     if not state.twin.ready(kind):
         return None
-    walked = walk(state.embed, _seed(state, kind))
+    walked = walk(state.embed, _seed(state, kind),
+                  state.embed.own.ask_words())
     if not walked:
         return None
     if walked != _reply_words(state.embed, reply):

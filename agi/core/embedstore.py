@@ -56,7 +56,9 @@ def save(path: PathLike, words: List[str],
          sspace: Optional[Dict] = None,
          posw: Optional[List[float]] = None,
          nexts: Optional[Dict[str, Dict[str, int]]] = None,
-         pnexts: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None
+         pnexts: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None,
+         tnexts: Optional[Dict[str, Dict[str, Dict[str,
+         Dict[str, int]]]]] = None
          ) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -88,7 +90,12 @@ def save(path: PathLike, words: List[str],
     развязка повторов): {предшественник: {слово: {СЛЕДУЮЩЕЕ:
     встречи}}} — двухсловный ключ порядка; старый файл без поля
     читается пустым индексом (доучится живой речью, эволюция
-    формата, не слом).
+    формата, не слом); "tnexts" — индекс ВОПРОСНЫХ преемников
+    (этап 282, связь с вопросом): {слово вопроса:
+    {предшествователь: {слово: {СЛЕДУЮЩЕЕ: встречи}}}} — ключ
+    трёхсловный с вопросом, развязывает шаблон ответа между
+    предметами; старый файл без поля читается пустым индексом
+    (доучится живой речью, эволюция формата, не слом).
     Старый файл без полей читается пустым.
     """
     files.write_text(
@@ -105,6 +112,10 @@ def save(path: PathLike, words: List[str],
             "pnexts": {word: {inner: dict(row)
                               for inner, row in part.items()}
                        for word, part in (pnexts or {}).items()},
+            "tnexts": {ask: {prev: {last: dict(bucket)
+                                    for last, bucket in inner.items()}
+                             for prev, inner in part.items()}
+                       for ask, part in (tnexts or {}).items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
             "ipairs": ipairs,
             "own": dict(own) if own else {"hits": 0, "tried": 0,
@@ -183,6 +194,12 @@ def load(path: PathLike, dim: int,
     # формата, не слом: пары доучатся живой речью, одиночные
     # преемники прежние).
     pnexts = _pair_pairs(data.get("pnexts"))
+    # Индекс ВОПРОСНЫХ преемников (этап 282, связь с вопросом):
+    # {слово вопроса: {предшественник: {слово: {СЛЕДУЮЩЕЕ:
+    # встречи}}}} — ключ трёхсловный с вопросом; старый файл без
+    # поля читается пустым (эволюция формата, не слом: пары доучатся
+    # живой речью, парные преемники прежние).
+    tnexts = _ask_pairs(data.get("tnexts"))
     counters = {}
     for name in ("hits", "tried", "total", "pairs", "ipairs", "sense"):
         value = data.get(name)
@@ -242,6 +259,7 @@ def load(path: PathLike, dim: int,
             else None
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows, "nexts": nexts, "pnexts": pnexts,
+            "tnexts": tnexts,
             "hits": counters.get("hits", 0),
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
@@ -266,7 +284,7 @@ def load(path: PathLike, dim: int,
 def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
-            "nexts": {}, "pnexts": {},
+            "nexts": {}, "pnexts": {}, "tnexts": {},
             "hits": 0, "tried": 0, "total": 0, "pairs": 0, "ipairs": 0,
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
@@ -330,6 +348,26 @@ def _pair_pairs(raw) -> Dict[str, Dict[str, Dict[str, int]]]:
             if inner:
                 pair_pairs[word] = inner
     return pair_pairs
+
+
+def _ask_pairs(raw) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
+    """Индекс ВОПРОСНЫХ преемников из файла (этап 282, связь с вопросом).
+
+    {слово вопроса: {предшественник: {слово: {СЛЕДУЮЩЕЕ: встречи}}}}
+    — четырёхуровневый словарь, каждая встреча — целое
+    неотрицательное число, ключи — строки; чужой мусор и старый
+    файл без поля читаются честной пустотой (эволюция формата,
+    не слом — тот же договор, что у _pair_pairs, на уровень глубже).
+    """
+    ask_pairs: Dict[str, Dict[str, Dict[str, Dict[str, int]]]] = {}
+    if isinstance(raw, dict):
+        for ask, part in raw.items():
+            if not isinstance(ask, str) or not isinstance(part, dict):
+                continue
+            inner = _pair_pairs(part)
+            if inner:
+                ask_pairs[ask] = inner
+    return ask_pairs
 
 
 def _vectors(source, size: int,

@@ -125,7 +125,8 @@ def wire_save(model) -> None:
                     model.sspace.pack(),
                     model._posw,
                     model._nexts,
-                    model._pnexts)
+                    model._pnexts,
+                    model._tnexts)
 
 
 def wire_load(model, dim: int, vocab_cap: int,
@@ -163,6 +164,10 @@ def wire_load(model, dim: int, vocab_cap: int,
     # старый файл без поля читается пустым индексом — доучится
     # живой речью (эволюция формата, не слом; прецедент — «nexts»).
     model._pnexts = data["pnexts"]
+    # Индекс ВОПРОСНЫХ преемников (этап 282, связь с вопросом):
+    # старый файл без поля читается пустым индексом — доучится
+    # живой речью (эволюция формата, не слом; прецедент — «pnexts»).
+    model._tnexts = data["tnexts"]
     model._hits = data["hits"]
     model._tried = data["tried"]
     model._total = data["total"]
