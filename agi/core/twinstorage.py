@@ -1,0 +1,206 @@
+# -*- coding: utf-8 -*-
+"""Склад двойника: хранение поглощаемости по видам (этапы 275–278).
+
+Вынесено из absorbtwin.py по потолку строк методики (гигиена этапа
+278, прецедент — embedstore.py для embed.py): ХРАНЕНИЕ — договор
+формата файла data/twin.json, склад живёт здесь, проход и сверка —
+в absorbtwin (модуль поведения). Изоляция: склад знает файл и счётчики,
+модуль поведения знает склад и оборот; меняют их разные шаги.
+
+История полей (эволюция формата, не слом):
+
+- этап 275 — плоский {вид: {seqs, totals}}: доля дословных по видам;
+- этап 278 — {kinds: {вид: {seqs, totals}}, tail: [слово, …]}:
+  хвост последнего ответа (семя прохода двойника), потолок
+  TWIN_TAIL слов, валюта — знак «отв:» изолированного пространства
+  ответов. Старый формат читается честно: счётчики узнаются по своим
+  ключам, хвост пуст — доучится живой речью (прецедент — поле
+  «nexts» субстрата этапа 276).
+
+Пороги готовности (TWIN_MIN, TWIN_SHARE) живут в absorbtwin —
+числа ПОВЕДЕНИЯ (когда вид отдаёт работу), не формата; склад
+импортирует их оттуда, как двигатель импортирует потолок словаря
+у данных (одна правда на число, import вниз запрещён не ломать:
+absorbtwin не импортирует этот модуль верхнего слоя, проводка
+однонаправленная storage <- behavior невозможна, потому пороги
+передаются в ready()? Нет: предикат нужен складу же (taken,
+status) — потому числа живут в absorbtwin и склад берёт их
+через late import внутри методов? Проще и честнее: числа —
+аргументы константы модуля-владельца, склад читает их атрибутом
+модуля при вызове (детали — ready/taken).
+
+Модуль знает файл и ownmodel.OwnModel.MARK (валюта знака «отв:»);
+ни про консоль, ни про ветви, ни про состояние он не знает.
+"""
+from __future__ import annotations
+
+import json
+from typing import Dict, List, Optional
+
+from ..system import files
+from ..system.files import PathLike
+from . import ownmodel
+
+
+class TwinStore:
+    """Склад поглощаемости: дословные воспроизведения по видам."""
+
+    def __init__(self, path: Optional[PathLike] = None):
+        """path=None — склад только в ОЗУ (проверки); иначе — долговременный."""
+        self._path = path
+        # {вид: {"seqs": сколько дословных, "totals": сколько ответов}}
+        # — та же валюта видов, что absorb и методстат; счётчики
+        # переживают перезапуск, истории фраз двойник не хранит
+        # (мера, не слежка).
+        self._rows: Dict[str, Dict[str, int]] = {}
+        # Хвост последнего ответа (этап 278): слова со знаком «отв:»,
+        # потолок TWIN_TAIL; пустой список — ответ был без смысловых
+        # слов (мусор хвостом не становится). Переживает перезапуск
+        # полем «tail» файла склада; старый файл без поля читается
+        # пустым хвостом (эволюция формата, не слом — доучится живой
+        # речью, как поле «nexts» субстрата этапа 276).
+        self._tail: List[str] = []
+        if self._path is not None:
+            self._load()
+
+    # ---- живой оборот ----
+
+    def note(self, kind: str, matched: bool) -> None:
+        """Учесть ответ вида: дословно двойник воспроизвёл или нет.
+
+        Пустой вид не учится вовсе (мусор причин не размазывать);
+        событие уже проверено кирпичиком note модуля (ответ
+        со словами, вид не «прочее»).
+        """
+        if not kind:
+            return
+        row = self._rows.setdefault(kind, {"seqs": 0, "totals": 0})
+        row["totals"] += 1
+        if matched:
+            row["seqs"] += 1
+        self._save()
+
+    # ---- честная мера ----
+
+    def seqs(self, kind: str) -> int:
+        """Сколько ответов вида двойник воспроизвёл дословно."""
+        return self._rows.get(kind, {}).get("seqs", 0)
+
+    def totals(self, kind: str) -> int:
+        """Сколько ответов вида сверено с двойником."""
+        return self._rows.get(kind, {}).get("totals", 0)
+
+    def ready(self, kind: str) -> bool:
+        """Готов ли вид отдать работу порождению (этап 277, шаг 3).
+
+        Чистый предикат склада (детерминизм): дословных не меньше
+        TWIN_MIN И доля не ниже TWIN_SHARE — пороги те же числа,
+        что у поглощения порядка (absorb): повтор, не случайность.
+        Пустой склад — ложь: свежая память отвечает прежними
+        ветвями (первый оборот любой свежей памяти прежний).
+        """
+        from . import absorbtwin  # пороги — числа поведения (владелец)
+
+        return (self.seqs(kind) >= absorbtwin.TWIN_MIN
+                and self.seqs(kind) / max(1, self.totals(kind))
+                >= absorbtwin.TWIN_SHARE)
+
+    def taken(self) -> List[str]:
+        """Виды, готовые отдать работу порождению (для статуса)."""
+        return sorted(kind for kind in self._rows if self.ready(kind))
+
+    def kinds(self) -> List[str]:
+        """Виды с дословными воспроизведениями (для «статуса»)."""
+        return sorted(kind for kind, row in self._rows.items()
+                      if row.get("seqs", 0) > 0)
+
+    def rows(self) -> Dict[str, Dict[str, int]]:
+        """Копия счётчиков (для проверок)."""
+        return {kind: dict(row) for kind, row in self._rows.items()}
+
+    # ---- хвост последнего ответа (этап 278) ----
+
+    def note_tail(self, words: List[str]) -> None:
+        """Запомнить хвост последнего ответа: слова со знаком «отв:».
+
+        Валюта — та же, какой учится модель себя (ownmodel.done
+        пишет marked = MARK + слово); знак обязателен: восстановленный
+        хвост живёт в ИЗОЛИРОВАННОМ пространстве ответов, чистое
+        слово здесь было бы подменой публичного. Потолок TWIN_TAIL
+        срезает снизу (последние слова — хвост, а не голова).
+        """
+        marked = [word for word in words
+                  if word.startswith(ownmodel.OwnModel.MARK)]
+        self._tail = marked[-_tail_cap():]
+        self._save()
+
+    def tail_words(self) -> List[str]:
+        """Хвост последнего ответа копией (пусто — честное «не помню»)."""
+        return list(self._tail)
+
+    # ---- хранение ----
+
+    def _save(self) -> None:
+        """Сохраняет склад; тихая ошибка не роняет меру (ОЗУ жив).
+
+        Формат (этап 278): {«виды»: счётчики, «tail»: хвост ответа} —
+        старый формат {вид: счётчики} читается тоже (эволюция формата:
+        счётчики узнаются по своим ключам «seqs»/«totals»).
+        """
+        if self._path is None:
+            return
+        try:
+            files.write_text(
+                self._path,
+                json.dumps({"kinds": self._rows, "tail": self._tail},
+                           ensure_ascii=False))
+        except (OSError, ValueError):
+            pass
+
+    def _load(self) -> None:
+        """Чтение файла склада: битый или чужой формат — пустой склад.
+
+        Старый формат этапов 275–277 (плоский {вид: счётчики}) читается
+        честно: вид «kinds» и хвост «tail» отсутствуют — счётчики
+        узнаются по ключам строк. Хвост — список строк со знаком
+        «отв:», потолок TWIN_TAIL (лишнее срезается).
+        """
+        raw = files.read_text(self._path)
+        if not raw:
+            return
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(data, dict):
+            return
+        kinds = data.get("kinds") if "kinds" in data else data
+        if isinstance(kinds, dict):
+            for kind, row in kinds.items():
+                if not isinstance(kind, str) or not isinstance(row, dict) \
+                        or "seqs" in kind or "tail" in kind:
+                    continue
+                seqs, totals = row.get("seqs"), row.get("totals")
+                if isinstance(seqs, int) and isinstance(totals, int) \
+                        and not isinstance(seqs, bool) \
+                        and not isinstance(totals, bool) \
+                        and 0 <= seqs <= totals and totals >= 1:
+                    self._rows[kind] = {"seqs": seqs, "totals": totals}
+        tail = data.get("tail")
+        if isinstance(tail, list):
+            marked = [word for word in tail
+                      if isinstance(word, str)
+                      and word.startswith(ownmodel.OwnModel.MARK)]
+            self._tail = marked[-_tail_cap():]
+
+
+def _tail_cap() -> int:
+    """Потолок слов хвоста — число поведения (absorbtwin.TWIN_TAIL).
+
+    Число живёт у владельца поведения (absorbtwin), как пороги
+    готовности: формат файла от него не зависит (лишнее срезается),
+    а потолок окна — свойство ПРОХОДА, не хранения.
+    """
+    from . import absorbtwin
+
+    return absorbtwin.TWIN_TAIL

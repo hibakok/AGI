@@ -112,13 +112,27 @@ tools/probe277_before.py): мера двойника ДОСТИГЛА порог
 (python tools/golden.py update, прецедент 275→276): живая граница —
 новая ступень поведения, не тихая порча.
 
+Шаг 4 столпа — ХВОСТ ПЕРЕЖИВАЕТ ПЕРЕЗАПУСК (этап 278, живая проба
+ДО кода — tools/probe278_before.py): склад переносился файлом
+twin.json, но готовность вида падала на ПЕРВОМ ЖЕ обороте новой
+сессии — корень: хвост модели себя (семя прохода двойника) не
+хранился вовсе. Теперь склад хранит и хвост (поле «tail», потолок
+TWIN_TAIL): absorbtwin.note_tail записывает его после учёта ответа,
+absorbtwin.restore_tail возвращает модели себя при первом обращении
+живого оборота. Семья хвоста живёт в twintail.py (гигиена потолка,
+прецедент — causetext.py этапа 274); здесь — реэкспорт. Полная
+история шага — CHANGELOG 0.269.0 и twintail.py.
+
 Кирпичики модуля (по методике: вход, выход, функция):
 
 - TwinStore(path) — склад поглощаемости по видам: note(kind,
   matched) учит ответ вида, seqs/totals — честные числа, файл
   data/twin.json (path=None — только ОЗУ, проверки); ready(kind) —
   предикат готовности вида (пороги TWIN_MIN/TWIN_SHARE — числа
-  поглощения порядка), taken() — готовые виды;
+  поглощения порядка), taken() — готовые виды; note_tail(words) —
+  запомнить хвост последнего ответа (срез потолка, знак «отв:»
+  обязателен — валюта модели себя); tail_words() — хвост копией
+  (пустой список — честное «не помню»);
 - _score(hidden, model, word) — очко кандидата скрытым слоем окна
   (развязка равных встреч; пустой слой — ноль, падение к алфавиту);
 - _chain_ranked(model, window) — цепной ранг: преемники последнего
@@ -133,7 +147,16 @@ tools/probe277_before.py): мера двойника ДОСТИГЛА порог
   с ответом (None — не событие: пустой ответ);
 - note(state, kind, reply) — учёт живого оборота: проход от хвоста
   модели себя, сверка, склад (одно место на все живые пути —
-  repl.turn и путь проверок repl_learn зовут её же);
+  repl.turn и путь проверок repl_learn зовут её же); первым делом
+  возвращается потерянный хвост (restore_tail, этап 278);
+- note_tail(state) — записать хвост последнего ответа в склад
+  (этап 278): зовётся живым оборотом ПОСЛЕ ownmodel.done, склад
+  перенимает слова хвоста той же валютой (переживает перезапуск);
+- restore_tail(state) — восстановить хвост модели себя из склада
+  (этап 278): живой оборот зовет перед первым обращением к хвосту,
+  пустой хвост модели себя + непустой хвост склада -> модель
+  перенимает слова склада (иначе честное молчание: склад без
+  хвоста ничего не выдумывает);
 - taken(state, kind) — попытка поглощения (шаг 3): готовый вид
   отвечает проходом двойника ЦЕЛИКОМ, (текст, причина, «скорее
   уверен») / None (не готов или тупик — ветвь отвечает как прежде);
@@ -146,12 +169,14 @@ tools/probe277_before.py): мера двойника ДОСТИГЛА порог
 """
 from __future__ import annotations
 
-import json
 from typing import Dict, List, Optional
 
-from ..system import files
-from ..system.files import PathLike
 from . import ownmodel
+from .twinstorage import TwinStore  # реэкспорт: склад живёт в twinstorage
+# (гигиена потолка этапа 278, прецедент — embedstore.py для embed.py);
+# потребители (state, проверки, статус) прежние. Импорт после констант
+# TWIN_MIN/TWIN_SHARE/... не нужен: twinstorage берёт числа поведения
+# late import'ом внутри методов — цикла загрузки нет.
 
 # Потолок слов прохода: ответ ветви длиннее — двойник честно
 # не воспроизводит его целиком (не событие о поглощении, но и не
@@ -170,107 +195,17 @@ TWIN_STEPS = 10
 TWIN_MIN = 3
 TWIN_SHARE = 0.75
 
+# Потолок слов хвоста в складе (этап 278): хвост модели себя — окно
+# контекста (3 слова у субстрата), а не история фраз; длиннее окна
+# порождению не нужно (walk берёт window = (tail + marked)[-context:]).
+TWIN_TAIL = 3
 
-class TwinStore:
-    """Склад поглощаемости: дословные воспроизведения по видам."""
 
-    def __init__(self, path: Optional[PathLike] = None):
-        """path=None — склад только в ОЗУ (проверки); иначе — долговременный."""
-        self._path = path
-        # {вид: {"seqs": сколько дословных, "totals": сколько ответов}}
-        # — та же валюта видов, что absorb и методстат; счётчики
-        # переживают перезапуск, истории фраз двойник не хранит
-        # (мера, не слежка).
-        self._rows: Dict[str, Dict[str, int]] = {}
-        if self._path is not None:
-            self._load()
-
-    # ---- живой оборот ----
-
-    def note(self, kind: str, matched: bool) -> None:
-        """Учесть ответ вида: дословно двойник воспроизвёл или нет.
-
-        Пустой вид не учится вовсе (мусор причин не размазывать);
-        событие уже проверено кирпичиком note модуля (ответ
-        со словами, вид не «прочее»).
-        """
-        if not kind:
-            return
-        row = self._rows.setdefault(kind, {"seqs": 0, "totals": 0})
-        row["totals"] += 1
-        if matched:
-            row["seqs"] += 1
-        self._save()
-
-    # ---- честная мера ----
-
-    def seqs(self, kind: str) -> int:
-        """Сколько ответов вида двойник воспроизвёл дословно."""
-        return self._rows.get(kind, {}).get("seqs", 0)
-
-    def totals(self, kind: str) -> int:
-        """Сколько ответов вида сверено с двойником."""
-        return self._rows.get(kind, {}).get("totals", 0)
-
-    def ready(self, kind: str) -> bool:
-        """Готов ли вид отдать работу порождению (этап 277, шаг 3).
-
-        Чистый предикат склада (детерминизм): дословных не меньше
-        TWIN_MIN И доля не ниже TWIN_SHARE — пороги те же числа,
-        что у поглощения порядка (absorb): повтор, не случайность.
-        Пустой склад — ложь: свежая память отвечает прежними
-        ветвями (первый оборот любой свежей памяти прежний).
-        """
-        return (self.seqs(kind) >= TWIN_MIN
-                and self.seqs(kind) / max(1, self.totals(kind))
-                >= TWIN_SHARE)
-
-    def taken(self) -> List[str]:
-        """Виды, готовые отдать работу порождению (для статуса)."""
-        return sorted(kind for kind in self._rows if self.ready(kind))
-
-    def kinds(self) -> List[str]:
-        """Виды с дословными воспроизведениями (для «статуса»)."""
-        return sorted(kind for kind, row in self._rows.items()
-                      if row.get("seqs", 0) > 0)
-
-    def rows(self) -> Dict[str, Dict[str, int]]:
-        """Копия счётчиков (для проверок)."""
-        return {kind: dict(row) for kind, row in self._rows.items()}
-
-    # ---- хранение ----
-
-    def _save(self) -> None:
-        """Сохраняет склад; тихая ошибка не роняет меру (ОЗУ жив)."""
-        if self._path is None:
-            return
-        try:
-            files.write_text(
-                self._path,
-                json.dumps(self._rows, ensure_ascii=False))
-        except (OSError, ValueError):
-            pass
-
-    def _load(self) -> None:
-        """Чтение файла склада: битый или чужой формат — пустой склад."""
-        raw = files.read_text(self._path)
-        if not raw:
-            return
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            return
-        if not isinstance(data, dict):
-            return
-        for kind, row in data.items():
-            if not isinstance(kind, str) or not isinstance(row, dict):
-                continue
-            seqs, totals = row.get("seqs"), row.get("totals")
-            if isinstance(seqs, int) and isinstance(totals, int) \
-                    and not isinstance(seqs, bool) \
-                    and not isinstance(totals, bool) \
-                    and 0 <= seqs <= totals and totals >= 1:
-                self._rows[kind] = {"seqs": seqs, "totals": totals}
+# Склад поглощаемости живёт в twinstorage.py (гигиена потолка этапа
+# 278, прецедент — embedstore.py для embed.py): класс, формат файла
+# data/twin.json и пороги готовности — договор хранения; здесь —
+# реэкспорт, потребители (state, проверки, статус) прежние.
+from .twinstorage import TwinStore  # noqa: E402  (реэкспорт)
 
 
 # ---- проход порождения и сверка ----
@@ -395,14 +330,38 @@ def note(state, kind: str, reply: str) -> None:
     от СВОЕЙ прошлой речи, сверься ДО учёбы этого ответа зовёт
     вызывающий (repl.turn и путь проверок — до ownmodel.done,
     анти-самоэхо этапа 200). Вид «прочее» и пустой ответ —
-    не событие (та же честность, что у absorb).
+    не событие (та же честность, что у absorb). Этап 278: первым
+    делом возвращается потерянный хвост (restore_tail — живой
+    оборот новой сессии начинает с пустым хвостом модели себя,
+    а именно хвост сеет проход двойника).
     """
     if not kind or kind == "прочее":
         return
+    restore_tail(state)
     matched = compare(state.embed, state.embed.own.tail_words(), reply)
     if matched is None:
         return
     state.twin.note(kind, matched)
+
+
+def note_tail(state) -> None:
+    """Записать хвост последнего ответа в склад (этап 278) — реэкспорт.
+
+    Семья хвоста живет в twintail.py (гигиена потолка тем же шагом);
+    живой оборот (repl.turn, repl_learn) зовет сюда, как прежде.
+    """
+    from . import twintail
+    twintail.note_tail(state)
+
+
+def restore_tail(state) -> None:
+    """Вернуть модели себя потерянный хвост из склада (этап 278) — реэкспорт.
+
+    Семья хвоста живет в twintail.py; absorbtwin.note зовет первым
+    делом, как прежде (детали — докстринг twintail.restore_tail).
+    """
+    from . import twintail
+    twintail.restore_tail(state)
 
 
 def taken(state, kind: str) -> Optional[tuple]:

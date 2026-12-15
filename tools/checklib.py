@@ -130,6 +130,10 @@ def repl_learn(phrase: str, state) -> tuple:
         reply, reason, confidence = taken
     state.embed.own.done(reply, selfguess)
     state.embed.branch.done(reason, branchguess)
+    # Этап 278 (хвост переживает перезапуск): тот же кирпичик живого
+    # оборота (repl.turn) — хвост настоящего ответа перенимается
+    # складом двойника ПОСЛЕ ownmodel.done (путь один на всех).
+    absorbtwin.note_tail(state)
     if mind.no_answer(reason):
         reply = repl.note_gap(phrase, reply, reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
