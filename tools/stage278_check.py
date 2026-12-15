@@ -72,21 +72,25 @@ def check_tail_in_store() -> None:
     """1: хвост в складе — знак, потолок, мусор."""
     from agi.core import absorbtwin
 
+    # Этап 280 (намеренная смена контракта, прецедент 263→264):
+    # хвост пишется СВОЕМУ виду (семейство хвостов — семя прохода
+    # вида, знак конца несёт вид) И родовым «tail» (контекст обучения
+    # модели себя после перезапуска — restore_tail).
     store = absorbtwin.TwinStore()
-    store.note_tail(["отв:чем", "отв:могу", "отв:помочь"])
+    store.note_tail("рефлекс", ["отв:чем", "отв:могу", "отв:помочь"])
     expect("278-хвост: записан теми же словами",
            store.tail_words() == ["отв:чем", "отв:могу", "отв:помочь"],
            str(store.tail_words()))
-    store.note_tail(["отв:раз", "отв:два", "отв:три", "отв:четыре",
-                     "отв:пять"])
+    store.note_tail("рефлекс", ["отв:раз", "отв:два", "отв:три",
+                                 "отв:четыре", "отв:пять"])
     expect("278-хвост: потолок срезает голову (хвост жив)",
            store.tail_words() == ["отв:три", "отв:четыре", "отв:пять"],
            str(store.tail_words()))
-    store.note_tail(["отв:раз", "чистое", "отв:два"])
+    store.note_tail("рефлекс", ["отв:раз", "чистое", "отв:два"])
     expect("278-хвост: чужие (без знака) не попадают",
            store.tail_words() == ["отв:раз", "отв:два"],
            str(store.tail_words()))
-    store.note_tail([])
+    store.note_tail("рефлекс", [])
     expect("278-хвост: пустой ответ честно пуст (не выдумка)",
            store.tail_words() == [], str(store.tail_words()))
 
@@ -117,11 +121,16 @@ def check_tail_survives_restart() -> None:
     with tempfile.TemporaryDirectory() as room:
         path = Path(room) / "twin.json"
         first = absorbtwin.TwinStore(path=path)
-        first.note_tail(["отв:здравствуй", "отв:агни"])
+        first.note_tail("рефлекс", ["отв:здравствуй", "отв:агни"])
         second = absorbtwin.TwinStore(path=path)
         expect("278-хранение: хвост пережил перезапуск",
                second.tail_words() == ["отв:здравствуй", "отв:агни"],
                str(second.tail_words()))
+        # Этап 280: семейство хвостов по видам переживает вместе
+        # с родовым (семя прохода вида — своя запись «tails»).
+        expect("278-хранение: хвост вида пережил перезапуск (этап 280)",
+               second.tail("рефлекс") == ["отв:здравствуй", "отв:агни"],
+               str(second.tail("рефлекс")))
     with tempfile.TemporaryDirectory() as room:
         path = Path(room) / "twin.json"
         path.write_text(json.dumps(
@@ -145,7 +154,8 @@ def check_restore_tail() -> None:
            state.embed.own.tail_words() == [],
            str(state.embed.own.tail_words()))
     # Непустой склад + пустая модель — слова перенимаются.
-    state.twin.note_tail(["отв:чем", "отв:могу", "отв:помочь"])
+    state.twin.note_tail("рефлекс", ["отв:чем", "отв:могу",
+                                      "отв:помочь"])
     absorbtwin.restore_tail(state)
     expect("278-восстановление: хвост вернулся модели себя",
            state.embed.own.tail_words() == ["отв:чем", "отв:могу",
@@ -155,7 +165,7 @@ def check_restore_tail() -> None:
     for _ in range(2):
         repl_learn("москва — столица россии", state)
     live = state.embed.own.tail_words()
-    state.twin.note_tail(["отв:чужое", "отв:слово"])
+    state.twin.note_tail("рефлекс", ["отв:чужое", "отв:слово"])
     absorbtwin.restore_tail(state)
     expect("278-восстановление: живой хвост не тронут",
            state.embed.own.tail_words() == live
@@ -167,15 +177,16 @@ def check_note_order_writes_last_tail() -> None:
     """5: note_tail после own.done — склад хранит ПОСЛЕДНИЙ ответ."""
     state = _fresh()
     _say("привет", state)
+    # Этап 280: хвост кончается ЗНАКОМ КОНЦА ВИДА (цепь ответа
+    # кончается знаком — семя прохода следующей встречи вида).
     expect("278-порядок: склад хранит хвост приветствия",
-           state.twin.tail_words() == ["отв:чем", "отв:могу",
-                                       "отв:помочь"],
+           state.twin.tail_words() == ["отв:могу", "отв:помочь",
+                                       "отв:конец:рефлекс"],
            str(state.twin.tail_words()))
     _say("москва — столица россии", state)
+    from agi.core import ownmodel
     expect("278-порядок: склад хранит хвост ПОСЛЕДНЕГО ответа",
-           state.twin.tail_words() == ["отв:услышал", "отв:запомнил",
-                                       "отв:москва"]
-           or "отв:москва" in state.twin.tail_words(),
+           ownmodel.OwnModel.is_end(state.twin.tail_words()[-1]),
            str(state.twin.tail_words()))
 
 

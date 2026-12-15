@@ -120,25 +120,31 @@ def repl_learn(phrase: str, state) -> tuple:
     # Этап 275 (столп «Поглощение порождением», шаг 1 — двойник
     # ветви): та же точка живого оборота, что в repl.turn (путь
     # один на всех) — тихая сверка порождения с ответом ветви
-    # ДО учёбы ответа (анти-самоэхо этапа 200).
-    absorbtwin.note(state, answerkind.kind(reason), reply)
+    # ДО учёбы ответа (анти-самоэхо этапа 200). Этап 280: семя
+    # прохода — хвост ВИДА из склада двойника (семейство хвостов).
+    kind = answerkind.kind(reason)
+    absorbtwin.note(state, kind, reply)
     # Этап 277 (шаг 3 — ПЕРВОЕ ПОГЛОЩЕНИЕ): та же замена, что
     # в repl.turn (путь один на всех) — готовый вид отвечает
     # порождением ЦЕЛИКОМ, ветвь — фолбэк тупика. Этап 279 —
     # ворота поглощения: работа берётся только ответом, который
     # проход воспроизводит ЦЕЛИКОМ (reply — параметр, как
-    # в живой реплике).
-    taken = absorbtwin.taken(state, answerkind.kind(reason), reply)
+    # в живой реплике). Этап 280: причина ВЕТВИ хранится до замены —
+    # поглощение меняет текст, но не эпистемический статус ответа
+    # (запасной ответ остаётся «без ответа», зона жива).
+    branch_reason = reason
+    taken = absorbtwin.taken(state, kind, reply)
     if taken is not None:
         reply, reason, confidence = taken
-    state.embed.own.done(reply, selfguess)
+    state.embed.own.done(reply, selfguess, kind)
     state.embed.branch.done(reason, branchguess)
     # Этап 278 (хвост переживает перезапуск): тот же кирпичик живого
     # оборота (repl.turn) — хвост настоящего ответа перенимается
     # складом двойника ПОСЛЕ ownmodel.done (путь один на всех).
-    absorbtwin.note_tail(state)
-    if mind.no_answer(reason):
-        reply = repl.note_gap(phrase, reply, reason, state)
+    # Этап 280: хвост пишется своему виду (семейство хвостов).
+    absorbtwin.note_tail(state, kind)
+    if mind.no_answer(branch_reason):
+        reply = repl.note_gap(phrase, reply, branch_reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
     # зоны — тот же кирпичик цикла диалога, что и в живой реплике
     # (внутри — и сверка урока этапа 235: путь живой реплики один).
