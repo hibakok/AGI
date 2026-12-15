@@ -58,7 +58,8 @@ def save(path: PathLike, words: List[str],
          nexts: Optional[Dict[str, Dict[str, int]]] = None,
          pnexts: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None,
          tnexts: Optional[Dict[str, Dict[str, Dict[str,
-         Dict[str, int]]]]] = None
+         Dict[str, int]]]]] = None,
+         qfirsts: Optional[Dict[str, Dict[str, int]]] = None
          ) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -95,6 +96,11 @@ def save(path: PathLike, words: List[str],
     {предшествователь: {слово: {СЛЕДУЮЩЕЕ: встречи}}}} — ключ
     трёхсловный с вопросом, развязывает шаблон ответа между
     предметами; старый файл без поля читается пустым индексом
+    (доучится живой речью, эволюция формата, не слом);
+    "qfirsts" — индекс ВОПРОСНОГО СЕМЕНИ (этап 285, стык
+    девственного вида): {слово вопроса: {первое слово ответа:
+    встречи}} — семя первого шага прохода двойника при мёртвом
+    стыке вида; старый файл без поля читается пустым индексом
     (доучится живой речью, эволюция формата, не слом).
     Старый файл без полей читается пустым.
     """
@@ -116,6 +122,8 @@ def save(path: PathLike, words: List[str],
                                     for last, bucket in inner.items()}
                              for prev, inner in part.items()}
                        for ask, part in (tnexts or {}).items()},
+            "qfirsts": {ask: dict(row)
+                        for ask, row in (qfirsts or {}).items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
             "ipairs": ipairs,
             "own": dict(own) if own else {"hits": 0, "tried": 0,
@@ -200,6 +208,9 @@ def load(path: PathLike, dim: int,
     # поля читается пустым (эволюция формата, не слом: пары доучатся
     # живой речью, парные преемники прежние).
     tnexts = _ask_pairs(data.get("tnexts"))
+    # Индекс ВОПРОСНОГО СЕМЕНИ (этап 285): старый файл без поля
+    # читается пустым индексом — доучится живой речью.
+    qfirsts = _first_pairs(data.get("qfirsts"))
     counters = {}
     for name in ("hits", "tried", "total", "pairs", "ipairs", "sense"):
         value = data.get(name)
@@ -259,7 +270,7 @@ def load(path: PathLike, dim: int,
             else None
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows, "nexts": nexts, "pnexts": pnexts,
-            "tnexts": tnexts,
+            "tnexts": tnexts, "qfirsts": qfirsts,
             "hits": counters.get("hits", 0),
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
@@ -284,7 +295,7 @@ def load(path: PathLike, dim: int,
 def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
-            "nexts": {}, "pnexts": {}, "tnexts": {},
+            "nexts": {}, "pnexts": {}, "tnexts": {}, "qfirsts": {},
             "hits": 0, "tried": 0, "total": 0, "pairs": 0, "ipairs": 0,
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
@@ -368,6 +379,30 @@ def _ask_pairs(raw) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
             if inner:
                 ask_pairs[ask] = inner
     return ask_pairs
+
+
+def _first_pairs(raw) -> Dict[str, Dict[str, int]]:
+    """Индекс ВОПРОСНОГО СЕМЕНИ из файла (этап 285, стык вида).
+
+    {слово вопроса: {первое слово ответа: встречи}} — двухуровневый
+    словарь, каждая встреча — целое неотрицательное число, ключи —
+    строки; чужой мусор и старый файл без поля читаются честной
+    пустотой (эволюция формата, не слом — тот же договор, что у
+    _pair_pairs, на уровень меньше).
+    """
+    first_pairs: Dict[str, Dict[str, int]] = {}
+    if isinstance(raw, dict):
+        for ask, row in raw.items():
+            if not isinstance(ask, str) or not isinstance(row, dict):
+                continue
+            clean: Dict[str, int] = {}
+            for head, meet in row.items():
+                if isinstance(head, str) and isinstance(meet, int) \
+                        and not isinstance(meet, bool) and meet >= 0:
+                    clean[head] = meet
+            if clean:
+                first_pairs[ask] = clean
+    return first_pairs
 
 
 def _vectors(source, size: int,

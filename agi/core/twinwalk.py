@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from . import embedpair, embedq, ownmodel
+from . import embedfirst, embedpair, embedq, ownmodel
 
 
 def _clean(word: str) -> str:
@@ -170,6 +170,20 @@ def walk(model, tail: List[str],
         ranked = _chain_ranked(model, window, ask)
         fresh = [word for word in ranked
                  if word != window[-1]]
+        # ЭТАП 285 (вопросное семя, живая проба ДО кода — tools/
+        # probe285_before.py): первый шаг от семени вида упирается
+        # в переход «конец:вид -> первое слово», который у
+        # ДЕВСТВЕННОГО вида мёртв до второго ответа вида (стык
+        # учится лишь следующим ответом) — тупик НЕ выдумывается,
+        # но у живого вопроса есть СЕМЯ: «с чего начинаются ответы
+        # на этот вопрос» (индекс этапа 285, записан ответами ПРОШЛЫХ
+        # встреч — анти-самоэхо жив). Фолбэк только ПЕРВЫЙ шаг
+        # (marked пуст): семя не подменяет цепь — лишь сеет начало,
+        # дальше ведут преемники; середина цепи без продолжения
+        # остаётся тупиком (частичный проход — честный промах).
+        if not fresh and ask and not marked:
+            fresh = [word for word in embedfirst.row_first(model, ask)
+                     if word != window[-1]]
         if not fresh or ownmodel.OwnModel.is_end(fresh[0]):
             break
         marked.append(fresh[0])
