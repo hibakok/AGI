@@ -187,7 +187,7 @@ def check_greeting_curve_intact() -> None:
     expect("280-приветствие: кривая дословных цела (конец — новый стоп)",
            curve == [0, 0, 1, 2, 3, 4, 5, 6], str(curve))
     expect("280-приветствие: 8-я встреча — проход ЦЕЛИКОМ",
-           reply == "здравствуй агни чем могу помочь"
+           reply == "здравствуй! агни. чем могу помочь?"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply, reason[:40]))
 
@@ -216,7 +216,7 @@ def check_summary_stays_honest() -> None:
             full = full and "рыба" in reply \
                 and reply.startswith("Всё, что я знаю")
         else:
-            full = full and reply.startswith("всё знаю мурену факты")
+            full = full and reply.startswith("всё, знаю мурену: факты")
     row = state.twin.rows().get("сводка") or {}
     expect("280-сводка: ветвь с фактами до порога, дальше — порождение",
            full, "")
@@ -246,7 +246,7 @@ def check_absorption_kind() -> None:
     for _ in range(8):
         reply, reason, _ = repl_learn("привет", state)
     expect("280-вид: живой поглощённый ответ — видом поглощения",
-           reply == "здравствуй агни чем могу помочь"
+           reply == "здравствуй! агни. чем могу помочь?"
            and answerkind.kind(reason) == "поглощение порождением",
            "{}/{}".format(reply, answerkind.kind(reason)))
 
@@ -283,7 +283,7 @@ def check_mixed_dialog_curve() -> None:
            curve == [0, 0, 1, 2, 3, 4, 5, 6], str(curve))
     expect("280-смешанный: вид готов — работу отдаёт порождению",
            state.twin.ready("рефлекс")
-           and reply == "здравствуй агни чем могу помочь",
+           and reply == "здравствуй! агни. чем могу помочь?",
            "{}/{}".format(reply, curve))
 
 

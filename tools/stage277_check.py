@@ -108,7 +108,7 @@ def check_first_takeover_live() -> None:
            not curve[-1][0] and curve[-1][1] == 6,
            str(curve))
     expect("277-поглощение: текст — слова прохода одной строкой",
-           reply == "здравствуй агни чем могу помочь",
+           reply == "здравствуй! агни. чем могу помочь?",
            repr(reply))
 
 

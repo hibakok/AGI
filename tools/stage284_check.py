@@ -102,8 +102,8 @@ def check_clash_accelerated() -> None:
            not first_reason.startswith("поглощение")
            and "осётра" in first_reply, first_reason[:50])
     expect("284-столкновение: ВТОРАЯ встреча — порождение ЦЕЛИКОМ",
-           second_reply == "всё знаю осётра факты форме слова осётра "
-                          "похоже форму слова осётр которое"
+           second_reply == "всё, знаю осётра:\nфакты форме слова:\n"
+                          "осётра— похоже форму слова осётр, которое\n"
            and second_reason.startswith("поглощение порождением"),
            "{}/{}".format(second_reply[:40], second_reason[:50]))
 
@@ -115,8 +115,8 @@ def check_first_subject_intact() -> None:
         repl_learn("что ты знаешь про осётра", state)
     reply, reason, _ = repl_learn("что ты знаешь про мурену", state)
     expect("284-мурена: прежний предмет отвечает собой",
-           reply == "всё знаю мурену факты форме слова мурену похоже "
-                    "форму слова мурена которое"
+           reply == "всё, знаю мурену:\nфакты форме слова:\n"
+                    "мурену— похоже форму слова мурена, которое\n"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply[:40], reason[:40]))
 
@@ -155,7 +155,7 @@ def check_greeting_curve_intact() -> None:
     expect("284-приветствие: кривая дословных цела",
            curve == [0, 0, 1, 2, 3, 4, 5, 6], str(curve))
     expect("284-приветствие: 8-я встреча — проход ЦЕЛИКОМ",
-           reply == "здравствуй агни чем могу помочь"
+           reply == "здравствуй! агни. чем могу помочь?"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply[:40], reason[:40]))
 

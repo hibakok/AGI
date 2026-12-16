@@ -89,7 +89,7 @@ def check_summary_keeps_facts() -> None:
             full = full and ("рыба" in reply
                             and reply.startswith("Всё, что я знаю"))
         else:
-            full = full and reply.startswith("всё знаю мурену факты")
+            full = full and reply.startswith("всё, знаю мурену: факты")
     row = state.twin.rows().get("сводка") or {}
     expect("279-сводка: ветвь с фактами до порога, дальше — порождение",
            full, "")
@@ -125,7 +125,7 @@ def check_short_answers_still_taken() -> None:
     expect("279-поглощение: кривая дословных цела (анти-самоэхо)",
            curve == [0, 0, 1, 2, 3, 4, 5, 6], str(curve))
     expect("279-поглощение: 8-я встреча — проход ЦЕЛИКОМ",
-           reply == "здравствуй агни чем могу помочь"
+           reply == "здравствуй! агни. чем могу помочь?"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply, reason[:40]))
 

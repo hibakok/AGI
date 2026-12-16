@@ -113,8 +113,8 @@ def check_subject_disambiguated() -> None:
            row.get("seqs", 0) >= 6 and state.twin.ready("сводка"),
            str(row))
     expect("282-осётр: ответ звучит порождением с ПРЕДМЕТОМ вопроса",
-           reply == "всё знаю осётра факты форме слова осётра похоже "
-                    "форму слова осётр которое"
+           reply == "всё, знаю осётра:\nфакты форме слова:\n"
+                    "осётра— похоже форму слова осётр, которое\n"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply, reason[:50]))
     from agi.core import ownmodel
@@ -133,8 +133,8 @@ def check_first_subject_intact() -> None:
         repl_learn("что ты знаешь про осётра", state)
     reply, reason, _ = repl_learn("что ты знаешь про мурену", state)
     expect("282-мурена: прежний предмет отвечает собой",
-           reply == "всё знаю мурену факты форме слова мурену похоже "
-                    "форму слова мурена которое"
+           reply == "всё, знаю мурену:\nфакты форме слова:\n"
+                    "мурену— похоже форму слова мурена, которое\n"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply, reason[:50]))
 
@@ -152,7 +152,7 @@ def check_greeting_curve_intact() -> None:
     expect("282-приветствие: кривая дословных цела",
            curve == [0, 0, 1, 2, 3, 4, 5, 6], str(curve))
     expect("282-приветствие: 8-я встреча — проход ЦЕЛИКОМ",
-           reply == "здравствуй агни чем могу помочь"
+           reply == "здравствуй! агни. чем могу помочь?"
            and reason.startswith("поглощение порождением"),
            "{}/{}".format(reply, reason[:40]))
 

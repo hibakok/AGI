@@ -216,7 +216,7 @@ def check_first_takeover_after_restart() -> None:
                str(second.embed.own.tail_words()))
         reply, reason, _ = repl_learn("привет", second)
         expect("278-перезапуск: ПЕРВОЕ приветствие — порождение",
-               reply == "здравствуй агни чем могу помочь"
+               reply == "здравствуй! агни. чем могу помочь?"
                and reason.startswith("поглощение порождением"),
                "{}/{}".format(reply[:40], reason[:40]))
         row = second.twin.rows()["рефлекс"]

@@ -25,6 +25,15 @@
   модели себя после перезапуска, restore_tail этапа 278); старый
   файл без «tails» читается честно — хвосты видов пусты, доучатся
   живой речью.
+- этап 289 — {…, voices: {вид: карточка}}: ГОЛОС ВИДА (шаг 4 столпа
+  «Поглощение без заминок» — ПУНКТУАЦИЯ ПОГЛОЩЁННОГО ОТВЕТА):
+  карточка звучания последнего ответа ветви (знаки по позициям
+  смысловых слов + разрезы строк, twinvoice.hear) — поглощённый
+  проход применяет её ПОЗИЦИЯМИ (twinvoice.apply) и звучит ветвью,
+  не сухими словами. Карточку пишет ТОЛЬКО ветвь (анти-самоэхо:
+  поглощённый ответ — эхо опыта, не источник происхождения);
+  старый файл без «voices» читается пустыми голосами — доучится
+  живой речью (эволюция формата, не слом).
 
 Пороги готовности (TWIN_MIN, TWIN_SHARE) живут в absorbtwin —
 числа ПОВЕДЕНИЯ (когда вид отдаёт работу), не формата; склад
@@ -75,6 +84,12 @@ class TwinStore:
         # не смешивается с чужими). Родовой «tail» живёт отдельно —
         # контекст обучения модели себя после перезапуска.
         self._tails: Dict[str, List[str]] = {}
+        # ГОЛОСА ВИДОВ (этап 289, шаг 4 столпа «Поглощение без
+        # заминок»): {вид: карточка звучания} — знаки и строки
+        # последнего ответа ВЕТВИ того же вида. Пишет только ветвь
+        # (анти-самоэхо этапа 200 жив), применяет — поглощение
+        # (twinvoice.apply ПОЗИЦИЯМИ к проходу двойника).
+        self._voices: Dict[str, dict] = {}
         if self._path is not None:
             self._load()
 
@@ -168,6 +183,39 @@ class TwinStore:
         """Родовой хвост последнего ответа копией (пусто — «не помню»)."""
         return list(self._tail)
 
+    # ---- голос вида (этап 289, шаг 4 столпа «Поглощение без заминок») ----
+
+    def note_voice(self, kind: str, voice: dict) -> None:
+        """Запомнить карточку звучания ответа ВЕТВИ вида (этап 289).
+
+        Карточку пишет только ВЕТВЬ (живой оборот до ownmodel.done
+        или сразу после — источник всегда настоящий ответ ветви,
+        НЕ поглощённый: эхо не может быть источником происхождения
+        знаков, анти-самоэхо этапа 200). Пустой вид — не событие;
+        пустая карточка (без знаков и разрезов) затирает прежнюю
+        честно: ветвь зазвучала без знаков — голос молчит (голос
+        — эхо последнего ответа, не история).
+        """
+        if not kind:
+            return
+        from . import twinvoice
+
+        if twinvoice.carries_signs(voice):
+            self._voices[kind] = voice
+        else:
+            self._voices.pop(kind, None)
+        self._save()
+
+    def voice(self, kind: str) -> dict:
+        """Карточка звучания вида копией (пустая — «не слышала»).
+
+        Поглощение применяет её к НОВОМУ проходу ПОЗИЦИЯМИ:
+        слово N — знак слова N, разрез после слова M — строка.
+        Пустая карточка — честный голос «чистые слова» (сухость
+        прежних этапов: ветвь не несла знаков, выдумывать нельзя).
+        """
+        return dict(self._voices.get(kind, {"signs": {}, "breaks": []}))
+
     # ---- хранение ----
 
     def _save(self) -> None:
@@ -184,7 +232,8 @@ class TwinStore:
             files.write_text(
                 self._path,
                 json.dumps({"kinds": self._rows, "tail": self._tail,
-                            "tails": self._tails},
+                            "tails": self._tails,
+                            "voices": self._voices},
                            ensure_ascii=False))
         except (OSError, ValueError):
             pass
@@ -237,6 +286,45 @@ class TwinStore:
                           and word.startswith(ownmodel.OwnModel.MARK)]
                 if marked:
                     self._tails[kind] = marked[-_tail_cap():]
+        # Голоса видов (этап 289): карточка звучания — словарь
+        # {signs: {позиция: {sign, word}}, breaks: [позиции]}; знак —
+        # словарь с ФОРМОЙ слышанного слова (apply вешает его только
+        # на слово той же формы; плоская строка — старый формат,
+        # честный голос без формы). Чужой/битый формат — пустая
+        # карточка (голос молчит, выдумки нет). Старый файл без
+        # «voices» читается пустыми голосами — доучится живой
+        # речью (эволюция формата, не слом).
+        voices = data.get("voices")
+        if isinstance(voices, dict):
+            for kind, card in voices.items():
+                if not isinstance(kind, str) or not isinstance(card, dict):
+                    continue
+                signs = card.get("signs")
+                breaks = card.get("breaks")
+                if not isinstance(signs, dict) or not isinstance(breaks, list):
+                    continue
+                clean_signs = {}
+                for pos, one in signs.items():
+                    # Ключ позиции — строка цифр (json хранит ключи
+                    # строками): «0», «12». Чужое — срезается.
+                    if not isinstance(pos, str) or not pos.isdigit():
+                        continue
+                    if isinstance(one, str) and len(one) == 1:
+                        clean_signs[pos] = one  # старый формат
+                        continue
+                    if isinstance(one, dict) \
+                            and isinstance(one.get("sign"), str) \
+                            and len(one.get("sign", "")) == 1 \
+                            and isinstance(one.get("word"), str):
+                        clean_signs[pos] = {"sign": one["sign"],
+                                            "word": one["word"]}
+                clean_breaks = [pos for pos in breaks
+                                if isinstance(pos, int)
+                                and not isinstance(pos, bool)
+                                and 0 <= pos < _voice_cap()]
+                if clean_signs or clean_breaks:
+                    self._voices[kind] = {"signs": clean_signs,
+                                          "breaks": clean_breaks}
 
 
 def _tail_cap() -> int:
@@ -249,3 +337,11 @@ def _tail_cap() -> int:
     from . import absorbtwin
 
     return absorbtwin.TWIN_TAIL
+
+
+def _voice_cap() -> int:
+    """Потолок позиций карточки голоса (twinvoice._BREAK_CAP — один
+    потолок на семью: и hear, и загрузка срезают одинаково)."""
+    from . import twinvoice
+
+    return twinvoice._BREAK_CAP
