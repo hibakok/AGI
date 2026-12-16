@@ -335,23 +335,70 @@ def _measure(source) -> Dict[str, int]:
     return measure
 
 
+def _pair_value(value):
+    """Честное значение ведра пары: int ИЛИ словарь DEEP-слота.
+
+    ЭТАП 293 (ключ окна embedq3): ведро тройного ключа несёт
+    {цель: int, DEEP: {ключ глубины: {цель: int}}} — глубокий ключ
+    различает повторные окна четвёртым словом И предмет слова
+    вопроса (починка этапа 293: развязка предмета живёт в ключе
+    глубины). _pairs перебирает вёдра ПОЗНАЧНО и зовёт _pair_value
+    на КАЖДОЕ значение: цель — int; слот DEEP («::→») — словарь
+    {ключ глубины: {цель: int}}. Валидация принимает оба вида:
+    int — как прежде; словарь — двухуровневые {строка: {строка:
+    int}}. Чужой мусор — None (значение отбрасывается тихо,
+    как всегда в хранилище).
+    """
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and value >= 0:
+        return value
+    if isinstance(value, dict):
+        deep = {}
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                continue
+            if isinstance(inner, int) and not isinstance(inner, bool) \
+                    and inner >= 0:
+                deep[key] = inner
+                continue
+            if isinstance(inner, dict):
+                rows = {}
+                for target, count in inner.items():
+                    if isinstance(target, str) \
+                            and isinstance(count, int) \
+                            and not isinstance(count, bool) \
+                            and count >= 0:
+                        rows[target] = count
+                if rows:
+                    deep[key] = rows
+        return deep if deep else None
+    return None
+
+
 def _pairs(raw) -> Dict[str, Dict[str, int]]:
     """Индекс пар {слово: {слово: встречи}} из файла: продолжения
     (этап 179) и преемники (этап 276) — один формат, одна проверка.
 
     Целые неотрицательные встречи, строки-ключи; чужой мусор и
     старый файл без поля читаются честной пустотой (эволюция
-    формата, не слом).
+    формата, не слом). ЭТАП 293: ведро несёт int ИЛИ DEEP-словарь
+    (ключ окна embedq3 — глубокие ключи повторных окон) — значение
+    валидирует _pair_value (одна проверка на оба вида).
     """
     pairs: Dict[str, Dict[str, int]] = {}
     if isinstance(raw, dict):
         for word, row in raw.items():
-            if isinstance(word, str) and isinstance(row, dict) and all(
-                    isinstance(other, str)
-                    and isinstance(count, int)
-                    and not isinstance(count, bool) and count >= 0
-                    for other, count in row.items()):
-                pairs[word] = dict(row)
+            if not (isinstance(word, str) and isinstance(row, dict)):
+                continue
+            clean = {}
+            for other, value in row.items():
+                if not isinstance(other, str):
+                    continue
+                checked = _pair_value(value)
+                if checked is not None:
+                    clean[other] = checked
+            if clean:
+                pairs[word] = clean
     return pairs
 
 

@@ -87,11 +87,18 @@ def row(model, ask: List[str], prev: str, last: str) -> Dict[str, int]:
     Пустой словарь — пара не встречалась (или вопроса нет — пустой
     список ask): честное молчание, не выдумка (потребитель падает
     к парному индексу преемников). Копия — данные индекса не
-    протекают наружу мимо договоров.
+    протекают наружу мимо договоров. ЭТАП 293: слот DEEP (глубокие
+    ключи окна embedq3 живут в том же ведре tnexts) срезается —
+    вопросный ряд несёт только ЧИСЛА встреч, ранжирование их
+    сортирует (живой замер: «поиграем вместе» роняло проход
+    словарём в месте встреч).
     """
+    from . import embedq3
     if not ask:
         return {}
     inner = model._tnexts.get(ask[-1])
     if not inner:
         return {}
-    return dict(inner.get(prev, {}).get(last, {}))
+    bucket = inner.get(prev, {}).get(last, {})
+    return {word: meets for word, meets in bucket.items()
+            if word != embedq3.DEEP}

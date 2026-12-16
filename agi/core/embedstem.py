@@ -85,7 +85,15 @@ def _ask_meets(model, marked: str) -> int:
     meets = sum(seed.values())
     for rows in (model._tnexts.get(marked) or {}).values():
         for words in rows.values():
-            meets += sum(words.values())
+            # ЭТАП 293 (ключ окна embedq3): слот DEEP — словарь
+            # вложенных ключей, не встречи; честно складываем его
+            # внутренние суммы, плоские значения — как прежде.
+            for value in words.values():
+                if isinstance(value, dict):
+                    for deep in value.values():
+                        meets += sum(deep.values())
+                else:
+                    meets += value
     return meets
 
 

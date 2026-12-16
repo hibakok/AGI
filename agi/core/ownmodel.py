@@ -112,7 +112,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from . import embedstem, ownchain
+from . import embedstem, owncap, ownchain
 
 # Сколько слов прогноза модели себя сверять (этап 280): ТЕ ЖЕ три
 # слова, что у речи (embed.TOP) — скопированы, а не импортированы
@@ -129,6 +129,11 @@ GUESS_TOP = 3
 # оборота, как прежде (одна правда на число, прецедент — STOP
 # реэкспортом из embedstop).
 CHAIN_CAP = ownchain.CHAIN_CAP
+
+# ЭТАП 293 («СЛОВАРНАЯ ЦЕНА ЦЕПИ»): потолок цепи перестал быть
+# ВЕЧНОЙ КОНСТАНТОЙ — у «отв:»-пространства появился СВОЙ потолок,
+# растущий по честным мерам. Семья роста (квота/шаг/запас + живой
+# потолок Cap) — agi/core/owncap.py, полная история — там.
 
 
 class OwnModel:
@@ -205,8 +210,39 @@ class OwnModel:
         self._total = 0
         self._tried = 0
         self._hits = 0
+        # ЭТАП 293: живой потолок ЦЕПИ этого экземпляра (слов ответа
+        # цепь учит). Семья роста — owncap.Cap (квота/шаг/запас):
+        # база CHAIN_CAP (60), рост — по мерам живого словаря,
+        # перечитывается каждым вызовом. Переживает перезапуск
+        # файлом embed.json (pack/restore), чтобы пережитый рост
+        # не терялся первым вылетом (прецедент миграции ёмкости
+        # этапа 239).
+        self._cap = owncap.Cap(CHAIN_CAP)
 
     # ---- живой оборот ----
+
+    def chain_cap(self) -> int:
+        """Потолок ЦЕПИ модели себя — растущий по честным мерам (этап 293).
+
+        СТОЛП «Поглощение без заминок», «СЛОВАРНАЯ ЦЕНА ЦЕПИ» (живая
+        проба ДО кода — tools/probe293_before.py): вечная константа
+        CHAIN_CAP=60 не пускала длинные ответы («статус» 128 слов,
+        «помощь» 217, умения 3309) в поглощение НИКОГДА. Рост — семья
+        owncap (заполненность «отв:»-квоты словаря И живой длинный
+        опыт; полная история мер и чисел — докстринг owncap), здесь —
+        живой оборот: рост перечитывает меры КАЖДЫЙ вызов, откат
+        честен сам (квота превысила — потолок больше не растёт,
+        прежний жив).
+        """
+        return self._cap.chain_cap(self._model, self.MARK)
+
+    def cap_value(self) -> int:
+        """Потолок цепи БЕЗ роста — чтение живого числа (проверки, статус).
+
+        chain_cap() растёт по мерам при каждом вызове (живой оборот);
+        стороннему читателю рост не положен — он спрашивает число.
+        """
+        return self._cap.value
 
     def asked(self, phrase: str) -> None:
         """Запомнил хвост вопроса — контекст будущего прогноза.
@@ -326,13 +362,23 @@ class OwnModel:
         full = ownchain.answer_words(self._model, reply)
         self._total += 1
         self._model.touch()
-        if not full[:ownchain.CHAIN_CAP]:
+        # ЭТАП 293 (словарная цена цепи): потолок спрашивается
+        # ЖИВЫМ числом (chain_cap — рост по мерам, докстринг там);
+        # ответ длиннее потолка поднимает флаг длинного опыта —
+        # следующая встреча честно растит потолок (спрос «статус»
+        # звучал длинным — потолок обязан вырасти, а не ждать
+        # человека-программиста). Срезанный и короткий ответы
+        # флаг не трогают: прежний — уже учтён ростом, второй —
+        # не довод для роста.
+        cap = self.chain_cap()
+        self._cap.long_answer = len(full) > cap
+        if not full[:cap]:
             return
         if guess:
             self._tried += 1
-            if set(guess) & set(full[:ownchain.CHAIN_CAP]):
+            if set(guess) & set(full[:cap]):
                 self._hits += 1
-        chain = ownchain.teach(self, reply, kind, full)
+        chain = ownchain.teach(self, reply, kind, full, cap=cap)
         self._tail = chain[-self._model.context:]
 
     # ---- честная мера ----
@@ -365,9 +411,15 @@ class OwnModel:
     # ---- хранение (счётчики; хвосты не хранятся) ----
 
     def pack(self) -> Dict[str, int]:
-        """Счётчики для файла: {hits, tried, total}."""
+        """Счётчики для файла: {hits, tried, total, chain_cap}.
+
+        ЭТАП 293: пережитый потолок цепи (chain_cap) тоже в файле —
+        рост, доказанный живым опытом, переживает перезапуск; без
+        поля старый файл читается базой CHAIN_CAP (эволюция формата,
+        не слом: потолок вырастет заново первыми же встречами).
+        """
         return {"hits": self._hits, "tried": self._tried,
-                "total": self._total}
+                "total": self._total, "chain_cap": self._cap.value}
 
     def restore(self, data: Optional[Dict]) -> None:
         """Читает счётчики из данных файла; чужое — нулями.
@@ -382,6 +434,12 @@ class OwnModel:
             if isinstance(value, int) and not isinstance(value, bool) \
                     and value >= 0:
                 setattr(self, "_{}".format(name), value)
+        # ЭТАП 293: пережитый потолок цепи (chain_cap) — семья
+        # owncap (честные границы — не ниже врождённой базы
+        # и не выше потолка потолка; чужой мусор не растит
+        # бесконечно — прецедент _measure хранилища).
+        self._cap.restore(data, CHAIN_CAP,
+                          self._model.vocab_cap - owncap.CAP_RESERVE)
 
     # ---- слова ответа ----
 

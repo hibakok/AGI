@@ -105,28 +105,43 @@ def check_currency() -> None:
 
 
 def check_caps() -> None:
-    """2: потолки цепи и прохода — одна правда; знак конца честен."""
+    """2: потолки цепи и прохода — одна правда; знак конца честен.
+
+    ЭТАП 293 (намеренное обновление контракта, прецедент 263->264;
+    «СЛОВАРНАЯ ЦЕНА ЦЕПИ»): потолок цепи перестал быть вечной
+    константой — длинный ответ поднимает флаг честного роста,
+    и ВТОРАЯ встреча учит уже 84 слова (CHAIN_CAP 60 + OWN_STEP 24).
+    Проверка фиксирует слово за ЖИВЫМ потолком (после двух встреч
+    это индекс 84+), а не за базой: рост — новое честное поведение,
+    слово за живым потолком по-прежнему не живёт (честность
+    прежняя — цепь не учит дальше потолка).
+    """
     from agi.core import absorbtwin, ownmodel
 
     expect("290-потолки: CHAIN_CAP = 60 (пять порций WORD_CAP)",
            ownmodel.CHAIN_CAP == 60, str(ownmodel.CHAIN_CAP))
     expect("290-потолки: TWIN_STEPS == CHAIN_CAP (одна правда)",
            absorbtwin.TWIN_STEPS == ownmodel.CHAIN_CAP, "")
-    # Цепь учит первые 60 слов длинного ответа — 61-е не живёт.
+    # Цепь учит первые ЖИВЫЕ cap слов длинного ответа — за ними
+    # не живёт. Две встречи «что ты умеешь»: первая подняла флаг
+    # длинного опыта, вторая вырастила потолок 60 -> 84.
     from agi.core import identity
 
     words = _full_words(identity.skills_text())
-    tail_index = 60
-    while words[tail_index] in words[:60]:
-        tail_index += 1  # первое слово ЗА потолком, не встречавшееся раньше
     state = _fresh()
     for _ in range(2):
         repl_turn("что ты умеешь", state)
     mark = ownmodel.OwnModel.MARK
+    cap = state.embed.own.cap_value()
+    tail_index = cap
+    while words[tail_index] in words[:cap]:
+        tail_index += 1  # первое слово за ЖИВЫМ потолком, прежде не виденное
     expect("290-потолки: 60-е слово длинного ответа в цепи живёт",
            state.embed.knows(mark + words[59]),
            mark + words[59])
-    expect("290-потолки: слово ЗА потолком в цепи не живёт",
+    expect("290-потолки: потолок вырос живым опытом (больше базы)",
+           cap > ownmodel.CHAIN_CAP, str(cap))
+    expect("290-потолки: слово за ЖИВЫМ потолком не живёт (этап 293)",
            not state.embed.knows(mark + words[tail_index]),
            mark + words[tail_index])
     # Знак конца — только поместившемуся: длинный ответ НЕ пишет
