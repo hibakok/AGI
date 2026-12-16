@@ -90,7 +90,7 @@ def _ask_meets(model, marked: str) -> int:
 
 
 def resolve(model, word: str) -> Optional[str]:
-    """Маркированное слово той же корзины корня / None (этап 286).
+    """Маркированное слово той же корзины корня или глагольной пары / None.
 
     Слово вопроса приходит ЧИСТЫМ («мурене»); ищется живое слово
     «отв:»-пространства той же корзины (morph.alike). Ранг — встречи
@@ -98,8 +98,17 @@ def resolve(model, word: str) -> Optional[str]:
     (детерминизм). Знаки конца — не слова, корзиной не служат.
     None — корзины нет: корень не выдумывает предмет (девственный
     предмет честно молчит — семя сеет первый ответ, этап 285).
+    ЭТАП 288 (шаг 3в — ХВОСТА НЕТ): ВТОРОЙ ЯРУС — глагольная
+    флексия (morphverb.pair: «умеешь» -> «умею»). Корень молчал
+    на парах «умеешь»/«умею» (основа «уме» короче MIN_STEM,
+    conjugate требует хвосты равной длины), а слово вопроса —
+    форма 2-го лица того же глагола, каким программа звучала
+    в ответах 1-м. Ярус — фолбэк ПОСЛЕ корзины (точное слово
+    и корень главнее, та же честность, что sibling после alike
+    у форм этапа 209); одна основа + закрытый список хвостов —
+    сведение уже, чем корзина корня, чужих соседей не собирает.
     """
-    from . import morph, ownmodel  # лениво: без цикла импортов
+    from . import morph, morphverb, ownmodel  # лениво: без цикла
 
     mark = ownmodel.OwnModel.MARK
     best: Optional[str] = None
@@ -107,7 +116,9 @@ def resolve(model, word: str) -> Optional[str]:
     for known in model._vocab:
         if not known.startswith(mark) or ownmodel.OwnModel.is_end(known):
             continue
-        if not morph.alike(word, known[len(mark):]):
+        bare = known[len(mark):]
+        if not morph.alike(word, bare) \
+                and not morphverb.pair(word, bare):
             continue
         meets = _ask_meets(model, known)
         if meets > best_meets or (meets == best_meets and best is not None

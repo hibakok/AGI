@@ -48,7 +48,8 @@ from __future__ import annotations
 from ..core import (absorbtwin, answerkind, anaphora, embedspeak,
                     filefeed, mind, slowmap)
 from ..core.state import AppState
-from . import commands, learn, reader, remind, ui
+from . import commands, learn, reader, remind, route, ui  # route — 288
+from .closing import close_gained  # гигиена этапа 288: закрытие — своя семья
 from .reflection import (  # гигиена этапа 173: тексты моментов — в reflection.py
     REFLECT_AFTER, background_feed, midmeeting_hint, parting_hint,
     parting_insight, parting_line, quiet_insight, reflect_line)
@@ -127,72 +128,6 @@ def note_answer(reason: str, confidence: str, state: AppState) -> None:
     # и уверенность), найдено узким местом собственными часами
     # (slowmap, этап 135).
     state.stats.note_answer(answerkind.kind(reason), confidence)
-
-
-def close_gained(before: int, reply: str, text: str,
-                state: AppState, awaited=None) -> str:
-    """Новое знание из потока закрывает слепые зоны (этап 69, R5).
-
-    Ступень R5: знание из потока закрывает слепые зоны — фразы, которые
-    раньше были без ответа, теперь отвечаются, и зоны не ждут гигиены
-    следующего запуска, а закрываются в момент знания. before — версия
-    памяти до мышления (Memory.version растёт при каждой записи):
-    мышление вписало знание (выслушанное определение, извлечённый
-    текст, свой вывод) — зоны, которые теперь отвечаются, закрываются
-    тем же кирпичиком remind.close_answered, что у «запомни» и гигиены
-    при старте (одно правило закрытия на все источники знания), и ответ
-    честно называет число. Память не менялась — ответ не меняется.
-    Этим же кирпичиком пользуется мастерская (tools/checklib.py,
-    repl_learn) — путь живой реплики один на всех (прецедент — note_gap).
-    Этап 235 (столп «Ученик мышления»): здесь же реплика, ПРЕПОДАВШАЯ
-    знание, сверяет ждущие догадки (embedlesson через guess.learned) —
-    знание уже вписано, ожидания ждут правды; одна точка на все дороги
-    знания, как у закрытия зон.
-    """
-    if state.memory.version == before:
-        return reply
-    # Этап 138 (петля R19 — третья правка): знанию из потока не нужен
-    # полный прогон по всем зонам — журналу памяти известны факты,
-    # добавленные именно ЭТИМ мышлением (fresh_since(before)), и закрываются
-    # только зоны, чьи слова это знание трогает (досягаемость — reach.hint):
-    # правила закрытия то же (mind.answered), порядок зон тот же —
-    # меняется только число полных прогонов мышления, не ответы.
-    closed = remind.close_answered(state,
-                                   fresh=state.memory.fresh_since(before))
-    # Этап 98 (ступень R11 — шаг 1: собственные цели): наученное закрывает
-    # не только зоны, но и ЦЕЛИ Агни — слово цели получило факт, цель
-    # закрыта событием с благодарностью (одно правило закрытия на все
-    # источники знания, прецедент — close_answered).
-    closed_goals = state.owngoals.close_learned(state.memory)
-    # Этап 175 (шаг 5 столпа единого пространства смысла — «поле
-    # в целях»): знание закрывает и СВЯЗЬ-ЦЕЛИ — понятия цели
-    # связались (прямым фактом или путём вывода в любую сторону),
-    # цель закрыта событием с благодарностью (то же правило закрытия
-    # на все источники знания; прецедент — close_learned).
-    closed_links = state.linkgoals.close_connected(state.memory,
-                                                  state.relations)
-    # Этап 235 (столп «Ученик мышления», ревизия 39): реплика
-    # ПРЕПОДАЛА знание — ждущие догадки слышат правду УРОКОМ:
-    # корни преподаваемой фразы находят ожидание сверки вопроса
-    # («акула дышит чем» <- «акула дышит жабрами») и догадка
-    # сверяется, не дожидаясь повтора самого вопроса. Порядок —
-    # внутри close_gained (знание уже вписано, версия выросла):
-    # один кирпичик на все дороги знания, как у закрытия зон.
-    state.guess.learned(text, before, awaited)
-    if not closed and not closed_goals and not closed_links:
-        return reply
-    parts = []
-    if closed:
-        parts.append("Новое знание закрыло {}.".format(
-            remind.closed_zones(closed)))
-    if closed_goals:
-        parts.append("Моя цель выполнена: {} — спасибо!".format(
-            ", ".join("«{}»".format(word) for word in closed_goals)))
-    if closed_links:
-        parts.append("Моя цель выполнена: {} — спасибо!".format(
-            ", ".join("связать «{}» и «{}»".format(x, y)
-                      for x, y in closed_links)))
-    return reply + "\n" + " ".join(parts)
 
 
 def turn(text: str, state: AppState):
@@ -328,6 +263,20 @@ def turn(text: str, state: AppState):
         # воспроизводит, уступает ему место).
         kind = answerkind.kind(reason)
         absorbtwin.note(state, kind, reply)
+        # ЭТАП 288 (столп «Поглощение без заминок», шаг 3в — ХВОСТА
+        # НЕТ): маршрут понимания — фраза без оборота ЛЮБОЙ ветви
+        # («что умеешь») отвечает поглощённым видом по смыслу
+        # спроса. Семья маршрута — console/route.py (гигиена
+        # потолка этапа 288, прецедент — reflection.py): ярус
+        # честности (запасной ответ и догадки порождения — «не
+        # знаю», знание поглощённого вида главнее) и передача
+        # работы (routekind.routed_kind -> absorbtwin.routed_taken)
+        # живут там; здесь — один вызов, как у моментов встречи.
+        routed = route.taken(text, reason, state)
+        if routed is not None:
+            reply, reason, confidence = routed
+            state.outcome.note(text, answerkind.kind(reason),
+                               embedspeak.carried(reply))
         # Этап 277 (столп «Поглощение порождением», шаг 3 — ПЕРВОЕ
         # ПОГЛОЩЕНИЕ; живая проба ДО кода — tools/probe277_before.py):
         # доля дословных вида доказана — порождение ЗАБИРАЕТ работу:
@@ -438,6 +387,18 @@ def turn(text: str, state: AppState):
         state.counters.bump("команды")
         reason = "команда «{}»".format(text.split()[0].lower())
         confidence = "уверен"
+        # ЭТАП 288 (шаг 3в — ХВОСТА НЕТ; проба tools/probe288_before.py,
+        # сцена В1): двойник мерит и вид «команда» — прежде note
+        # для команд не звался ВООБЩЕ (только note_tail), склад
+        # «команда» жил 0/0 вечно, и спрос «что умеешь» не мог
+        # дойти до поглощённого ответа никогда. Учёт — тот же
+        # единственный кирпичик живого пути: сверка ДО ownmodel.done
+        # (анти-самоэхо жив), ключ команды жив и для форм спроса
+        # (глагольная флексия: «умеешь» -> «отв:умею»). Честная
+        # цена длинного ответа: список умений срезается WORD_CAP
+        # до 12 слов, ворота этапа 279 держат работу за командой,
+        # пока порождение не научится звучать полно.
+        absorbtwin.note(state, "команда", reply)
         # Этап 172 + 187: ответ команды — тоже собственный ответ
         # программы: сверка прогноза и учёба той же валютой, что
         # ответы мышления (команда — тоже вопрос, ответ на неё —
