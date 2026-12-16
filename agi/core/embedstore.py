@@ -60,7 +60,8 @@ def save(path: PathLike, words: List[str],
          tnexts: Optional[Dict[str, Dict[str, Dict[str,
          Dict[str, int]]]]] = None,
          qfirsts: Optional[Dict[str, Dict[str, int]]] = None,
-         qkinds: Optional[Dict[str, Dict[str, int]]] = None
+         qkinds: Optional[Dict[str, Dict[str, int]]] = None,
+         fforms: Optional[Dict[str, Dict[str, int]]] = None
          ) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -108,6 +109,11 @@ def save(path: PathLike, words: List[str],
     маршрут от ключа вопроса к ветви; старый файл без поля
     читается пустым индексом (доучится живой речью, эволюция
     формата, не слом).
+    "fforms" — индекс ВОПРОСНОЙ ФОРМЫ (этап 295, форма без
+    истории): {слово просьбы: {вид ответа: встречи}} — обучаемый
+    маршрут от формы просьбы к ветви («расскажи» -> сводка);
+    старый файл без поля читается пустым индексом (доучится
+    живой речью, эволюция формата, не слом).
     Старый файл без полей читается пустым.
     """
     files.write_text(
@@ -132,6 +138,8 @@ def save(path: PathLike, words: List[str],
                         for ask, row in (qfirsts or {}).items()},
             "qkinds": {ask: dict(row)
                        for ask, row in (qkinds or {}).items()},
+            "fforms": {lead: dict(row)
+                       for lead, row in (fforms or {}).items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
             "ipairs": ipairs,
             "own": dict(own) if own else {"hits": 0, "tried": 0,
@@ -224,6 +232,12 @@ def load(path: PathLike, dim: int,
     # к ветви; старый файл без поля читается пустым (эволюция
     # формата, не слом: маршрут доучится живой речью).
     qkinds = _first_pairs(data.get("qkinds"))
+    # Индекс ВОПРОСНОЙ ФОРМЫ (этап 295, форма без истории):
+    # {слово просьбы: {вид ответа: встречи}} — форма просьбы
+    # обобщается между предметами; старый файл без поля читается
+    # пустым (эволюция формата, не слом: форма доучится живой
+    # речью, прецедент — «qkinds»).
+    fforms = _first_pairs(data.get("fforms"))
     counters = {}
     for name in ("hits", "tried", "total", "pairs", "ipairs", "sense"):
         value = data.get(name)
@@ -284,6 +298,7 @@ def load(path: PathLike, dim: int,
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows, "nexts": nexts, "pnexts": pnexts,
             "tnexts": tnexts, "qfirsts": qfirsts, "qkinds": qkinds,
+            "fforms": fforms,
             "hits": counters.get("hits", 0),
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
@@ -309,7 +324,7 @@ def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
             "nexts": {}, "pnexts": {}, "tnexts": {}, "qfirsts": {},
-            "qkinds": {},
+            "qkinds": {}, "fforms": {},
             "hits": 0, "tried": 0, "total": 0, "pairs": 0, "ipairs": 0,
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},

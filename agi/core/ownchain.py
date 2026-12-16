@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from typing import List
 
-from . import embedfirst, embedkind, embednext, embedpair, embedq, embedq3, embedstem
+from . import embedfirst, embedform, embedkind, embednext, embedpair, embedq, embedq3, embedstem
 
 # Потолок ЦЕПИ модели себя (этап 290, столп «Поглощение без заминок»,
 # шаг 5 — ПОТОЧНОСТЬ ПОГЛОЩЕНИЯ; живая проба ДО кода — tools/
@@ -219,4 +219,31 @@ def teach(own, reply: str, kind: str, full: List[str],
     # СВОЕЙ ветви (kind — параметр оборота, этап 280) — маршрут
     # ведёт туда, где работа уже отдана порождению.
     embedkind.note_kind(own._model, ask_now, kind)
+    # ЭТАП 295 (вопросная ФОРМА, живая проба ДО кода — tools/
+    # probe295_before.py, сцена Г): форма просьбы не обобщалась
+    # между предметами — «расскажи о осётре» при выученном осётре
+    # падало в ветвь формы одним фактом (ключ этапа 287 мёртв:
+    # предмет не спрашивался). ТЕМ ЖЕ шагом пишется индекс
+    # ВОПРОСНОЙ ФОРМЫ: «слово просьбы -> вид ответа» — слово
+    # просьбы живого вопроса строит form_lead по списку REQUEST_LEADS
+    # маршрута (одно место правды: чтение routekind._form_word зовёт
+    # тот же список). Форма ПРОШЛЫХ встреч служит маршруту СЛЕДУЮЩИХ
+    # предметов (анти-самоэхо жив), врата знания проверяет читатель
+    # (routekind._form_word: wordsummary.known_word — маршрут не
+    # выдумывает предмет).
+    embedform.note_form(own._model, form_lead(own), kind)
     return chain
+
+
+def form_lead(own) -> str:
+    """Слово просьбы tales живого вопроса — для индекса формы (295).
+
+    Одно место правды: слово просьбы пишется ask-временем
+    (ownmodel.asked — поле _ask_lead, тот же список REQUEST_LEADS)
+    и читается здесь — форма письма и форма чтения совпадают,
+    расщепления форм нет (прецедент mark_ask этапа 286). Пустая
+    строка — просьбы tales не было (вопросы «что умеешь» и команды
+    пишутся формой СВОИХ слов спроса, tales им чужой — индекс
+    формы молчит, ярус этапа 288 жив своей дорогой).
+    """
+    return getattr(own, "_ask_lead", "")

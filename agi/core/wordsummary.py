@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relatenegate, relquestion, routekind, soundmind, text, visionmind
+from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relatenegate, relquestion, routekind, soundmind, text, visionmind, wordempty
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -318,6 +318,40 @@ def _profile_lines(word: str, state: AppState) -> List[str]:
     return lines
 
 
+def fact_lines(word: str, state: AppState) -> List[str]:
+    """Строки фактов о слове — публичная обёртка _fact_lines (этап 295).
+
+    Одно место правды: карта (summary) и врата знания (wordknown)
+    зовут ОДИН кирпичик — прецедент mark_ask этапа 286.
+    """
+    return _fact_lines(word, state)
+
+
+def relation_lines(word: str, state: AppState) -> List[str]:
+    """Строки связей субъекта — публичная обёртка (этап 295)."""
+    return _relation_lines(word, state)
+
+
+def synonym_lines(word: str, state: AppState) -> List[str]:
+    """Строки синонимов — публичная обёртка (этап 295)."""
+    return _synonym_lines(word, state)
+
+
+def rule_lines(word: str, state: AppState) -> List[str]:
+    """Строки правил — публичная обёртка (этап 295)."""
+    return _rule_lines(word, state)
+
+
+def lesson_lines(word: str, state: AppState) -> List[str]:
+    """Строки уроков — публичная обёртка (этап 295)."""
+    return _lesson_lines(word, state)
+
+
+def mention_lines(word: str, state: AppState) -> List[str]:
+    """Строки упоминаний — публичная обёртка (этап 295)."""
+    return _mention_lines(word, state)
+
+
 def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """Сводка о слове: (текст, причина, уверенность) или None.
 
@@ -380,71 +414,11 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     reason = "сводка о слове «{}»".format(word)
     if not (fact or relation or by_form or synonym or rule or lesson
             or experience or mention):
-        # Профиль понятия (этап 151, шаг 2 столпа): прямого знания нет —
-        # у слова всё равно есть смысл из опыта: соседи по полю и знание
-        # о них честно дописываются к «не знаю» (пометка «вывод, не факт»,
-        # уверенность прежняя «не уверен» — ассоциация не знание). Поля
-        # нет — текст прежний до буквы (регрессий старых сценариев нет).
-        # Этап 180 (шаг 3 столпа «Обучаемая основа»): тот же «не знаю»
-        # дописывается и профилем НЕЙРО-ОСНОВЫ — соседи-векторы и знание
-        # о них (похожесть контекстов, а не только прямые встречи);
-        # источники названы оба — человек видит, откуда догадка.
-        profile = _profile_lines(word, state)
-        vectors = _embed_profile_lines(word, state)
-        # Этап 192 (шаг 6 столпа «Порождение»): «не знаю» о слове
-        # достраивается догадкой продолжения — та же пара кирпичиков,
-        # что у знакомых слов (этап 191): seed фразы сводки — само
-        # слово вопроса, догадка продолжает мысль о нём из опыта;
-        # материала нет — строки догадки нет (текст прежний до буквы).
-        # Этап 246 (столп «Ученик мышления»): вид ветви передаётся
-        # порождению — остывший вид (outcome.cooled) достройками
-        # умолкает на любой фразе.
-        guessed = embedspeak.guess(phrase, state, kind="сводка")
-        if guessed is not None:
-            # Этап 200 (шаг 3б): хвост догадки сводки оставляет ожидание
-            # сверки — старое знание (профили поля и векторов) прилагается:
-            # свёрка считает только свежие слова нового ответа.
-            state.guess.note(phrase, guessed,
-                             "\n".join(profile + vectors))
-        if not zone:
-            lines = ["Про «{}» я пока ничего не знаю.".format(word)]
-            lines += profile
-            lines += vectors
-            if guessed is not None:
-                lines.append(embedspeak.line(guessed))
-            lines.append(_remember_hint(word))
-            if not profile and not vectors:
-                return "\n".join(lines), reason + " — знания нет", "не уверен"
-            notes = []
-            if profile:
-                notes.append("ассоциации поля")
-            if vectors:
-                notes.append("соседи нейро-основы")
-            return "\n".join(lines), \
-                reason + " ({})".format(" + ".join(notes)), "не уверен"
-        if not profile and not vectors:
-            lines = ["Про «{}» я пока ничего не знаю — есть только слепые зоны "
-                     "со словом:".format(word)]
-            lines += zone
-            if guessed is not None:
-                lines.append(embedspeak.line(guessed))
-            lines.append(_remember_hint(word))
-            return "\n".join(lines), reason + " (зоны)", "не уверен"
-        lines = ["Про «{}» я пока ничего не знаю.".format(word)]
-        lines += profile
-        lines += vectors
-        if guessed is not None:
-            lines.append(embedspeak.line(guessed))
-        lines.append("Слепые зоны со словом «{}»:".format(word))
-        lines += zone
-        lines.append(_remember_hint(word))
-        notes = []
-        if profile:
-            notes.append("ассоциации поля")
-        if vectors:
-            notes.append("соседи нейро-основы")
-        return "\n".join(lines), \
-            reason + " (зоны + {})".format(" + ".join(notes)), "не уверен"
+        # Пустая карта (этап 295, гигиена потолка): семья «не знаю»
+        # переехала в wordempty.py (профили поля и нейро-основы,
+        # догадка порождения, зоны, подсказка) — та же логика,
+        # те же тексты, прецедент — twintail из absorbtwin.
+        return wordempty.empty_map(phrase, word, reason, zone, state)
     sources = [name for name, lines in (
         ("факты", fact), ("связи", relation),
         ("факты по форме слова", by_form),
