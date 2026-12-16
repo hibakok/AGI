@@ -59,7 +59,8 @@ def save(path: PathLike, words: List[str],
          pnexts: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None,
          tnexts: Optional[Dict[str, Dict[str, Dict[str,
          Dict[str, int]]]]] = None,
-         qfirsts: Optional[Dict[str, Dict[str, int]]] = None
+         qfirsts: Optional[Dict[str, Dict[str, int]]] = None,
+         qkinds: Optional[Dict[str, Dict[str, int]]] = None
          ) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -101,7 +102,12 @@ def save(path: PathLike, words: List[str],
     девственного вида): {слово вопроса: {первое слово ответа:
     встречи}} — семя первого шага прохода двойника при мёртвом
     стыке вида; старый файл без поля читается пустым индексом
-    (доучится живой речью, эволюция формата, не слом).
+    (доучится живой речью, эволюция формата, не слом);
+    "qkinds" — индекс ВОПРОСНОГО ВИДА (этап 287, форма без
+    оборота): {слово вопроса: {вид ответа: встречи}} — обучаемый
+    маршрут от ключа вопроса к ветви; старый файл без поля
+    читается пустым индексом (доучится живой речью, эволюция
+    формата, не слом).
     Старый файл без полей читается пустым.
     """
     files.write_text(
@@ -124,6 +130,8 @@ def save(path: PathLike, words: List[str],
                        for ask, part in (tnexts or {}).items()},
             "qfirsts": {ask: dict(row)
                         for ask, row in (qfirsts or {}).items()},
+            "qkinds": {ask: dict(row)
+                       for ask, row in (qkinds or {}).items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
             "ipairs": ipairs,
             "own": dict(own) if own else {"hits": 0, "tried": 0,
@@ -211,6 +219,11 @@ def load(path: PathLike, dim: int,
     # Индекс ВОПРОСНОГО СЕМЕНИ (этап 285): старый файл без поля
     # читается пустым индексом — доучится живой речью.
     qfirsts = _first_pairs(data.get("qfirsts"))
+    # Индекс ВОПРОСНОГО ВИДА (этап 287, форма без оборота):
+    # {слово вопроса: {вид ответа: встречи}} — обучаемый маршрут
+    # к ветви; старый файл без поля читается пустым (эволюция
+    # формата, не слом: маршрут доучится живой речью).
+    qkinds = _first_pairs(data.get("qkinds"))
     counters = {}
     for name in ("hits", "tried", "total", "pairs", "ipairs", "sense"):
         value = data.get(name)
@@ -270,7 +283,7 @@ def load(path: PathLike, dim: int,
             else None
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows, "nexts": nexts, "pnexts": pnexts,
-            "tnexts": tnexts, "qfirsts": qfirsts,
+            "tnexts": tnexts, "qfirsts": qfirsts, "qkinds": qkinds,
             "hits": counters.get("hits", 0),
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
@@ -296,6 +309,7 @@ def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
             "nexts": {}, "pnexts": {}, "tnexts": {}, "qfirsts": {},
+            "qkinds": {},
             "hits": 0, "tried": 0, "total": 0, "pairs": 0, "ipairs": 0,
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},

@@ -127,7 +127,8 @@ def wire_save(model) -> None:
                     model._nexts,
                     model._pnexts,
                     model._tnexts,
-                    model._qfirsts)
+                    model._qfirsts,
+                    model._qkinds)
 
 
 def wire_load(model, dim: int, vocab_cap: int,
@@ -173,6 +174,10 @@ def wire_load(model, dim: int, vocab_cap: int,
     # старый файл без поля читается пустым индексом — доучится
     # живой речью (эволюция формата, не слом; прецедент — «tnexts»).
     model._qfirsts = data["qfirsts"]
+    # Индекс ВОПРОСНОГО ВИДА (этап 287, форма без оборота): старый
+    # файл без поля читается пустым индексом — доучится живой речью
+    # (эволюция формата, не слом; прецедент — «qfirsts»).
+    model._qkinds = data["qkinds"]
     model._hits = data["hits"]
     model._tried = data["tried"]
     model._total = data["total"]

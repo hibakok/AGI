@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relatenegate, relquestion, soundmind, text, visionmind
+from . import chain, cinemind, embedprofile, embedspeak, facts, fieldmind, fieldprofile, relatenegate, relquestion, routekind, soundmind, text, visionmind
 from .state import AppState
 
 # Обороты вопроса-сводки: «что ты знаешь про кофе» -> слово «кофе».
@@ -343,6 +343,16 @@ def summary(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     уверен», без знания — «не уверен».
     """
     word = summary_word(phrase)
+    if word is None:
+        # ЭТАП 287 (форма без оборота, живая проба ДО кода — tools/
+        # probe287_before.py, сцена Б): «расскажи о мурене» — суть
+        # просьбы сводка, но оборота ветви нет — прежде отвечала
+        # ветвь факта по форме слова. Теперь слово берёт МАРШРУТ
+        # «ключ вопроса -> вид» (routekind.routed_word): обучаемая
+        # связь ведёт к поглощённому виду по СМЫСЛУ просьбы —
+        # все правила честности (слово просьбы, живой ключ, победа
+        # вида, готовность двойника) молчанием, не выдумкой.
+        word = routekind.routed_word(phrase, state)
     if word is None:
         return None
     fact = _fact_lines(word, state)
