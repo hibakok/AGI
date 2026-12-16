@@ -161,16 +161,32 @@ def check_greeting_curve_intact() -> None:
 
 
 def check_walk_ask_time() -> None:
-    """6: проход — ask-времени (слово слышано в прошлых ответах)."""
+    """6: проход — ask-времени (слово слышано в прошлых ответах).
+
+    ЭТАП 286 (ключ корнем; контракт обновлён НАМЕРЕННО — прецедент
+    263→264, порог осётра этапа 282): ask_words после первой
+    встречи нового предмета больше не пуст — слово вопроса
+    разрешается КОРНЕМ (embedstem: «осётра» -> «отв:осётр» той же
+    корзины), но АНТИ-САМОЭХО этапа 200 жив: ключом служит только
+    слово, жившее в «отв:»-пространстве ДО оборота (слово
+    подтверждений уроков — ПРОШЛЫЙ ответ), слово НАСТОЯЩЕГО
+    ответа («отв:осётра» — эхо шапки, выученное этим оборотом)
+    ключом не служит.
+    """
     from agi.core import ownmodel
 
     state = _fresh()
     repl_learn("осётр — это рыба", state)
     repl_learn("осётр живёт в реке", state)
+    mark = ownmodel.OwnModel.MARK
+    before = set(state.embed._vocab)
     repl_learn("что ты знаешь про осётра", state)
-    expect("284-проход: ask_words пуст после первой встречи (анти-самоэхо)",
-           state.embed.own.ask_words() == [],
-           str(state.embed.own.ask_words()))
+    asked = state.embed.own.ask_words()
+    fresh = [word for word in asked if word not in before]
+    expect("284-проход: ask_words — только слова прошлых ответов "
+           "(анти-самоэхо жив)",
+           asked == [mark + "осётр"] and not fresh,
+           "{}/новые={}".format(asked, fresh))
 
 
 def run_all() -> None:

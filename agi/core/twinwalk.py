@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from . import embedfirst, embedpair, embedq, ownmodel
+from . import embedfirst, embedpair, embedq, morph, ownmodel
 
 
 def _clean(word: str) -> str:
@@ -36,6 +36,24 @@ def _clean(word: str) -> str:
     if word.startswith(mark):
         return word[len(mark):]
     return word
+
+
+def rooted(walked: List[str], words: List[str]) -> bool:
+    """Покорневое равенство прохода и слов ответа (этап 286).
+
+    Сверка двойника идёт КОРНЯМИ слов (morph.stem — «мурену»
+    и «мурене» одна корзина «мурен»), звучит же проход своими
+    ТОЧНЫМИ словами: поглощение берёт работу, когда порождение
+    воспроизводит предмет ЛЮБОЙ его формой — прецедент спряжения
+    этапа 269 (живая речь меняет форму глагола между фразами пары,
+    а повтор структуры честно узнаёт обе). Прежняя дословная
+    сверка расщепляла предмет по падежам: вопрос «о мурене»
+    рождал вторую цепь «отв:мурене» при живой «отв:мурену» —
+    мера и дело (taken) говорят одним языком корней. Чужой корень
+    честно НЕ равен: «мурену» и «осётра» — разные корзины.
+    """
+    return ([morph.stem(word) for word in walked]
+            == [morph.stem(word) for word in words])
 
 
 def _score(hidden, model, word: str) -> float:
@@ -218,12 +236,14 @@ def compare(model, tail: List[str], reply: str,
     (мера воспроизведения, не предсказания). ask — хвост вопроса
     (этап 282): сверка идёт тем же проходом, каким поглощение
     заберёт работу (вопрос выбирает ветвь шаблона и в мере,
-    и в деле — одна валюта).
+    и в деле — одна валюта). ЭТАП 286: равенство — ПО КОРНЯМ
+    (rooted): форма слова не рвёт воспроизведение, предмет
+    не расщепляется падежом (проба tools/probe286_before.py).
     """
     words = reply_words(model, reply)
     if not words:
         return None
-    return walk(model, tail, ask) == words
+    return rooted(walk(model, tail, ask), words)
 
 
 def _steps_cap() -> int:

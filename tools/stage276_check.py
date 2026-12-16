@@ -243,8 +243,10 @@ def check_status_talks() -> None:
     for _ in range(4):
         repl_learn("привет", state)
     line = absorbtwin.status_line(state.twin)
-    expect("276-статус: дословные названы в строке поглощения",
-           "рефлекс" in line and "дословн" in line, "'{}'".format(line))
+    # Этап 286 (покорневая сверка): валюта двойника — корни
+    # (контракт обновлён намеренно — прецедент 263→264).
+    expect("276-статус: воспроизведения названы в строке поглощения",
+           "рефлекс" in line and "покорнев" in line, "'{}'".format(line))
 
 
 def run_all() -> None:

@@ -108,7 +108,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from . import embedfirst, embedq, embedtrain
+from . import embedfirst, embedq, embedstem, embedtrain
 
 # Сколько слов прогноза модели себя сверять (этап 280): ТЕ ЖЕ три
 # слова, что у речи (embed.TOP) — скопированы, а не импортированы
@@ -206,11 +206,16 @@ class OwnModel:
         индекса ВОПРОСНЫХ преемников (embedq); слова в пространстве
         нет (программа не звучала им в ответах) — ключ молчит, парный
         каскад прохода прежний.
+        ЭТАП 286 (ключ корнем, проба tools/probe286_before.py):
+        слово вопроса, не живущее в пространстве ТОЧНЫМ словом,
+        разрешается КОРНЕМ (embedstem.mark_ask — одно место правды
+        для чтения и записи): «мурене» -> «отв:мурену» той же
+        корзины «мурен» — падеж вопроса больше не рвёт ключ и не
+        расщепляет предмет на цепи по падежам.
         """
         words = self._model.content(phrase)
         self._asked = words[-1:]
-        self._ask_marked = [self.MARK + word for word in self._asked
-                            if self._model.knows(self.MARK + word)]
+        self._ask_marked = embedstem.mark_ask(self._model, self._asked)
 
     def foresee(self) -> List[str]:
         """Прогноз слов следующего ответа по контексту (ДО мышления).
@@ -336,9 +341,11 @@ class OwnModel:
         # пробы: tnexts пуст после первой встречи при слове в словаре).
         # Проход (ask_words) остаётся ask-времени: ход спрашивает слово,
         # которое слышал в ПРОШЛЫХ ответах, — мера и дело прежни, пишет
-        # же индекс уже и первой встречей.
-        ask_now = [self.MARK + word for word in self._asked
-                   if self._model.knows(self.MARK + word)]
+        # же индекс уже и первой встречей. ЭТАП 286 (ключ корнем):
+        # пересчёт идёт ТЕМ ЖЕ кирпичиком mark_ask (одно место правды
+        # — чтение и запись одним ключом), падежный хвост вопроса
+        # пишется под слово ЖИВОГО предмета — расщепления нет.
+        ask_now = embedstem.mark_ask(self._model, self._asked)
         for position in range(1, len(chain)):
             embedq.note(self._model, ask_now, chain[:position],
                         chain[position])

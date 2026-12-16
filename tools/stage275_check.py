@@ -272,9 +272,13 @@ def check_status_line() -> None:
     talkative.note("рефлекс", True)
     talkative.note("рефлекс", False)
     line = absorbtwin.status_line(talkative)
-    expect("275-статус: тишина без дословных, строка с ними",
+    # Этап 286 (покорневая сверка): валюта двойника — корни,
+    # строка честно говорит «покорневых» (слово «дословных» ушло
+    # вместе с дословной сверкой; контракт обновлён намеренно —
+    # прецедент 263→264).
+    expect("275-статус: тишина без воспроизведений, строка с ними",
            absorbtwin.status_line(silent) == ""
-           and "рефлекс" in line and "1 дословн" in line
+           and "рефлекс" in line and "1 покорнев" in line
            and "из 2" in line,
            "'{}'".format(line))
 
