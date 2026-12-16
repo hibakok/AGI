@@ -161,14 +161,22 @@ def check_repeats_allowed() -> None:
 
 
 def check_ceiling_reaches_currency() -> None:
-    """5: потолок прохода не короче потолка валюты (WORD_CAP)."""
-    from agi.core import absorbtwin, embed
+    """5: потолок прохода не короче валюты (обновлено этапом 290)."""
+    from agi.core import absorbtwin
 
     state = _fresh()
     twelve = " ".join("слово{}".format(one) for one in range(20))
     words = absorbtwin._reply_words(state.embed, twelve)
-    expect("280-потолок: валюта ответа срезана потолком субстрата",
-           len(words) == embed.WORD_CAP, str(len(words)))
+    # ЭТАП 290 (намеренное обновление контракта, прецедент 263->264;
+    # столп «Поглощение без заминок», шаг 5 — ПОТОЧНОСТЬ): валюта
+    # двойника — ПОЛНЫЙ ответ (twinwalk.reply_words, cap=None). Прежняя
+    # валюта срезалась WORD_CAP=12, «целиком» означало «первые 12
+    # слов», и поглощение честно отдавало обрезки (живая проба
+    # tools/probe290_before.py: сводка — 12 слов из 17). Потолок
+    # прохода — ownmodel.CHAIN_CAP (пять порций WORD_CAP): не короче
+    # валюты любого поглощаемого ответа — прежний принцип этапа 280.
+    expect("280-потолок: валюта ответа — ПОЛНЫЙ список (без срезания)",
+           len(words) == 20, str(len(words)))
     expect("280-потолок: проход достигает валюту целиком",
            absorbtwin.TWIN_STEPS >= len(words),
            "TWIN_STEPS={} < {}".format(absorbtwin.TWIN_STEPS,
