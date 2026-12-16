@@ -48,7 +48,7 @@ from __future__ import annotations
 from ..core import (absorbtwin, answerkind, anaphora, embedspeak,
                     filefeed, mind, slowmap)
 from ..core.state import AppState
-from . import commands, learn, reader, remind, route, ui  # route — 288
+from . import branch_command, commands, learn, reader, remind, route, ui  # route — 288, branch_command — 291
 from .closing import close_gained  # гигиена этапа 288: закрытие — своя семья
 from .reflection import (  # гигиена этапа 173: тексты моментов — в reflection.py
     REFLECT_AFTER, background_feed, midmeeting_hint, parting_hint,
@@ -394,42 +394,15 @@ def turn(text: str, state: AppState):
             if fed:
                 reply = reply + "\n" + fed
     else:
-        state.counters.bump("команды")
-        reason = "команда «{}»".format(text.split()[0].lower())
-        confidence = "уверен"
-        # ЭТАП 288 (шаг 3в — ХВОСТА НЕТ; проба tools/probe288_before.py,
-        # сцена В1): двойник мерит и вид «команда» — прежде note
-        # для команд не звался ВООБЩЕ (только note_tail), склад
-        # «команда» жил 0/0 вечно, и спрос «что умеешь» не мог
-        # дойти до поглощённого ответа никогда. Учёт — тот же
-        # единственный кирпичик живого пути: сверка ДО ownmodel.done
-        # (анти-самоэхо жив), ключ команды жив и для форм спроса
-        # (глагольная флексия: «умеешь» -> «отв:умею»). Честная
-        # цена длинного ответа: список умений срезается WORD_CAP
-        # до 12 слов, ворота этапа 279 держат работу за командой,
-        # пока порождение не научится звучать полно. ЭТАП 289:
-        # голос команды — тоже карточка (многострочный список
-        # умений: шапка и разрезы строк — материал поглощения,
-        # когда WORD_CAP подрастёт).
-        absorbtwin.note(state, "команда", reply)
-        absorbtwin.note_voice(state, "команда", reply)
-        # Этап 172 + 187: ответ команды — тоже собственный ответ
-        # программы: сверка прогноза и учёба той же валютой, что
-        # ответы мышления (команда — тоже вопрос, ответ на неё —
-        # тоже «я»); ученик один — нейро-основа. Этап 280: цепь
-        # команды кончается ЗНАКОМ КОНЦА своего вида («команда»).
-        slowmap.timed("модель себя", state,
-                      lambda: state.embed.own.done(reply, selfguess,
-                                                  "команда"))
-        # Этап 173 + 188 (модель ветвей): вид ответа команды
-        # («команда») — тоже ветвь: сверка прогноза и учёба той же
-        # валютой (цепочка «вид -> вид» нейро-основы).
-        slowmap.timed("модель ветвей", state,
-                      lambda: state.embed.branch.done(reason, branchguess))
-        # Этап 278 (хвост переживает перезапуск): хвост ответа команды —
-        # тоже хвост склада двойника (ответ «выход» сюда не доходит).
-        # Этап 280: хвост пишется своему виду («команда»).
-        absorbtwin.note_tail(state, "команда")
+        # ЭТАП 291 (гигиена потолка 500 строк, прецеденты —
+        # reflection.py этапа 173 и route.py этапа 288): оборот
+        # команды — СВОЯ семья (console/branch_command.py): вид
+        # по команде (гранулярный «команда «кто»»), учёт двойника,
+        # ПЕРЕДАЧА работы (absorbtwin.taken — прежде ветка команды
+        # его не звала вовсе), учёба моделей и хвост склада.
+        # Полная история правил — докстринг branch_command.
+        reply, reason, confidence = branch_command.branch(
+            text, reply, selfguess, branchguess, state)
     # Помним, откуда последний ответ и насколько он уверен: это
     # покажет «почему», а счётчик качества — «статус» и «дневник»
     # (этап 19, самооценка надёжности). Этап 143 (петля R20 —

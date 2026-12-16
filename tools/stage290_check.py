@@ -131,14 +131,18 @@ def check_caps() -> None:
            mark + words[tail_index])
     # Знак конца — только поместившемуся: длинный ответ НЕ пишет
     # знак (цепь честно незавершена), короткая команда — пишет.
-    end = ownmodel.OwnModel.end_mark("команда")
+    # ЭТАП 291 (намеренное обновление контракта, прецедент 263->264;
+    # ВИД ПО КОМАНДЕ): знак конца несёт ГРАНУЛЯРНЫЙ вид команды —
+    # «отв:конец:команда «умеешь»» / «отв:конец:команда «правила»».
+    end = ownmodel.OwnModel.end_mark("команда «умеешь»")
     expect("290-знак конца: срезанный ответ знака НЕ пишет",
            not state.embed.knows(end), end)
     short = _fresh()
     for _ in range(2):
         repl_turn("правила", short)
+    end_short = ownmodel.OwnModel.end_mark("команда «правила»")
     expect("290-знак конца: поместившийся ответ знак пишет",
-           short.embed.knows(end), end)
+           short.embed.knows(end_short), end_short)
 
 
 def _murena_state():
@@ -193,17 +197,21 @@ def check_long_behind_gates() -> None:
            str([len(one.splitlines()) for one in replies]))
     expect("290-ворота: шапка списка жива («Что я уже умею»)",
            all("Что я уже умею" in one for one in replies), "")
-    row = state.twin.rows().get("команда") or {}
+    # ЭТАП 291 (намеренное обновление контракта, прецедент 263->264;
+    # ВИД ПО КОМАНДЕ): склад читается ГРАНУЛЯРНЫМ видом команды
+    # («команда «умеешь»», «команда «статус»») — общий вид «команда»
+    # ушёл вместе со смешением чужих готовностей.
+    row = state.twin.rows().get("команда «умеешь»") or {}
     expect("290-ворота: длинный ответ — честные промахи (0 корней)",
            row.get("seqs", 0) == 0, str(row))
     expect("290-ворота: вид длинного ответа не готов",
-           not state.twin.ready("команда"), str(row))
+           not state.twin.ready("команда «умеешь»"), str(row))
     status = _fresh()
     for _ in range(6):
         repl_turn("статус", status)
-    row_s = status.twin.rows().get("команда") or {}
+    row_s = status.twin.rows().get("команда «статус»") or {}
     expect("290-ворота: «статус» (168 слов) — тоже за ветвью",
-           not status.twin.ready("команда"), str(row_s))
+           not status.twin.ready("команда «статус»"), str(row_s))
 
 
 def check_route_gates() -> None:

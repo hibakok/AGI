@@ -322,9 +322,26 @@ class TwinStore:
                                 if isinstance(pos, int)
                                 and not isinstance(pos, bool)
                                 and 0 <= pos < _voice_cap()]
-                if clean_signs or clean_breaks:
-                    self._voices[kind] = {"signs": clean_signs,
-                                          "breaks": clean_breaks}
+                # ЭТАП 292 (склейка голоса чисел): карточка несёт
+                # СКЛЕЙКИ {позиция: чанк} — форма живого чанка ветви
+                # («0.282.0,» слова «0 282 0»); apply восстанавливает
+                # чанк одним куском. Чужой/битый формат — склейки
+                # срезаются (голос без склейки звучит словами по
+                # одному — эволюция формата, не слом). Старый файл
+                # без «glues» читается без склеек — доучится живой
+                # речью.
+                glues = card.get("glues")
+                clean_glues = {}
+                if isinstance(glues, dict):
+                    for pos, chunk in glues.items():
+                        if isinstance(pos, str) and pos.isdigit() \
+                                and isinstance(chunk, str) and chunk:
+                            clean_glues[pos] = chunk
+                voice = {"signs": clean_signs, "breaks": clean_breaks}
+                if clean_glues:
+                    voice["glues"] = clean_glues
+                if clean_signs or clean_breaks or clean_glues:
+                    self._voices[kind] = voice
 
 
 def _tail_cap() -> int:
