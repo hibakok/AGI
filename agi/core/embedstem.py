@@ -115,6 +115,19 @@ def resolve(model, word: str) -> Optional[str]:
     и корень главнее, та же честность, что sibling после alike
     у форм этапа 209); одна основа + закрытый список хвостов —
     сведение уже, чем корзина корня, чужих соседей не собирает.
+    ЭТАП 301 (столп «Поглощение без заминок», «ФОРМА СЛОВА В
+    КЛЮЧАХ»; живая проба ДО кода — tools/probe301_before.py,
+    сцена В): ТРЕТИЙ ЯРУС — краткая форма (morph.brief). Хвост
+    вопроса «про кита» не сводился к живому «отв:кит» (урок писал
+    форму урока): alike молчал (остаток «кит» 3 буквы короче
+    MIN_STEM), а brief сводит («кита» и «кит» — одна краткая
+    корзина «кит», этап 267: понятие и его падежные формы —
+    одна корзина, чужие («котёл» — хвост «ёл» не гласная) не
+    сводятся). Ярус — фолбэк ПОСЛЕ корня и глагола (краткость —
+    последняя из честных попыток: порог BRIEF_BASE держит
+    случайных соседей); то же место правды, что у factindex
+    (прецедент этапа 267 слово в слово: индекс фактов коротким
+    словам — падежные формы вопросов находят понятие).
     """
     from . import morph, morphverb, ownmodel  # лениво: без цикла
 
@@ -126,7 +139,8 @@ def resolve(model, word: str) -> Optional[str]:
             continue
         bare = known[len(mark):]
         if not morph.alike(word, bare) \
-                and not morphverb.pair(word, bare):
+                and not morphverb.pair(word, bare) \
+                and not morph.brief(word, bare):
             continue
         meets = _ask_meets(model, known)
         if meets > best_meets or (meets == best_meets and best is not None
