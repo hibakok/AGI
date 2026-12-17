@@ -67,7 +67,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import embedguess, embedvoice, embedwords, morph, text
+from . import embedguess, embedtail, embedvoice, embedwords, morph, text
 from .state import AppState
 
 # Базовый потолок слов догадки (этап 193): число живёт у меры —
@@ -91,12 +91,29 @@ def _seed(phrase: str, state: AppState) -> List[str]:
     порождает из того, чего не слышала. Пусто — материала нет.
     Этап 216: спрос «ягода» разрешается в изолированное «игра:ягода»
     (четвёртая проба resolve) — вопрос о прожитом достаёт прожитое.
+    Этап 303 (столп «Порождение смыслом», монтаж 1): НЕДОСКАЗАННОЕ
+    слово фразы («щука плыв» — обрезок живого слова) достраивается
+    СИМВОЛЬНОЙ моделью до живого слова (embedtail.finish: «плыв» +
+    «ёт» = «плывёт» из распределения всего опыта; живая проба ДО
+    кода — tools/probe303_before.py) и входит в семя — продолжение
+    мысли знает недосказанное слово. Достройка проходит фильтры
+    честности embedtail (эхо, голос); молчит — семя живёт прежним
+    путём (обрезок выпадает, как до этапа).
     """
     resolved = []
     for word in state.embed.content(phrase):
         found = state.embed.resolve(word)
         if found is not None:
             resolved.append(found)
+    if not resolved:
+        return resolved
+    # Достройка недосказанного: последнее слово фразы может быть
+    # обрезком (resolve молчит) — символьная модель знает его
+    # продолжение. Эхо-фильтр — разрешённые слова фразы: достройка
+    # не повторяет уже сказанного.
+    finished = embedtail.finish(phrase, state, resolved)
+    if finished is not None:
+        resolved.append(finished)
     return resolved
 
 

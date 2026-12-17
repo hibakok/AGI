@@ -339,4 +339,4 @@ CHANGELOG.md держит верхние записи; запись этапа 2
   вынесено в agi/console/closing.py, маршрут — в agi/console/
   route.py (прецедент — reflection.py этапа 173).
 
-(продолжение — docs/части/CHANGELOG_30.md)
+(продолжение — docs/части/CHANGELOG_30.md; продолжено частью 32 — docs/части/CHANGELOG_32.md)
