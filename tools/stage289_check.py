@@ -9,6 +9,13 @@
 (знаки ветви «!», «—», «.» — потеряны), перезапуск сухость
 переживал.
 
+ЭТАП 297 (намеренное обновление контракта, прецедент 263->264):
+склад хранит голоса КОПИЛКОЙ ПО ПРЕДМЕТАМ (ключ «вид :: корень
+вопроса» — tools/probe297_before.py, сцена Е) — прямые вызовы
+note_voice несут предмет вторым аргументом (пустой — прежний
+ключ вида), голос вида читается прежним поведением (предмет
+по умолчанию пуст).
+
 Закрыто этапом 289 (0.280.0) НОВОЙ семьёй ГОЛОС ВЕТВИ:
 
 - НОВЫЙ модуль agi/core/twinvoice.py — карточка звучания ответа
@@ -242,7 +249,7 @@ def check_storage_honest() -> None:
                old.voice("рефлекс") == {"signs": {}, "breaks": []},
                str(old.voice("рефлекс")))
         # Новый формат: голос пишется и читается.
-        old.note_voice("рефлекс", twinvoice.hear(
+        old.note_voice("рефлекс", "", twinvoice.hear(
             "Здравствуй! Я — Агни.", ["здравствуй", "агни"]))
         reread = absorbtwin.TwinStore(path=path)
         expect("289-хранение: голос переживает перезапуск файла",
@@ -266,9 +273,9 @@ def check_kinds_separate() -> None:
 
     with tempfile.TemporaryDirectory() as room:
         store = absorbtwin.TwinStore(path=Path(room) / "twin.json")
-        store.note_voice("рефлекс", twinvoice.hear(
+        store.note_voice("рефлекс", "", twinvoice.hear(
             "Здравствуй! Агни.", ["здравствуй", "агни"]))
-        store.note_voice("команда", twinvoice.hear(
+        store.note_voice("команда", "", twinvoice.hear(
             "Что умею (2):\n— считать\n— писать",
             ["умею", "2", "считать", "писать"]))
         expect("289-виды: голоса раздельны (уточка не смешана)",
@@ -279,7 +286,7 @@ def check_kinds_separate() -> None:
                "{}/{}".format(str(store.voice("рефлекс"))[:40],
                               str(store.voice("команда"))[:40]))
         expect("289-виды: пустая карточка затирает голос честно",
-               (store.note_voice("рефлекс", {"signs": {}, "breaks": []}),
+               (store.note_voice("рефлекс", "", {"signs": {}, "breaks": []}),
                 store.voice("рефлекс") == {"signs": {}, "breaks": []})[1],
                str(store.voice("рефлекс")))
 
