@@ -215,6 +215,22 @@ TWIN_SHARE = 0.75
 TWIN_TAIL = 3
 
 
+def _classes(state):
+    """Карта классов определений для яруса наставника (этап 299).
+
+    Одно место правды для трёх живых дорог прохода (note/taken/
+    routed_taken): карта строится wordclass.classes (кэш по версии
+    памяти — перестройка только при изменении фактов) и передаётся
+    в ярус наставника — предметность брата и одноклассничество
+    при провале косинусного порога (порог ДАННЫМИ, живая проба
+    tools/probe299_before.py). Проверки с прямой моделью (без
+    состояния) карту не передают — путь этапа 298 без предметности.
+    """
+    from . import wordclass
+
+    return wordclass.classes(state)
+
+
 # ---- учёт живого оборота ----
 
 # СЕМЬЯ УЧЁТА ГОЛОСА живёт в twinsay.py (гигиена потолка этапа 297,
@@ -262,7 +278,7 @@ def note(state, kind: str, reply: str) -> None:
         return
     restore_tail(state)
     matched = compare(state.embed, _seed(state, kind), reply,
-                      state.embed.own.ask_words())
+                      state.embed.own.ask_words(), _classes(state))
     if matched is None:
         return
     state.twin.note(kind, matched)
@@ -338,7 +354,7 @@ def taken(state, kind: str, reply: str) -> Optional[tuple]:
     if not state.twin.ready(kind):
         return None
     walked = walk(state.embed, _seed(state, kind),
-                  state.embed.own.ask_words())
+                  state.embed.own.ask_words(), _classes(state))
     if not walked:
         return None
     # ЭТАП 286 (покорневая сверка): ворота поглощения говорят тем
@@ -413,7 +429,8 @@ def routed_taken(state, kind: str) -> Optional[tuple]:
     if not state.twin.ready(kind):
         return None
     walked, complete = walk_state(state.embed, _seed(state, kind),
-                                   state.embed.own.ask_words())
+                                  state.embed.own.ask_words(),
+                                  _classes(state))
     if not walked or not complete:
         return None
     # ЭТАП 289 (шаг 4 столпа): маршрут звучит тем же ГОЛОСОМ ВИДА,

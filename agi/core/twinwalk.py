@@ -32,7 +32,7 @@ _nexts, _follows, _vocab, _vec_out, _trainer, context. Модуль знает
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Dict, FrozenSet, List, Optional
 
 from . import embedfirst, embedpair, embedq, embedq3, morph, ownmodel, \
     twinmentor
@@ -79,13 +79,19 @@ def _score(hidden, model, word: str) -> float:
 
 def _chain_ranked(model, window: List[str],
                   ask: Optional[List[str]] = None,
-                  chain: Optional[List[str]] = None) -> List[str]:
+                  chain: Optional[List[str]] = None,
+                  classes: Optional[Dict[str, FrozenSet[str]]] = None
+                  ) -> List[str]:
     """Цепной ранг: преемники ПОСЛЕДНЕГО слова окна, [слово, …].
 
     chain — слова ЦЕПИ прохода (tail + порождённые, БЕЗ ask-слота;
     None — окно и есть цепь, прежние вызовы): трёхсловный ключ
     окна (этап 293) спрашивается настоящей цепью — ask занимает
     слот контекста окна, а ключ зеркалит запись (слова цепи).
+    classes — карта классов определений (этап 299, wordclass):
+    живой оборот (absorbtwin) приносит её в ярус наставника —
+    предметность брата и одноклассничество при провале косинусного
+    порога; прямые вызовы без карты — путь этапа 298.
 
     Шаг 2 столпа (этап 276, живые пробы ДО кода — tools/
     probe276_before.py, два акта): объединение продолжений ВСЕХ слов
@@ -186,9 +192,15 @@ def _chain_ranked(model, window: List[str],
     # («всё», «знаю») звучат как есть, знак конца брата снят
     # (чужой конец не завершает свой вид — граница пробы). Брата
     # нет (девственный предмет, чужой класс) — пустой ряд, каскад
-    # прежний: парный этаж жив.
+    # прежний: парный этаж жив. ЭТАП 299 (проба tools/
+    # probe299_before.py): classes — карта классов определений
+    # (порог данными: живой класс с разными фактами падал под
+    # константу 0.75, чужой с общими фактами поднимался над ней;
+    # слово-факт «глубоко» угоняло ярус — предметность брата
+    # доказывается определением, одноклассничество — общим
+    # классом), без карты — путь этапа 298.
     if not row:
-        row = twinmentor.row(model, ask, prev, last) if prev else {}
+        row = twinmentor.row(model, ask, prev, last, classes) if prev else {}
     if not row:
         row = embedpair.row(model, prev, last) if prev else {}
     if not row:
@@ -206,14 +218,19 @@ def _chain_ranked(model, window: List[str],
 
 
 def walk_state(model, tail: List[str],
-               ask: Optional[List[str]] = None) -> tuple:
+               ask: Optional[List[str]] = None,
+               classes: Optional[Dict[str, FrozenSet[str]]] = None
+               ) -> tuple:
     """Жадный ЦЕПНОЙ проход с флагом ПОЛНОТЫ: ([слово, …], bool).
 
     Всё поведение прохода прежнее (докстринг ниже — история и правила),
     НОВАЯ — только ВТОРАЯ валюта: complete=True — проход кончился
     ЗНАКОМ КОНЦА ВИДА (ответ пройден ДО КОНЦА, «отв:конец:вид» —
     этап 280); complete=False — тупик цепи или ПОТОЛОК шагов (проход
-    ФРАГМЕНТ — часть ответа, а не ответ). ЭТАП 290 (столп
+    ФРАГМЕНТ — часть ответа, а не ответ). classes — карта классов
+    определений (этап 299): живой оборот передаёт её ярусу наставника
+    (twinmentor — предметность и одноклассничество брата); прямые
+    вызовы без карты — путь этапа 298. ЭТАП 290 (столп
     «Поглощение без заминок», шаг 5): маршруту поглощения
     (absorbtwin.routed_taken) не с кем сверяться — ответа ветви
     ещё не существует, — и полноту прохода гарантирует ЗНАК КОНЦА:
@@ -258,7 +275,7 @@ def walk_state(model, tail: List[str],
         window = (tail + marked)[-model.context:]
         if ask:
             window = ask + window[1:]
-        ranked = _chain_ranked(model, window, ask, tail + marked)
+        ranked = _chain_ranked(model, window, ask, tail + marked, classes)
         # ЭТАП 293 (словарная цена цепи, вторая половина): срезание
         # повтора «слова прямо перед целью» писалось для ПУБЛИЧНОЙ
         # РЕЧИ (учёба пар не знает тавтологии) — а цепь модели себя
@@ -320,16 +337,19 @@ def _pair_knows(model, window: List[str], word: str) -> bool:
     return False
 
 
-def walk(model, tail: List[str],
-         ask: Optional[List[str]] = None) -> List[str]:
+def walk(model, tail: List[str], ask: Optional[List[str]] = None,
+         classes: Optional[Dict[str, FrozenSet[str]]] = None
+         ) -> List[str]:
     """Слова прохода — прежний контракт (этап 275): walk_state[0].
 
     Потребителям, которым нужна только последовательность слов
     (compare/note, проверки этапов 275–289), — одна строка; флаг
     полноты спрашивают walk_state (потребитель этапа 290 — ворота
-    маршрута absorbtwin.routed_taken).
+    маршрута absorbtwin.routed_taken). classes — карта классов
+    определений (этап 299) в ярус наставника; без карты — путь
+    этапа 298.
     """
-    return walk_state(model, tail, ask)[0]
+    return walk_state(model, tail, ask, classes)[0]
 
 
 def reply_words(model, reply: str) -> List[str]:
@@ -358,7 +378,9 @@ def reply_words(model, reply: str) -> List[str]:
 
 
 def compare(model, tail: List[str], reply: str,
-            ask: Optional[List[str]] = None) -> Optional[bool]:
+            ask: Optional[List[str]] = None,
+            classes: Optional[Dict[str, FrozenSet[str]]] = None
+            ) -> Optional[bool]:
     """Сверка прохода с ответом: True/False, None — не событие.
 
     None — ответ без смысловых слов (нечего воспроизводить);
@@ -370,11 +392,13 @@ def compare(model, tail: List[str], reply: str,
     и в деле — одна валюта). ЭТАП 286: равенство — ПО КОРНЯМ
     (rooted): форма слова не рвёт воспроизведение, предмет
     не расщепляется падежом (проба tools/probe286_before.py).
+    classes — карта классов определений (этап 299) в ярус
+    наставника; без карты — путь этапа 298.
     """
     words = reply_words(model, reply)
     if not words:
         return None
-    return rooted(walk(model, tail, ask), words)
+    return rooted(walk(model, tail, ask, classes), words)
 
 
 def _steps_cap(model) -> int:
