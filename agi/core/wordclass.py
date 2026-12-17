@@ -72,9 +72,15 @@ from __future__ import annotations
 import weakref
 from typing import Dict, FrozenSet, Tuple
 
-# Кэш карты по памяти (слабые ссылки — как factindex: чужая память
-# проверки уходит вместе с ней, кэш не держит объекты после встречи).
-_CACHED: Dict[int, Tuple[int, Dict[str, FrozenSet[str]]]] = {}
+# Кэш карты по памяти. Слабые ссылки на САМ объект (WeakKeyDictionary
+# — прецедент embedtrain._SCALE_MEMO): ЭТАП 302 вскрыл живой дефект
+# ключа id(memory) — Python ПЕРЕИСПОЛЬЗУЕТ id после сборки мусора,
+# и карта ЧУЖОЙ умершей памяти возвращалась новому состоянию с той
+# же версией (замер: проверка 301-map_oneword_unchanged падала
+# в полной мастерской после того, как AppState стал выделять больше
+# объектов — id новой Memory совпал с id кэшированной). Слабый ключ
+# умирает вместе со своей памятью — переиспользование невозможно.
+_CACHED = weakref.WeakKeyDictionary()
 
 # Разделитель определения в ключах памяти («X это Y» — форма
 # anaphora._class_of_last, одно место правды о форме не плодим:
@@ -106,7 +112,7 @@ def classes(state) -> Dict[str, FrozenSet[str]]:
     from . import morph, text
 
     memory = state.memory
-    cached = _CACHED.get(id(memory))
+    cached = _CACHED.get(memory)
     if cached is not None and cached[0] == memory.version:
         return cached[1]
     built: Dict[str, FrozenSet[str]] = {}
@@ -137,7 +143,7 @@ def classes(state) -> Dict[str, FrozenSet[str]]:
             continue
         basket = built.setdefault(stem, frozenset())
         built[stem] = basket | roots
-    _CACHED[id(memory)] = (memory.version, built)
+    _CACHED[memory] = (memory.version, built)
     return built
 
 

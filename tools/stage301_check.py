@@ -302,25 +302,31 @@ CHECKS = [
 
 
 def run_all():
-    """Все проверки этапа 301 (list [OK]/[FAIL])."""
-    results = []
+    """Все проверки этапа 301 одним запуском (checklib.expect).
+
+    СПЯЩИЙ ДЕФЕКТ СЕССИИ ЭТАПА 301 закрыт этапом 302: run_all
+    ВОЗВРАЩАЛ строки результатов, но не регистрировал их
+    (tools/stages.py результат отбрасывает) — 15 проверок этапа
+    исполнялись, но НЕ входили в счёт selfcheck молча. Теперь каждая
+    регистрируется честно, как у этапов 298–300 (прецедент
+    checklib.expect).
+    """
+    from checklib import expect
+
     for check in CHECKS:
         try:
             ok, name = check()
         except Exception as error:  # noqa: BLE001 — проверка не роняет мастерскую
             ok, name = False, "{} (ошибка: {})".format(
                 check.__name__, error)
-        mark = "[ OK ]" if ok else "[FAIL]"
-        results.append("{} 301-{} — {}".format(mark, check.__name__
-                                               .replace("check_", ""),
-                                               name))
-    return results
+        expect("301-{} — {}".format(
+            check.__name__.replace("check_", ""),
+            name if ok else "ПАДЕНИЕ"), ok,
+            name if not ok else "")
 
 
 if __name__ == "__main__":
-    passed = 0
-    for line in run_all():
-        print(line)
-        passed += 1 if line.startswith("[ OK ]") else 0
-    print("Итог: {}/{} проверок пройдено.".format(passed, len(CHECKS)))
-    sys.exit(0 if passed == len(CHECKS) else 1)
+    run_all()
+    from checklib import FAIL
+
+    sys.exit(1 if FAIL else 0)

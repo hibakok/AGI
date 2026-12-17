@@ -45,6 +45,7 @@ from .askforms import Turns
 from .absorb import PredictStore
 from .absorbtwin import TwinStore
 from .embed import Embed
+from .neurogen import NeuroGen
 from .sandbox import Sandbox
 from .scripts import Scripts
 from .slowmap import SlowMap
@@ -292,6 +293,17 @@ class AppState:
         # ни branchmodel, ни embed не знают про состояние: проводка
         # здесь, как само-модели у embedparts.attach.
         self.embed.absorb = self.absorb
+        # Символьная нейро-модель опыта: data/neurogen.json (этап 302,
+        # столп «Порождение смыслом», ревизия 100 разбора): модель,
+        # порождающая текст СИМВОЛАМИ из распределения всего опыта —
+        # учится на живой речи и собственных ответах тем же протоколом,
+        # что embed (hear / hear_own / ленивый файл), но валюта её —
+        # СИМВОЛЫ: форме слова не нужно звучать, чтобы родиться.
+        # Этап 302: субстрат и мера (ответ пользователя не меняет —
+        # прецедент этапа 179 для embed); монтаж порождения в ветви —
+        # следующие шаги столпа (планы, часть 11).
+        self.neurogen = (NeuroGen() if ram
+                         else NeuroGen(path=paths.neurogen_path()))
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают
