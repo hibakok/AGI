@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from . import embedfirst, embedpair, embedq, embedq3, morph, ownmodel
+from . import embedfirst, embedpair, embedq, embedq3, morph, ownmodel, \
+    twinmentor
 
 
 def _clean(word: str) -> str:
@@ -170,6 +171,24 @@ def _chain_ranked(model, window: List[str],
                       repeat=embedq3.window_repeat(chain or window))
     if not row:
         row = embedq.row(model, ask, prev, last) if prev else {}
+    # ЭТАП 298 (столп «Поглощение без заминок», «СТЫК ПО СМЫСЛУ»;
+    # живая проба ДО кода — tools/probe298_before.py, заморожена той
+    # же сессией; ярус МЕЖДУ своим вопросным и парным этажами):
+    # сырой вопрос при готовом шаблоне падал к ПАРНОМУ этажу,
+    # где узел «всё знаю» копит ЧУЖИЕ встречи ({осётра: 8}) —
+    # и проход отвечал чужим предметом с ПЕРВОЙ встречи (сцена Б
+    # пробы: 4 чужих слова, своих 0). Ярус НАСТАВНИКА читает
+    # вопросный ряд БРАТА по публичному смыслу (twinmentor.row:
+    # порог 0.75 — зазор своего класса 0.79 против чужого 0.50,
+    # сцена А пробы; брат обязан иметь вопросные ряды и семя),
+    # переводя предмет брата СВОИМ словом корня (той же корзины,
+    # что покорневая сверка этапа 286): структурные слова шаблона
+    # («всё», «знаю») звучат как есть, знак конца брата снят
+    # (чужой конец не завершает свой вид — граница пробы). Брата
+    # нет (девственный предмет, чужой класс) — пустой ряд, каскад
+    # прежний: парный этаж жив.
+    if not row:
+        row = twinmentor.row(model, ask, prev, last) if prev else {}
     if not row:
         row = embedpair.row(model, prev, last) if prev else {}
     if not row:
