@@ -31,6 +31,13 @@ from typing import Dict, List, Optional
 from ..system import files
 from ..system.files import PathLike
 
+# Валидаторы индексов при чтении — семья embedread (гигиена этапа 300:
+# embedstore упёрся в потолок 500 строк полем «qseams»); прежние
+# имена _pairs/_pair_pairs/... жили здесь — переименованы в публичные
+# имена своего модуля, договор прежний (чужой мусор — пустота).
+from .embedread import (ask_pairs, first_pairs, measure, pair_pairs,  # noqa: F401
+                         pairs, vectors)
+
 # Потолок слов удивления, принимаемый из файла (этап 182): тот же
 # потолок, что живой оборот модели (embed.EMBED_CURIOUS_CAP); число
 # продублировано здесь, чтобы хранилище не лезло в модуль модели
@@ -59,9 +66,10 @@ def save(path: PathLike, words: List[str],
          pnexts: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None,
          tnexts: Optional[Dict[str, Dict[str, Dict[str,
          Dict[str, int]]]]] = None,
-         qfirsts: Optional[Dict[str, Dict[str, int]]] = None,
+            qfirsts: Optional[Dict[str, Dict[str, int]]] = None,
          qkinds: Optional[Dict[str, Dict[str, int]]] = None,
-         fforms: Optional[Dict[str, Dict[str, int]]] = None
+         fforms: Optional[Dict[str, Dict[str, int]]] = None,
+         qseams: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None
          ) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -114,6 +122,12 @@ def save(path: PathLike, words: List[str],
     маршрут от формы просьбы к ветви («расскажи» -> сводка);
     старый файл без поля читается пустым индексом (доучится
     живой речью, эволюция формата, не слом).
+    "qseams" — индекс ВОПРОСНОГО ШВА конца вида (этап 300, шов
+    со знаком вопроса): {слово вопроса: {знак конца вида: {первое
+    слово ответа: встречи}}} — шов «конец вида -> первое слово»
+    развязан вопросом предмета; старый файл без поля читается
+    пустым индексом (доучится живой речью, эволюция формата,
+    не слом).
     Старый файл без полей читается пустым.
     """
     files.write_text(
@@ -140,6 +154,9 @@ def save(path: PathLike, words: List[str],
                        for ask, row in (qkinds or {}).items()},
             "fforms": {lead: dict(row)
                        for lead, row in (fforms or {}).items()},
+            "qseams": {ask: {end: dict(bucket)
+                            for end, bucket in part.items()}
+                       for ask, part in (qseams or {}).items()},
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
             "ipairs": ipairs,
             "own": dict(own) if own else {"hits": 0, "tried": 0,
@@ -197,8 +214,8 @@ def load(path: PathLike, dim: int,
     if not isinstance(words, list) or len(words) > vocab_cap:
         return empty()
     words = [word for word in words if isinstance(word, str)]
-    vec_in = _vectors(data.get("in"), len(words), file_dim)
-    vec_out = _vectors(data.get("out"), len(words), file_dim)
+    vec_in = vectors(data.get("in"), len(words), file_dim)
+    vec_out = vectors(data.get("out"), len(words), file_dim)
     if vec_in is None or vec_out is None:
         return empty()
     # Этап 239: чужая размерность — МИГРАЦИЯ, не пустая модель.
@@ -206,38 +223,44 @@ def load(path: PathLike, dim: int,
     if file_dim != dim:
         vec_in = embedsize.migrate(vec_in, dim)
         vec_out = embedsize.migrate(vec_out, dim)
-    follows = _pairs(data.get("follows"))
+    follows = pairs(data.get("follows"))
     # Индекс преемников (этап 276): {слово: {СЛЕДУЮЩЕЕ слово:
     # встречи}} — только дистанция 0; старый файл без поля читается
     # пустым (эволюция формата, не слом: преемники доучатся живой
     # речью, продолжения прежние).
-    nexts = _pairs(data.get("nexts"))
+    nexts = pairs(data.get("nexts"))
     # Индекс ПАРНЫХ преемников (этап 281, развязка повторов):
     # {предшественник: {слово: {СЛЕДУЮЩЕЕ: встречи}}} — двухсловный
     # ключ порядка; старый файл без поля читается пустым (эволюция
     # формата, не слом: пары доучатся живой речью, одиночные
     # преемники прежние).
-    pnexts = _pair_pairs(data.get("pnexts"))
+    pnexts = pair_pairs(data.get("pnexts"))
     # Индекс ВОПРОСНЫХ преемников (этап 282, связь с вопросом):
     # {слово вопроса: {предшественник: {слово: {СЛЕДУЮЩЕЕ:
     # встречи}}}} — ключ трёхсловный с вопросом; старый файл без
     # поля читается пустым (эволюция формата, не слом: пары доучатся
     # живой речью, парные преемники прежние).
-    tnexts = _ask_pairs(data.get("tnexts"))
+    tnexts = ask_pairs(data.get("tnexts"))
     # Индекс ВОПРОСНОГО СЕМЕНИ (этап 285): старый файл без поля
     # читается пустым индексом — доучится живой речью.
-    qfirsts = _first_pairs(data.get("qfirsts"))
+    qfirsts = first_pairs(data.get("qfirsts"))
     # Индекс ВОПРОСНОГО ВИДА (этап 287, форма без оборота):
     # {слово вопроса: {вид ответа: встречи}} — обучаемый маршрут
     # к ветви; старый файл без поля читается пустым (эволюция
     # формата, не слом: маршрут доучится живой речью).
-    qkinds = _first_pairs(data.get("qkinds"))
+    qkinds = first_pairs(data.get("qkinds"))
     # Индекс ВОПРОСНОЙ ФОРМЫ (этап 295, форма без истории):
     # {слово просьбы: {вид ответа: встречи}} — форма просьбы
     # обобщается между предметами; старый файл без поля читается
     # пустым (эволюция формата, не слом: форма доучится живой
     # речью, прецедент — «qkinds»).
-    fforms = _first_pairs(data.get("fforms"))
+    fforms = first_pairs(data.get("fforms"))
+    # Индекс ВОПРОСНОГО ШВА конца вида (этап 300): {слово вопроса:
+    # {знак конца вида: {первое слово: встречи}}} — шов «конец вида
+    # -> первое слово» развязан вопросом предмета; старый файл без
+    # поля читается пустым (эволюция формата, не слом: шов доучится
+    # живой речью, склейки прежние).
+    qseams = pair_pairs(data.get("qseams"))
     counters = {}
     for name in ("hits", "tried", "total", "pairs", "ipairs", "sense"):
         value = data.get(name)
@@ -247,12 +270,12 @@ def load(path: PathLike, dim: int,
     # Счётчики модели себя (этап 187): {hits, tried, total} — целые
     # числа; старое поле-число (тихая учёба этапа 179) и чужой мусор
     # читаются нулями (эволюция формата, не слом).
-    own = _measure(data.get("own"))
+    own = measure(data.get("own"))
     # Счётчики модели ветвей (этап 188) и событий восприятия
     # (этап 189) — та же валюта меры {hits, tried, total}; старый
     # файл без полей читается нулями (эволюция формата, не слом).
-    branch = _measure(data.get("branch"))
-    events = _measure(data.get("events"))
+    branch = measure(data.get("branch"))
+    events = measure(data.get("events"))
     # Слова удивления (этап 182): {слово: промахов} — целые числа,
     # потолок EMBED_CURIOUS_CAP честен и файлу (чужой мусор
     # отбрасывается, как у curiosity таблиц этапа 171).
@@ -298,7 +321,7 @@ def load(path: PathLike, dim: int,
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows, "nexts": nexts, "pnexts": pnexts,
             "tnexts": tnexts, "qfirsts": qfirsts, "qkinds": qkinds,
-            "fforms": fforms,
+            "fforms": fforms, "qseams": qseams,
             "hits": counters.get("hits", 0),
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
@@ -324,7 +347,7 @@ def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
             "nexts": {}, "pnexts": {}, "tnexts": {}, "qfirsts": {},
-            "qkinds": {}, "fforms": {},
+            "qkinds": {}, "fforms": {}, "qseams": {},
             "hits": 0, "tried": 0, "total": 0, "pairs": 0, "ipairs": 0,
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
@@ -332,166 +355,3 @@ def empty() -> Dict:
             "sense": 0, "curious": {}, "vision": None, "user_words": [],
             "code": 0, "space": None, "echo": None, "sspace": None,
             "posw": None, "context": 3, "migrated": False}
-
-
-def _measure(source) -> Dict[str, int]:
-    """Счётчики меры само-модели из файла: {hits, tried, total}.
-
-    Целые неотрицательные числа; чужой мусор и старые форматы
-    читаются нулями (тихие ошибки, прецедент — все хранилища).
-    """
-    measure = {"hits": 0, "tried": 0, "total": 0}
-    if isinstance(source, dict):
-        for name in ("hits", "tried", "total"):
-            value = source.get(name)
-            if isinstance(value, int) and not isinstance(value, bool) \
-                    and value >= 0:
-                measure[name] = value
-    return measure
-
-
-def _pair_value(value):
-    """Честное значение ведра пары: int ИЛИ словарь DEEP-слота.
-
-    ЭТАП 293 (ключ окна embedq3): ведро тройного ключа несёт
-    {цель: int, DEEP: {ключ глубины: {цель: int}}} — глубокий ключ
-    различает повторные окна четвёртым словом И предмет слова
-    вопроса (починка этапа 293: развязка предмета живёт в ключе
-    глубины). _pairs перебирает вёдра ПОЗНАЧНО и зовёт _pair_value
-    на КАЖДОЕ значение: цель — int; слот DEEP («::→») — словарь
-    {ключ глубины: {цель: int}}. Валидация принимает оба вида:
-    int — как прежде; словарь — двухуровневые {строка: {строка:
-    int}}. Чужой мусор — None (значение отбрасывается тихо,
-    как всегда в хранилище).
-    """
-    if isinstance(value, int) and not isinstance(value, bool) \
-            and value >= 0:
-        return value
-    if isinstance(value, dict):
-        deep = {}
-        for key, inner in value.items():
-            if not isinstance(key, str):
-                continue
-            if isinstance(inner, int) and not isinstance(inner, bool) \
-                    and inner >= 0:
-                deep[key] = inner
-                continue
-            if isinstance(inner, dict):
-                rows = {}
-                for target, count in inner.items():
-                    if isinstance(target, str) \
-                            and isinstance(count, int) \
-                            and not isinstance(count, bool) \
-                            and count >= 0:
-                        rows[target] = count
-                if rows:
-                    deep[key] = rows
-        return deep if deep else None
-    return None
-
-
-def _pairs(raw) -> Dict[str, Dict[str, int]]:
-    """Индекс пар {слово: {слово: встречи}} из файла: продолжения
-    (этап 179) и преемники (этап 276) — один формат, одна проверка.
-
-    Целые неотрицательные встречи, строки-ключи; чужой мусор и
-    старый файл без поля читаются честной пустотой (эволюция
-    формата, не слом). ЭТАП 293: ведро несёт int ИЛИ DEEP-словарь
-    (ключ окна embedq3 — глубокие ключи повторных окон) — значение
-    валидирует _pair_value (одна проверка на оба вида).
-    """
-    pairs: Dict[str, Dict[str, int]] = {}
-    if isinstance(raw, dict):
-        for word, row in raw.items():
-            if not (isinstance(word, str) and isinstance(row, dict)):
-                continue
-            clean = {}
-            for other, value in row.items():
-                if not isinstance(other, str):
-                    continue
-                checked = _pair_value(value)
-                if checked is not None:
-                    clean[other] = checked
-            if clean:
-                pairs[word] = clean
-    return pairs
-
-
-def _pair_pairs(raw) -> Dict[str, Dict[str, Dict[str, int]]]:
-    """Индекс ПАРНЫХ преемников из файла (этап 281, развязка повторов).
-
-    {предшественник: {слово: {СЛЕДУЮЩЕЕ: встречи}}} — трёхуровневый
-    словарь, каждая встреча — целое неотрицательное число, ключи —
-    строки; чужой мусор и старый файл без поля читаются честной
-    пустотой (эволюция формата, не слом — тот же договор, что у
-    _pairs, на уровень глубже).
-    """
-    pair_pairs: Dict[str, Dict[str, Dict[str, int]]] = {}
-    if isinstance(raw, dict):
-        for word, part in raw.items():
-            if not isinstance(word, str) or not isinstance(part, dict):
-                continue
-            inner = _pairs(part)
-            if inner:
-                pair_pairs[word] = inner
-    return pair_pairs
-
-
-def _ask_pairs(raw) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
-    """Индекс ВОПРОСНЫХ преемников из файла (этап 282, связь с вопросом).
-
-    {слово вопроса: {предшественник: {слово: {СЛЕДУЮЩЕЕ: встречи}}}}
-    — четырёхуровневый словарь, каждая встреча — целое
-    неотрицательное число, ключи — строки; чужой мусор и старый
-    файл без поля читаются честной пустотой (эволюция формата,
-    не слом — тот же договор, что у _pair_pairs, на уровень глубже).
-    """
-    ask_pairs: Dict[str, Dict[str, Dict[str, Dict[str, int]]]] = {}
-    if isinstance(raw, dict):
-        for ask, part in raw.items():
-            if not isinstance(ask, str) or not isinstance(part, dict):
-                continue
-            inner = _pair_pairs(part)
-            if inner:
-                ask_pairs[ask] = inner
-    return ask_pairs
-
-
-def _first_pairs(raw) -> Dict[str, Dict[str, int]]:
-    """Индекс ВОПРОСНОГО СЕМЕНИ из файла (этап 285, стык вида).
-
-    {слово вопроса: {первое слово ответа: встречи}} — двухуровневый
-    словарь, каждая встреча — целое неотрицательное число, ключи —
-    строки; чужой мусор и старый файл без поля читаются честной
-    пустотой (эволюция формата, не слом — тот же договор, что у
-    _pair_pairs, на уровень меньше).
-    """
-    first_pairs: Dict[str, Dict[str, int]] = {}
-    if isinstance(raw, dict):
-        for ask, row in raw.items():
-            if not isinstance(ask, str) or not isinstance(row, dict):
-                continue
-            clean: Dict[str, int] = {}
-            for head, meet in row.items():
-                if isinstance(head, str) and isinstance(meet, int) \
-                        and not isinstance(meet, bool) and meet >= 0:
-                    clean[head] = meet
-            if clean:
-                first_pairs[ask] = clean
-    return first_pairs
-
-
-def _vectors(source, size: int,
-             dim: int) -> Optional[List[List[float]]]:
-    """Матрица векторов из файла: [номер][dim] или None (чужой формат)."""
-    if not isinstance(source, list) or len(source) != size:
-        return None
-    rows = []
-    for row in source:
-        if not isinstance(row, list) or len(row) != dim:
-            return None
-        if not all(isinstance(value, (int, float))
-                   and not isinstance(value, bool) for value in row):
-            return None
-        rows.append([float(value) for value in row])
-    return rows

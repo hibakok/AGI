@@ -34,8 +34,8 @@ from __future__ import annotations
 
 from typing import Dict, FrozenSet, List, Optional
 
-from . import embedfirst, embedpair, embedq, embedq3, morph, ownmodel, \
-    twinmentor
+from . import embedfirst, embedpair, embedq, embedq3, embedqfirst, \
+    morph, ownmodel, twinmentor
 
 
 def _clean(word: str) -> str:
@@ -177,6 +177,23 @@ def _chain_ranked(model, window: List[str],
                       repeat=embedq3.window_repeat(chain or window))
     if not row:
         row = embedq.row(model, ask, prev, last) if prev else {}
+    # ЭТАП 300 (столп «Поглощение без заминок», «ШОВ СО ЗНАКОМ
+    # ВОПРОСА»; живая проба ДО кода — tools/probe300_before.py):
+    # ПЕРВЫЙ шаг прохода (окно кончается ЗНАКОМ КОНЦА вида) шов
+    # «конец -> первое слово» решал СКЛЕЙКАМИ без вопросного ключа
+    # (корни пробы: мусор «сказали» побеждал, свой «всё» не писал-
+    # ся вовсе — сценарий «урок после каждой сводки»). Ярус СПРА-
+    # ШИВАЕТ ИНДЕКС ВОПРОСНОГО ШВА (embedqfirst): ключ «слово
+    # вопроса + знак конца ВИДА» развязан вопросом ПРЕДМЕТА — шов
+    # мурены «отв:мурену + конец:сводка -> всё» жив с ПЕРВОЙ её
+    # встречи (знак конца ВИДА в семени тот же, что в записи:
+    # склейка урока больше не подменяет шов чужим знаком). Знак
+    # конца РОДОВОЙ у прямых вызовов — шов ключом родового знака;
+    # окно не кончается знаком конца — ярус молчит (середина цепи
+    # живёт вопросным рядом, как прежде). Вопроса нет — шов команд
+    # живёт склейками (ярус не трогает команды).
+    if not row and ownmodel.OwnModel.is_end(last):
+        row = embedqfirst.row_seam(model, ask, last)
     # ЭТАП 298 (столп «Поглощение без заминок», «СТЫК ПО СМЫСЛУ»;
     # живая проба ДО кода — tools/probe298_before.py, заморожена той
     # же сессией; ярус МЕЖДУ своим вопросным и парным этажами):

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from typing import List
 
-from . import embedfirst, embedform, embedkind, embednext, embedpair, embedq, embedq3, embedstem
+from . import embedfirst, embedform, embedkind, embednext, embedpair, embedq, embedq3, embedqfirst, embedstem
 
 # Потолок ЦЕПИ модели себя (этап 290, столп «Поглощение без заминок»,
 # шаг 5 — ПОТОЧНОСТЬ ПОГЛОЩЕНИЯ; живая проба ДО кода — tools/
@@ -232,6 +232,20 @@ def teach(own, reply: str, kind: str, full: List[str],
     # (routekind._form_word: wordsummary.known_word — маршрут не
     # выдумывает предмет).
     embedform.note_form(own._model, form_lead(own), kind)
+    # ЭТАП 300 (столп «Поглощение без заминок», «ШОВ СО ЗНАКОМ
+    # ВОПРОСА»; живая проба ДО кода — tools/probe300_before.py):
+    # шов «знак конца вида -> первое слово» прежде писался ТОЛЬКО
+    # склейкой nexts (без вопросного ключа — корни 1–3 пробы:
+    # мусор склеек уроков «сказали» побеждал, свой «конец:сводка ->
+    # всё» рождался лишь подряд-сводками). ТЕМ ЖЕ шагом шов пишется
+    # КАЖДОЙ встречей вида в индекс ВОПРОСНОГО ШВА: ключ «слово
+    # вопроса + знак конца ВИДА -> первое слово цепи» (ask_now —
+    # пересчитан ПОСЛЕ учёбы, этап 284: первая встреча предмета
+    # уже честный ключ). Вопроса нет (команды) — индекс молчит:
+    # командный шов живёт склейками, как прежде. Учёба ПОСЛЕ сверки
+    # — анти-самоэхо жив: шов ПЕРВОЙ встречи служит проходу ВТОРОЙ.
+    embedqfirst.note_seam(own._model, ask_now,
+                          own.end_mark(kind), chain[0])
     return chain
 
 
