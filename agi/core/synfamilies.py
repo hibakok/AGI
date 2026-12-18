@@ -56,6 +56,8 @@ FAMILIES = (
     "synparam",    # этап 309: «сколько букв {буква}»
     "synshift",    # этап 314: «сдвиг по алфавиту {N}»
     "synreplace",  # этап 315: «замени {буква} на {буква}»
+    "synposition",  # этап 316: «буква на месте {N}»
+    "syndouble",   # этап 317: «удвой {через X}» — ПЕРВАЯ ПОРОЖДАЮЩАЯ
 )
 
 
@@ -72,6 +74,14 @@ def _family(name: str):
         from . import synreplace
 
         return synreplace
+    if name == "synposition":
+        from . import synposition
+
+        return synposition
+    if name == "syndouble":
+        from . import syndouble
+
+        return syndouble
     return synshift
 
 
@@ -84,6 +94,33 @@ def fit(examples: List[Tuple[str, str]]) -> Optional[str]:
     """
     for name in FAMILIES:
         found = _family(name).fit(examples)
+        if found is not None:
+            return found
+    return None
+
+
+def fit_subject(subject: str, examples: List[Tuple[str, str]]) -> Optional[str]:
+    """Подгонка с МАТЕРИАЛОМ предмета: имя / None (честный отказ).
+
+    ЭТАП 316 (сцена В пробы 316: «выдели букву на месте 9: молоко
+    = о, дорога = о» подгонялся местом 2 — примеры честно сходятся,
+    но применение читало бы место 2, а не 9): число в предмете —
+    МАТЕРИАЛ просьбы, и семья позиций обязана сверять его
+    с параметром примеров. Реестр спрашивает семью с предметом
+    тем же порядком (fit_subject каждой семьи; семьи без материала
+    в предмете — прежний fit: их валюта примерами). Число названо
+    и не сходится — честный отказ ВСЕГО реестра (материал предмета
+    не перевешивается примерами: учиться месту, которого человек
+    не просил, — подмена просьбы). Первый род материала в предмете,
+    снятый сверкой (остаток (б) планов части 11: «спрос
+    с материалом» — здесь число, буквенный материал — материал
+    будущих проб).
+    """
+    for name in FAMILIES:
+        family = _family(name)
+        asker = getattr(family, "fit_subject", None)
+        found = asker(subject, examples) if asker is not None \
+            else family.fit(examples)
         if found is not None:
             return found
     return None
