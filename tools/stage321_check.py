@@ -205,10 +205,12 @@ def run_all() -> None:
            "НАШЛА её сама" in combo and "повтори дважды" in combo,
            combo[:90])
 
-    # 9. РЕЕСТР: девять семей одной дверью, контроль 309–320 жив.
-    expect("321-реестр: девять семей",
-           len(synfamilies.FAMILIES) == 9,
-           "семей: {}".format(len(synfamilies.FAMILIES)))
+    # 9. РЕЕСТР: семьи одной дверью, контроль 309–320 жив.
+    # ЭТАП 322: дверей ДЕСЯТЬ (synrule — пространство правил, последняя).
+    expect("321-реестр: девять семей на момент этапа "
+           "(десять с этапа 322)",
+           len(synfamilies.FAMILIES) >= 9,
+           "дверей: {}".format(len(synfamilies.FAMILIES)))
     expect("321-реестр: имя решается реестром",
            synfamilies.resolve("слова с места 2") is not None)
     expect("321-реестр: is_param реестром",
