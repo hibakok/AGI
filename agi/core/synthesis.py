@@ -378,11 +378,15 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # имя, и поиск композиций собирает из него программы глубиной
     # до MAX_DEPTH как из любого кирпича (подогнанный материал —
     # строительный камень, прецедент бутстрапа этапа 158).
-    from . import synparam
+    # ЭТАП 314 (вторая семья «сдвиг по алфавиту {N}» — probe314):
+    # монтаж семей ушёл в РЕЕСТР synfamilies (одна строка данных
+    # на новую семью, не три правки здесь): fit спрашивает все
+    # семьи по порядку, entry монтирует победителя в словарь.
+    from . import synfamilies
 
-    fitted = synparam.fit(examples)
+    fitted = synfamilies.fit(examples)
     if fitted is not None and fitted not in vocab:
-        vocab[fitted] = synparam.entry(fitted)
+        vocab[fitted] = synfamilies.entry(fitted)
     program = search(examples, vocab)
     flat = flatten(program, vocab) if program is not None else None
     if program is None:
@@ -452,9 +456,10 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     shown = synbranch.describe(program)
     # ЭТАП 309: программа содержит выученный параметрический кирпич —
     # описание честно называет его происхождение: подогнан параметром
-    # из примеров человека (семья synparam), а не найден поиском
-    # композиций врождённых кирпичей.
-    if synparam.contains(program):
+    # из примеров человека (семья), а не найден поиском композиций
+    # врождённых кирпичей. ЭТАП 314: семей много — спрашивает реестр
+    # (synfamilies.contains), не одна семья.
+    if synfamilies.contains(program):
         shown += " (кирпич выучен подгонкой параметра из ваших примеров)"
     if relearned:
         # Поправка состоялась: старая программа не воспроизводила
@@ -483,17 +488,13 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 subject, shown),
             "уверен")
 
-
 def _learned_line(vocab: Dict[str, tuple]) -> str:
-    """Строка найденных кирпичей для отказа: « Мои найденные: …» / «».
+    """Строка найденных кирпичей для отказа: обёртка synfamilies.
 
-    Отказ честно называет весь словарь поиска: врождённые кирпичи —
-    константы, найденные способности — собственный опыт (бутстрап
-    этапа 158: человек видит, что поиск опирался и на найденное
-    самой системой).
+    ЭТАП 314 (гигиена потолка строк): кирпичик переехал в реестр
+    семей (synfamilies.learned_line) — synthesis.py упёрся в потолок
+    500; переэкспорт держит старый вызов живым.
     """
-    learned = [name for name in sorted(vocab) if name not in BRICKS]
-    if not learned:
-        return ""
-    return " Мои найденные способности тоже кирпичи: {}.".format(
-        ", ".join(learned))
+    from . import synfamilies
+
+    return synfamilies.learned_line(vocab)

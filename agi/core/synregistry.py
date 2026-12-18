@@ -100,7 +100,7 @@ def restore(sandbox, path) -> None:
     имён рекурсивна (имена условия и обеих ветвей обязаны быть
     врождёнными кирпичами — самодостаточность записи).
     """
-    from . import synparam
+    from . import synfamilies
     from .synbricks import BRICKS
     from .synmake import build
 
@@ -110,9 +110,11 @@ def restore(sandbox, path) -> None:
         ЭТАП 309: выученный параметрический кирпич («сколько букв о»)
         — законное имя записи: ParamDict решает его при сборке, а
         «in» семьи не спрашивает — валидация зовёт семью явно.
+        ЭТАП 314: семей много (буква, сдвиг) — валидация спрашивает
+        РЕЕСТР (synfamilies.is_param), не одну семью.
         """
         if isinstance(node, str):
-            return node in BRICKS or synparam.is_param(node)
+            return node in BRICKS or synfamilies.is_param(node)
         return all(_valid(one) for one in node)
 
     data = _read(path)

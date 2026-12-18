@@ -163,8 +163,16 @@ class ParamDict(dict):
     """
 
     def __missing__(self, key):
-        """Незнакомое имя: семья решает / обычный KeyError."""
-        resolved = resolve(key)
+        """Незнакомое имя: семьи решают / обычный KeyError.
+
+        ЭТАП 314 (реестр synfamilies): резолвер спрашивает ВСЕ
+        семьи реестра, не только свою — вторая семья («сдвиг по
+        алфавиту», synshift) видна тем же словарём без правки
+        этого класса.
+        """
+        from . import synfamilies  # этап 314: одна дверь всех семей
+
+        resolved = synfamilies.resolve(key)
         if resolved is not None:
             return resolved
         raise KeyError(key)
