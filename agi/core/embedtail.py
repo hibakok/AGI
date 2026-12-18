@@ -14,26 +14,46 @@
 живого слова «живёт» — но ДО этапа 303 НИ ОДНА ветвь мышления
 не спрашивала её (факт по коду: 0 ветвей из 36).
 
-Кирпичик (по методике: вход, выход, функция):
+ЭТАП 304 (столп «Порождение смыслом», монтаж (4) планов части 11;
+живая проба ДО кода — tools/probe304_before.py, диагностика сессии
+— tools/diag304_seed.py): в ЖИВОМ обороте монтаж 303 был СЛЕП
+со второй встречи — hear слышит реплику ДО мышления, заводит
+обрезок «плыв» в словарь модели слов СВЕЖИМ новичком, и сторож
+«resolve не None — слово целое» снимал достройку (resolve новичка
+возвращает его САМОГО с нулём встреч; семя несло мусорный токен
+«плыв», а достроенное «плывёт» умирало). Лечение — тот же дух,
+что у resolve этапа 209 («смысл главнее формы»): целым живым
+словом считается слово, набравшее СМЫСЛ (встречено meaning_meet
+раз) ИЛИ резолвящееся в ДРУГОЕ слово чужой корзины («быстр» ->
+«быстро»); новичок без смысла — обрезок, его судьбу решает
+достройка.
 
+Кирпичики (по методике: вход, выход, функция):
+
+- whole(embed, cut) -> bool — целое ли ЖИВОЕ слово (смысл, не
+  форма: новичок-в-себе — обрезок);
 - finish(tail, state, spoken) -> слово / None — достраивает
   НЕДОСКАЗАННОЕ слово хвоста (последний токен фразы) до живого
   слова опыта: обрезок + порождение символов, стоп по РЕЗОЛВУ
   (целое слово резолвилось в модель слов — стоп-сигнал: слово
-  живое, хватит).
+  живое, хватит). Публичный вход для ветвей и проверок (состояние
+  целиком — прецедент этапа 303);
+- complete(tail, embed, neurogen, spoken) -> слово / None — та же
+  достройка по частям модели (без состояния): для потоков учёбы
+  (neurofeed) и потребителей, которым состояние недоступно.
 
 Порядок работы (живой замер сессии этапа 303 — резолв-стоп):
 
-1. последний токен хвоста РЕЗОЛИТСЯ (целое живое слово) — None:
+1. последний токен хвоста — целое ЖИВОЕ слово (whole) — None:
      достраивать нечего, слово уже сказано;
 2. обрезок НЕ резолвится — символьная модель порождает следующие
-     СИМВОЛЫ (жадный argmax, детерминизм) от окна последних
-     символов хвоста;
+   СИМВОЛЫ (жадный argmax, детерминизм) от окна последних
+   символов хвоста;
 3. каждый дописанный символ проверяется РЕЗОЛВОМ: буфер
-     «обрезок+порождение» резолвился — СТОП, живое слово найдено;
+   «обрезок+порождение» резолвился — СТОП, живое слово найдено;
 4. пробел/потолок/незнакомый символ — честный None (выдумки без
-     опыта нет: мусорные хвосты («плывётр») резолвом отвергаются
-     сами — живое слово распознаётся, неживое умирает молча).
+   опыта нет: мусорные хвосты («плывётр») резолвом отвергаются
+   сами — живое слово распознаётся, неживое умирает молча).
 
 Резолв-стоп честнее стопа по пробелу (живой замер сессии: жадный
 argmax без стоп-сигнала тянет буквы из ближайших окон — «плывёт|р»
@@ -58,7 +78,6 @@ from __future__ import annotations
 from typing import List, Optional
 
 from . import embedvoice, morph, neurotrain, text
-from .state import AppState
 
 # Потолок символов достройки: суффиксы живой речи коротки, а
 # резолв-стоп останавливает раньше потолка в подавляющем большинстве
@@ -67,7 +86,73 @@ from .state import AppState
 FINISH_CAP = 8
 
 
-def finish(tail: str, state: AppState,
+def whole(embed, cut: str) -> bool:
+    """Целое ли ЖИВОЕ слово — смысл, а не форма (этап 304).
+
+    ДО этапа сторожем служил любой резолв: новичок-обрезок («плыв»,
+    заведённый hear-ом ДО мышления) резолвился САМ СОБОЙ, и достройка
+    умирала на «слово целое». Правило — дух этапа 209: слово целое,
+    если набрало СМЫСЛ (встречено meaning_meet раз — модель знает
+    его продолжения) ИЛИ резолвится в ДРУГОЕ слово чужой корзины
+    («быстр» -> «быстро»: снимающиеся формы видят целое). Новичок
+    в самом себе (0 встреч) — обрезок: достройка зовётся.
+    """
+    from . import embedwords
+
+    resolved = embed.resolve(cut)
+    if resolved is None:
+        return False  # слова нет — обрезок
+    if resolved != cut:
+        return True  # чужая корзина резолва — целое живое слово
+    return embedwords.seen(embed, cut) >= embed.meaning_meet
+
+
+def complete(tail: str, embed, neurogen,
+             spoken: List[str]) -> Optional[str]:
+    """Достройка по частям моделей: слово / None (этап 304).
+
+    Та же достройка, что finish, но без AppState — для потоков
+    учёбы (neurofeed): модель слов, символьная модель и список
+    запрещённых к эху слов. Проверки и ветви зовут finish
+    (состоянием); части — когда состояния нет под рукой.
+    """
+    if neurogen is None or neurogen.chars() == 0:
+        return None
+    words = text.normalize(tail).split()
+    if not words:
+        return None
+    cut = words[-1]
+    if whole(embed, cut):
+        return None  # слово целое живое — недосказанного нет
+    chain = text.normalize(tail)
+    if any(not neurogen.knows_char(char)
+           for char in chain[-neurotrain.CONTEXT:]):
+        return None
+    buffer = cut
+    context = chain[-neurotrain.CONTEXT:]
+    for _ in range(FINISH_CAP):
+        char = neurogen.next_char(context)
+        if char is None or char == " ":
+            break
+        buffer += char
+        context = (context + char)[-neurotrain.CONTEXT:]
+        found = embed.resolve(buffer)
+        if found is not None and len(found) > len(cut):
+            # Живое слово собрано (ДОЛЬШЕ обрезка — резолв-стоп
+            # не ловит обрезок в самом себе: новичок «плыв»
+            # резолвится собой, и без роста достройка — не
+            # достройка, а возврат обрезка; живой замер сессии
+            # 304): честность — те же фильтры, что у словесной
+            # догадки (эхо + голос).
+            if any(morph.alike(found, said) for said in spoken):
+                return None
+            if not embedvoice.voice_words(embed, found):
+                return None
+            return found
+    return None
+
+
+def finish(tail: str, state,
            spoken: List[str]) -> Optional[str]:
     """Достраивает недосказанное слово хвоста: живое слово / None.
 
@@ -77,33 +162,4 @@ def finish(tail: str, state: AppState,
     слово опыта, целиком достроенное из обрезка, или None (хвост
     кончается целым словом / модель молчит / эхо / без голоса).
     """
-    model = state.neurogen
-    if model is None or model.chars() == 0:
-        return None
-    words = text.normalize(tail).split()
-    if not words:
-        return None
-    cut = words[-1]
-    if state.embed.resolve(cut) is not None:
-        return None  # слово целое — недосказанного нет
-    chain = text.normalize(tail)
-    if any(not model.knows_char(char) for char in chain[-neurotrain.CONTEXT:]):
-        return None
-    buffer = cut
-    context = chain[-neurotrain.CONTEXT:]
-    for _ in range(FINISH_CAP):
-        char = model.next_char(context)
-        if char is None or char == " ":
-            break
-        buffer += char
-        context = (context + char)[-neurotrain.CONTEXT:]
-        whole = state.embed.resolve(buffer)
-        if whole is not None:
-            # Живое слово собрано: честность достройки — те же
-            # фильтры, что у словесной догадки (эхо + голос).
-            if any(morph.alike(whole, said) for said in spoken):
-                return None
-            if not embedvoice.voice_words(state.embed, whole):
-                return None
-            return whole
-    return None
+    return complete(tail, state.embed, state.neurogen, spoken)

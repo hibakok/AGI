@@ -116,12 +116,38 @@ class NeuroGen:
         PAIR_CAP пар на реплику — шагом по цепи (живой оборот платит
         миллисекунды). Пустая после нормализации реплика всё равно
         считается услышанной (счётчик честен, как _total у embed).
+        ЭТАП 304 (живая проба ДО кода — tools/probe304_before.py,
+        диагностика — tools/diag304_seed.py): вопрос-обрезок («щука
+        плыв») — главный травитель модели (падение счёта «ё» на 1.18
+        из 1.44 всего): пара «плыв -> пробел» — ЛОЖЬ о конце слова.
+        С проводом book (модель слов; прецедент — провод hear_own)
+        хвост-обрезок ДОСТРАИВАЕТСЯ до живого слова (embedtail.
+        complete: «плыв» + «ёт» = «плывёт») и модель учит
+        ДОСТРОЕННОЙ фразе — правде языка, а не обрывку; достройки
+        нет (модель пуста/слово целое) — прежний путь по сырому
+        тексту. Достройка живёт в hear, не в repl: модель учится
+        ЛОЖНОМУ концу слова только из обрезков собственной жизни.
         """
         self._heard += 1
         chain = EDGE + text.normalize(phrase) + EDGE
         if not chain.strip():
             self._maybe_flush()
             return
+        model = getattr(self, "book", None)
+        if model is not None:
+            # Ленивый импорт: достройка нужна только живому обороту
+            # (путь запуска лёгкий, проверки зовут hear без провода).
+            from . import embedtail
+
+            words = text.normalize(phrase).split()
+            finished = embedtail.complete(
+                phrase, model, self, words[:-1])
+            if finished is not None and words:
+                # Достроенное слово ЗАМЕНЯЕТ обрезок (не дописывается
+                # в хвост): модель учит «щука плывёт», а не двойной
+                # «щука плыв плывёт».
+                words[-1] = finished
+                chain = EDGE + " ".join(words) + EDGE
         before = self._trainer.pairs
         self._trainer.learn_chain(self, chain, PAIR_CAP)
         self._pairs += self._trainer.pairs - before
@@ -129,19 +155,47 @@ class NeuroGen:
         self._maybe_flush()
 
     def hear_own(self, answer: str) -> None:
-        """Услышала собственный ответ: тот же ученик, тот же шаг.
+        """Услышала собственный ответ: учится СМЫСЛУ, не обвязке.
 
         Собственные ответы — материал двойника (поглощение видов);
         символьная модель учится той же валютой: строка ответа
         нормализуется построчно и склеивается пробелом (многострочный
         ответ — та же цепочка слов, границы строк — границы фраз).
+        ЭТАП 304 (столп «Порождение смыслом», монтаж (4); живая
+        проба ДО кода — tools/probe304_before.py): сырой ответ на
+        53% состоит из ОБВЯЗКИ ветвей («услышал», «в», «это», «я»)
+        и ТРАВИТ модель softmax-механикой (один оборот-обрезок
+        опускает счёт «ё» после «плыв» и убивает порождение «ёт»);
+        теперь hear_own с проводом book (модель слов — провода
+        в AppState, прецедент embed.absorb) учит модель ЦЕПОЧКЕ
+        СМЫСЛА (neurofeed.meaning_chain): слова с голосом (книга
+        происхождения — живая речь и тихие потоки) остаются,
+        обвязка срезается; пусто — реплика не учит вовсе (модель
+        не учится тишине, счётчик честен). Без провода (прямые
+        вызовы проверок) — прежний сырой путь: математика модели
+        не зависит от политики потока.
         """
         self._answered += 1
-        parts = [text.normalize(line) for line in answer.splitlines()]
-        chain = EDGE + EDGE.join(part for part in parts if part) + EDGE
-        if not chain.strip():
-            self._maybe_flush()
-            return
+        model = getattr(self, "book", None)
+        if model is not None:
+            # Ленивый импорт: фильтр смысла нужен только живому
+            # обороту (путь запуска лёгкий, проверки зовут hear_own
+            # без провода — прежний сырой путь).
+            from . import neurofeed
+
+            meaning = neurofeed.meaning_chain(answer, model, self)
+            if meaning is None:
+                self._maybe_flush()
+                return
+            chain = EDGE + meaning + EDGE
+        else:
+            parts = [text.normalize(line)
+                     for line in answer.splitlines()]
+            chain = EDGE + EDGE.join(part for part in parts if part) \
+                + EDGE
+            if not chain.strip():
+                self._maybe_flush()
+                return
         before = self._trainer.pairs
         self._trainer.learn_chain(self, chain, PAIR_CAP)
         self._pairs += self._trainer.pairs - before
