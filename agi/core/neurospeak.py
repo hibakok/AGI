@@ -55,7 +55,10 @@ def generate(prompt: str, state: AppState,
     model = state.neurogen
     if model is None or model.chars() == 0:
         return None
-    context = chain[-neurotrain.CONTEXT:]
+    # ЭТАП 307 (ёмкость — данные): глубина окна — ёмкость МОДЕЛИ
+    # (файл несёт свою; модель без поля — стартовая, как раньше).
+    depth = getattr(model, "_context", neurotrain.CONTEXT)
+    context = chain[-depth:]
     if any(not model.knows_char(char) for char in context):
         return None
     out = []
@@ -64,5 +67,5 @@ def generate(prompt: str, state: AppState,
         if char is None or char == " ":
             break
         out.append(char)
-        context = (context + char)[-neurotrain.CONTEXT:]
+        context = (context + char)[-depth:]
     return "".join(out) if out else None

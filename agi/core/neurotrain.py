@@ -74,6 +74,17 @@ def _softmax(scores: List[float]) -> List[float]:
     return [value / total for value in exps]
 
 
+def _context(model) -> int:
+    """Глубина окна модели (ЭТАП 307: ёмкость — данные модели,
+    не константа; прямые вызовы без поля — стартовая, как раньше)."""
+    return getattr(model, "_context", CONTEXT)
+
+
+def _emb(model) -> int:
+    """Ширина вложения позиции модели (ЭТАП 307: данные модели)."""
+    return getattr(model, "_emb", EMB)
+
+
 class Trainer:
     """Двигатель SGD символьной модели: меняет веса ошибкой предсказания."""
 
@@ -95,9 +106,7 @@ class Trainer:
             self._rng = (self._rng * 1103515245 + 12345) % (2 ** 31)
             value = (self._rng / (2 ** 31)) * 0.16 - 0.08
             vector.append(value)
-        return vector
-
-    # ---- поток обучения ----
+        return vector    # ---- поток обучения ----
 
     def learn_chain(self, model, chain: str, cap: Optional[int]) -> None:
         """Учит цепочку символов парами «окно -> следующий символ».
@@ -126,7 +135,7 @@ class Trainer:
             if target not in model._codes:
                 if not model.remember(target):
                     continue
-            context = chain[max(0, position - CONTEXT):position]
+            context = chain[max(0, position - _context(model)):position]
             known = True
             for char in context:
                 if char not in model._codes:
@@ -161,8 +170,8 @@ class Trainer:
         # Ошибки выхода: вероятность минус истина (цель — 1,
         # остальные — 0; softmax честен на всём словаре). Вклад в dh —
         # по СТАРОЙ строке выходов, шаг строки — после (сборки C-уровня:
-        # ручной цикл с ветвлением вдвое медленнее, замер этапа 302).
-        dh = [0.0] * HIDDEN
+        # ручной цикл с ветвлением вдвое медленней, замер этапа 302).
+        dh = [0.0] * len(model._w1)
         for index, chance in enumerate(probs):
             error = chance - (1.0 if index == truth else 0.0)
             if error == 0.0:
@@ -175,7 +184,7 @@ class Trainer:
         # Скрытый слой: только АКТИВНЫЕ нейроны (relu) — неактивные
         # не имеют градиента. Вклад dx — по СТАРОМУ столбцу, шаг
         # столбца — после (тот же порядок, что у выходов).
-        dx = [0.0] * (CONTEXT * EMB)
+        dx = [0.0] * len(window)
         for j, active in enumerate(hidden):
             if not active:
                 continue
@@ -188,11 +197,11 @@ class Trainer:
         # Вложения позиций: позиция берёт свой градиент из своего
         # куска входа (позиция 0 — последний символ контекста).
         for place, char in enumerate(reversed(context)):
-            if place >= CONTEXT:
+            if place >= _context(model):
                 break
             row = model._table[place][model._codes[char]]
-            base = place * EMB
-            for i, value in enumerate(dx[base:base + EMB]):
+            base = place * _emb(model)
+            for i, value in enumerate(dx[base:base + _emb(model)]):
                 row[i] -= rate * value
         self.pairs += 1
 
@@ -203,13 +212,15 @@ class Trainer:
         растёт вглубь истории. Окно короче CONTEXT (начало цепи) —
         дальние позиции нули: короткий контекст честен, вкладов нет.
         Копия куска — срезом (C-уровень; замер сессии этапа 302).
+        ЭТАП 307: размеры окна — ДАННЫЕ модели (ёмкость файла),
+        не константы: мигрированная модель учится своей глубиной.
         """
-        window = [0.0] * (CONTEXT * EMB)
+        window = [0.0] * (_context(model) * _emb(model))
         for place, char in enumerate(reversed(context)):
-            if place >= CONTEXT:
+            if place >= _context(model):
                 break
-            base = place * EMB
-            window[base:base + EMB] = model._table[place][
+            base = place * _emb(model)
+            window[base:base + _emb(model)] = model._table[place][
                 model._codes[char]]
         return window
 

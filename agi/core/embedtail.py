@@ -134,17 +134,20 @@ def complete(tail: str, embed, neurogen,
     if whole(embed, cut):
         return None  # слово целое живое — недосказанного нет
     chain = text.normalize(tail)
+    # ЭТАП 307 (ёмкость — данные): глубина окна — ёмкость МОДЕЛИ
+    # (файл несёт свою; модель без поля — стартовая, как раньше).
+    depth = getattr(neurogen, "_context", neurotrain.CONTEXT)
     if any(not neurogen.knows_char(char)
-           for char in chain[-neurotrain.CONTEXT:]):
+           for char in chain[-depth:]):
         return None
     buffer = cut
-    context = chain[-neurotrain.CONTEXT:]
+    context = chain[-depth:]
     for _ in range(FINISH_CAP):
         char = neurogen.next_char(context)
         if char is None or char == " ":
             break
         buffer += char
-        context = (context + char)[-neurotrain.CONTEXT:]
+        context = (context + char)[-depth:]
         found = embed.resolve(buffer)
         if found is not None and len(found) > len(cut):
             # Живое слово собрано (ДОЛЬШЕ обрезка — резолв-стоп
