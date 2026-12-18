@@ -76,7 +76,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import blueprint_count, cantdo, text, triples
+from . import blueprint_count, cantdo, requestform, text, triples
 from .state import AppState
 
 # Список — набор коротких элементов: каждое слово не длиннее двух
@@ -240,7 +240,10 @@ def reply(phrase: str,
     # Снятие не-умения: спрос копился хвостом просьбы («гласные
     # в слове мир») — способность теперь есть, реестр честен.
     state.cantdo.resolve(tail)
-    found = module.ask(phrase)
+    # ЭТАП 313: число повеления — не смысл просьбы: кирпичик узнаёт
+    # просьбу «ты»-формой («посчитайте гласные в слове мир» -> голова
+    # «посчитай» — словари DOERS шаблона не растут числами).
+    found = module.ask(requestform.single_head(phrase))
     reason = "мой новый кирпичик «{}», проверен {} {}".format(
         carrier, green, _checks_word(green))
     if found is None:

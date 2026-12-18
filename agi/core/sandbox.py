@@ -67,7 +67,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from ..system import files
 from ..system.files import PathLike
-from . import blueprints, cantdo, sanstext, sandboxload
+from . import blueprints, cantdo, requestform, sanstext, sandboxload
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .blueprint import Blueprint
@@ -176,6 +176,14 @@ class Sandbox:
         способности не было и она написана самой.
         """
         self._ensure()
+        # ЭТАП 313 («ПОВЕЛЕНИЕ МНОЖЕСТВЕННОГО ЧИСЛА»; проба ДО кода —
+        # tools/probe313_before.py, сцена Г): число повеления — не
+        # смысл просьбы; голова приводится к «ты»-форме ДОДЕРЖАТЕЛЯ
+        # кирпичиков (все модули и чертежи узнают просьбу «ты»-формой,
+        # не строя форму числа каждый сам). Чужая голова («сколько
+        # будет 2+2», «напиши заглавными мир») — фраза сама собой:
+        # пути 2–3 разбирают предмет сами (ask_subject уже приведён).
+        phrase = requestform.single_head(phrase)
         # 1. Принятые кирпичики: фраза их предмета.
         for subject, (module, green) in list(self._mounted.items()):
             found = sanstext.phrase(module, phrase)

@@ -89,6 +89,16 @@ def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
     if first not in cantdo.CANT_DOERS \
             and not requestform.imperative(first):
         return None
+    # ЭТАП 313 (проба ДО кода — tools/probe313_before.py, сцены Б/В):
+    # число повеления — НЕ имя способности: голова предмета
+    # приводится к «ты»-форме («посчитайте буквы» -> «посчитай
+    # буквы») — учение любым числом пишет ОДНУ способность, спрос
+    # темой (этап 312) и применение (модули узнают «ты»-форму)
+    # встречаются одним предметом. Чужая голова (список CANT_DOERS)
+    # — предмет сам собой.
+    single = requestform.singular(first)
+    if single != first:
+        subject = single + subject[len(first):]
     examples: List[Tuple[str, str]] = []
     for chunk in EXAMPLE_SPLIT.split(parts[1]):
         pair = PAIR_SPLIT.split(chunk.strip())

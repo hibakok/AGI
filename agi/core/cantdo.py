@@ -143,17 +143,38 @@ DOING_WORDS = {
 }
 
 
+def _single_head(normalized: str) -> str:
+    """Голова-повеление множественного числа — «ты»-форма (этап 313).
+
+    «посчитайте римские числа» -> «посчитай римские числа»: число
+    повеления — не смысл просьбы, все словари глаголов («посчитай»
+    в CANT_DOERS, «напиши» в HOW_DOERS, инфинитивы DOING_WORDS)
+    живут «ты»-формой, и просьба любого числа копит ТУ ЖЕ тему
+    спроса (валюта этапа 312). Чужая голова — фраза сама собой.
+    """
+    words = normalized.split()
+    if not words:
+        return normalized
+    single = requestform.singular(words[0])
+    if single == words[0]:
+        return normalized
+    return single + normalized[len(words[0]):]
+
+
 def doing_word(phrase: str) -> str:
     """Глагол просьбы инфинитивом для честного ответа: «считать».
 
     «считай фрустум» -> «считать», «переверни слово» -> «переворачивать».
     Глагола из словаря нет (жилая просьба, разбор снял заполнители) —
     честное «делать»: имя действия не выдумывается. Разбор общий
-    с ask_subject (заполнители сняты, глагол обязан стоять первым).
+    с ask_subject (заполнители сняты, глагол обязан стоять первым;
+    этап 313: повеление множественного числа приведено к «ты»-форме —
+    «посчитайте римские числа» честно «считать», как единственное).
     """
     normalized = text.normalize(phrase)
     if normalized:
         normalized = text.strip_lead(normalized, LEAD_WORDS)
+        normalized = _single_head(normalized)
     for doer, doing in DOING_WORDS.items():
         if normalized.startswith(doer):
             return doing
@@ -181,7 +202,11 @@ def ask_subject(phrase: str) -> str:
     второй вход ворот, кирпичики requestform). Пустая строка — не
     просьба способности: глагола нет или предмет пуст. Фраза
     нормализуется, заполнители в начале снимаются (как у вопросов
-    о себе).
+    о себе). ЭТАП 313: голова-повеление множественного числа
+    приведена к «ты»-форме ДО словарей («посчитайте римские
+    числа» -> «посчитай римские числа» -> «римские числа»):
+    словари глаголов не растут числами, а предмет — ТЕМА (валюта
+    этапа 312) — копится одним ключом для обоих чисел.
     """
     normalized = text.normalize(phrase)
     if not normalized:
@@ -189,6 +214,7 @@ def ask_subject(phrase: str) -> str:
     normalized = text.strip_lead(normalized, LEAD_WORDS)
     if not normalized:
         return ""
+    normalized = _single_head(normalized)
     for doer in CANT_DOERS:
         if not normalized.startswith(doer + " "):
             continue
