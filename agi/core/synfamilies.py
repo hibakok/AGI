@@ -58,6 +58,7 @@ FAMILIES = (
     "synreplace",  # этап 315: «замени {буква} на {буква}»
     "synposition",  # этап 316: «буква на месте {N}»
     "syndouble",   # этап 317: «удвой {через X}» — ПЕРВАЯ ПОРОЖДАЮЩАЯ
+    "synwords",    # этап 318: «двойник слов {через X}» — вторая порождающая
 )
 
 
@@ -82,6 +83,10 @@ def _family(name: str):
         from . import syndouble
 
         return syndouble
+    if name == "synwords":
+        from . import synwords
+
+        return synwords
     return synshift
 
 
