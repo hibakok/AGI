@@ -61,6 +61,7 @@ FAMILIES = (
     "synwords",    # этап 318: «двойник слов {через X}» — вторая порождающая
     "synrepeat",   # этап 319: «повтор {N}» — третья порождающая
     "synrotate",   # этап 320: «сдвиг слов {K}» — четвёртая порождающая
+    "syncut",      # этап 321: «слова с места {N}» — пятая порождающая
 )
 
 
@@ -97,6 +98,10 @@ def _family(name: str):
         from . import synrotate
 
         return synrotate
+    if name == "syncut":
+        from . import syncut
+
+        return syncut
     return synshift
 
 
