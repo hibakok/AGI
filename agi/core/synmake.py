@@ -110,10 +110,11 @@ def build(subject: str, program, examples: List[Tuple[str, str]]):
     Код модуля-кирпичика пишется подстановками (.replace, не .format —
     прецедент чертежей: в коде есть свои скобки) из кодов кирпичей
     композиции: ask узнаёт просьбу по предмету до двоеточия (тот же
-    формат, каким учили), render применяет программу к входу.
-    Таблица проверок — сами примеры + одна проверка распознавания
-    (мастер-копия: способность обязана воспроизводить примеры всегда,
-    как врождённые проверки чертежей).
+    формат, каким учили) — и с этапа 311 ГОЛОЙ формой «предмет вход»
+    (граница 4 пробы 309/310), render применяет программу к входу.
+    Таблица проверок — сами примеры + две проверки распознавания
+    (двоеточие и голая форма; мастер-копия: способность обязана
+    воспроизводить примеры всегда, как врождённые проверки чертежей).
     """
     from .blueprint import Blueprint
 
@@ -128,6 +129,10 @@ def build(subject: str, program, examples: List[Tuple[str, str]]):
     code = code.replace("@ask_expected@", repr((examples[0][0],)))
     checks = [("render", (given,), expected) for given, expected in examples]
     checks.append(("ask", ('{}: {}'.format(subject, examples[0][0]),),
+                   (examples[0][0],)))
+    # ЭТАП 311: голая форма «предмет вход» — в мастер-копии проверок
+    # рядом с двоеточием (распознавание обязано жить всегда).
+    checks.append(("ask", ('{} {}'.format(subject, examples[0][0]),),
                    (examples[0][0],)))
     return Blueprint(subject, (subject,), code, tuple(checks),
                      example=examples[0][0])
@@ -218,14 +223,30 @@ def ask(phrase: str) -> Optional[Tuple[str]]:
     примеров этапа 156: чистятся знаки, не регистр). Учёба («предмет:
     пример = ответ, …») фразой с «=» не узнаётся: это примеры,
     а не просьба вычислить.
+    ЭТАП 311 (граница 4 пробы 309/310, живая проба ДО кода —
+    tools/probe311_before.py, сцена А): ГОЛАЯ форма «предмет вход»
+    (двоеточия нет) — «посчитай буквы солнце» и «посчитай буквы
+    солнце = ?» — та же просьба без двоеточия: человек не выбирает
+    форму по правилам программы; предмет узнаётся в любой записи,
+    вход после предмета, регистр входа честно сохраняется,
+    знаки «= ?» чистятся той же валютой.
     """
     parts = re.split(r"[:：]", phrase, maxsplit=1)
-    if len(parts) != 2 or " = " in parts[1]:
+    if len(parts) == 2:
+        if " = " in parts[1]:
+            return None
+        left = " ".join(re.sub(r"[^\\w\\s]", " ", parts[0].lower()).split())
+        if left != SUBJECT:
+            return None
+        given = " ".join(parts[1].split())
+        return (given,) if given else None
+    # ЭТАП 311: голая форма — предмет теми же словами, вход после
+    # него («солнце = ?» чистится до «солнце»); предмет без входа
+    # и чужой предмет — честное None.
+    flat = " ".join(re.sub(r"[^\\w\\s]", " ", phrase).split())
+    if not flat.lower().startswith(SUBJECT + " "):
         return None
-    left = " ".join(re.sub(r"[^\\w\\s]", " ", parts[0].lower()).split())
-    if left != SUBJECT:
-        return None
-    given = " ".join(parts[1].split())
+    given = flat[len(SUBJECT):].strip()
     return (given,) if given else None
 
 

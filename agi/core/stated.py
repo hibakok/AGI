@@ -43,7 +43,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import bio, factkind, roleparse, text, triples
+from . import bio, factkind, requestform, roleparse, text, triples
 # Гигиена этапов 250–251 (потолок 500 строк, прецедент — деление
 # embedwords этапа 188): тексты ответов выслушивания живут в
 # core/statetalk.py; вызовы ниже — ленивые делегаты (имена
@@ -297,15 +297,15 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """
     sides = statement(phrase)
     if sides is None:
-        # Этап 250 (ревизия 51): вопрос — не утверждение, не мнение
-        # и не урок: выслушивание целиком молчит на вопросительной
-        # интонации (statement выше молчит сам; здесь — ворота для
-        # ОСТАЛЬНЫХ писателей этой ветви: мнение, смысл ролей, связь
-        # и урок зоны не пишутся по расспросу «кит дышит чем?» —
-        # вопрос живёт вопросом, зоной и догадкой, как раньше;
-        # до этапа «?»-фраза ФАКТИЧЕСКИ писала знание «из разговора»
-        # живой пробой ДО кода — tools/probe250_before.py).
-        if text.asked(phrase):
+        # Этап 250 (ревизия 51): вопрос — не материал выслушивания:
+        # «?»-фраза писала знание «из разговора» (проба ДО кода —
+        # tools/probe250_before.py). ЭТАП 310 (граница 3 пробы 309,
+        # сцена Б; проба ДО кода — tools/probe310_before.py):
+        # просьба повелительным глаголом — тоже не материал:
+        # «перечисли слова на букву м» при живом кандидате связи
+        # становилась ЛОЖНЫМ ЗНАНИЕМ; предикат requestform.request_head
+        # чист (уроки живы), просьба падает до «не умею» реестра.
+        if text.asked(phrase) or requestform.request_head(phrase):
             return None
         # Этап 253 (ревизия 53, живая проба ДО кода — tools/
         # probe253_before.py): причина — ДО мнения, догадки и связей:
