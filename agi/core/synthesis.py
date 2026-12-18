@@ -368,6 +368,20 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 "уверен")
     relearned = old_program is not None
     vocab = vocabulary(state)
+    # ЭТАП 309 (столп «Самоулучшение структуры», первый шаг роста
+    # словаря из опыта; живая проба ДО кода — tools/probe309_before.py,
+    # сцена Б: «посчитай сколько о в слове: молоко = 3, дорога = 2» —
+    # вне словаря примитивов способность не рождалась никогда):
+    # подгонка параметра по примерам — подходящий параметрический
+    # кирпич («сколько букв о») входит в словарь поиска как обычное
+    # имя, и поиск композиций собирает из него программы глубиной
+    # до MAX_DEPTH как из любого кирпича (подогнанный материал —
+    # строительный камень, прецедент бутстрапа этапа 158).
+    from . import synparam
+
+    fitted = synparam.fit(examples)
+    if fitted is not None and fitted not in vocab:
+        vocab[fitted] = synparam.entry(fitted)
     program = search(examples, vocab)
     flat = flatten(program, vocab) if program is not None else None
     if program is None:
@@ -392,8 +406,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if program is None:
         asked = state.cantdo.note(subject)
         state.gaps.resolve(phrase)
-        return ("Я перебрала композиции своих кирпичей (до {} шагов), "
-                "но ни одна не воспроизводит все примеры точно. Мои "
+        return ("Я перебрала композиции своих кирпичей и подгонку "
+                "параметров (до {} шагов), но ни одна не воспроизводит "
+                "все примеры точно. Мои "
                 "кирпичи: {}.{}. Записала в не-умения (спрос: {}) — "
                 "словарь кирпичей растёт, попросите позже.".format(
                     MAX_DEPTH, ", ".join(sorted(BRICKS)),
@@ -426,6 +441,12 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     from . import synbranch
 
     shown = synbranch.describe(program)
+    # ЭТАП 309: программа содержит выученный параметрический кирпич —
+    # описание честно называет его происхождение: подогнан параметром
+    # из примеров человека (семья synparam), а не найден поиском
+    # композиций врождённых кирпичей.
+    if synparam.contains(program):
+        shown += " (кирпич выучен подгонкой параметра из ваших примеров)"
     if relearned:
         # Поправка состоялась: старая программа не воспроизводила
         # новые примеры — снята, новая найдена и принята. Ответ

@@ -51,6 +51,8 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional, Tuple
 
+from .synparam import ParamDict  # этап 309: выученные кирпичи решаются резолвером
+
 # Гласные и согласные русского языка (кирпичи «гласные»/«согласные»).
 VOWELS = "аеёиоуыэюя"
 CONSONANTS = "бвгджзйклмнпрстфхцчшщ"
@@ -297,7 +299,13 @@ def _samelast_brick(value: str) -> Optional[str]:
 # функция обязаны совпадать до буквы (паритет проверяет мастерская;
 # находка отладки этапа 156: код «без повторов» sorted(set(...))
 # менял порядок — «ммии» давал «им», а не «ми»).
-BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = {
+# ЭТАП 309 (столп «Самоулучшение структуры»): словарь — ParamDict
+# (словарь с резолвером параметрических имён): обращение по имени
+# выученного кирпича («сколько букв о») решается семьёй synparam —
+# применение, бутстрап, сборка модуля и деревья видят выученные
+# кирпичи без правки своих мест; «in» семью не спрашивает (врождённое
+# имя — врождённое: словари поиска добавляют выученное явно).
+BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
     "длина": (_len_brick, "lambda value: str(len(value))"),
     "переворот": (_rev_brick, "lambda value: value[::-1]"),
     "заглавными": (_upper_brick, "lambda value: value.upper()"),
@@ -406,4 +414,4 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = {
         _wordfirsts_brick,
         'lambda value: (lambda ws: " ".join(w[:1] for w in ws) '
         "if ws else None)({})".format(_WORDS_EXPR)),
-}
+})
