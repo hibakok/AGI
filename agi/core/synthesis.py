@@ -100,6 +100,7 @@ import json
 from typing import Dict, List, Optional, Tuple
 
 from ..system import files
+from . import cantdo  # ворота темы спроса (этап 312: одна просьба — один ключ)
 from .state import AppState
 
 # Словарь врождённых кирпичей — данные в своём модуле (этап 157:
@@ -404,7 +405,13 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             program = None
     flat = flatten(program, vocab) if program is not None else None
     if program is None:
-        asked = state.cantdo.note(subject)
+        # ЭТАП 312 («ДВА КЛЮЧА ОДНОЙ ПРОСЬБЫ», остаток (а) планов
+        # части 11; проба ДО кода — tools/probe312_before.py, сцена
+        # А): спрос копится ТЕМОЙ без глагола — той же валютой, что
+        # реестр не-умений живой просьбы (cantdo.ask_subject — те же
+        # ворота: обе записи одной просьбы копят ОДИН ключ). Тема
+        # пуста («зашифруй» без хвоста) — ключ спроса сам предмет.
+        asked = state.cantdo.note(cantdo.ask_subject(subject) or subject)
         state.gaps.resolve(phrase)
         return ("Я перебрала композиции своих кирпичей и подгонку "
                 "параметров (до {} шагов), но ни одна не воспроизводит "
@@ -434,7 +441,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     from . import embedskill
 
     embedskill.hear_skill(state, subject, examples)
-    state.cantdo.resolve(subject)
+    # ЭТАП 312: снятие не-умений — ОДНА точка на все принятия:
+    # sandbox.make решает ВСЕ псевдонимы чертежа (предмет и тему);
+    # прежний прямой resolve был вторым местом правила — убран.
     # Текст программы для ответа: линейная — имена через «→»,
     # дерево выбора — «если … → …, иначе → …» (synbranch.describe;
     # этап 164: человек видит СМЫСЛ ветвления, не только имена).
