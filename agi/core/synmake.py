@@ -251,24 +251,59 @@ def ask(phrase: str) -> Optional[Tuple[str]]:
     форму по правилам программы; предмет узнаётся в любой записи,
     вход после предмета, регистр входа честно сохраняется,
     знаки «= ?» чистятся той же валютой.
+    ЭТАП 326 (граница 321 — омонимы повеления, живая проба ДО
+    кода — tools/probe326_before.py, сцены А–Д): головы-повеления
+    сравниваются по СТВОЛУ — «вырежи»/«вырежь»/«вырежьте» (после
+    single_head) — один ствол «выреж» + хвост, буква хвоста — не
+    смысл просьбы; словарная «-и» и краткая «-ь» — одна дверь.
     """
     parts = re.split(r"[:：]", phrase, maxsplit=1)
     if len(parts) == 2:
         if " = " in parts[1]:
             return None
         left = " ".join(re.sub(r"[^\\w\\s]", " ", parts[0].lower()).split())
-        if left != SUBJECT:
+        if not _same_request(left, SUBJECT):
             return None
         given = " ".join(parts[1].split())
         return (given,) if given else None
     # ЭТАП 311: голая форма — предмет теми же словами, вход после
-    # него («солнце = ?» чистится до «солнце»); предмет без входа
-    # и чужой предмет — честное None.
+    # него («солнце = ?» чистится до «солнца»); предмет без входа
+    # и чужой предмет — честное None. ЭТАП 326: голова — стволом.
     flat = " ".join(re.sub(r"[^\\w\\s]", " ", phrase).split())
-    if not flat.lower().startswith(SUBJECT + " "):
+    words = flat.split()
+    take = len(SUBJECT.split())
+    if len(words) <= take:
         return None
-    given = flat[len(SUBJECT):].strip()
+    head = " ".join(words[:take]).lower()
+    if not _same_request(head, SUBJECT):
+        return None
+    given = " ".join(words[take:])
     return (given,) if given else None
+
+
+# ЭТАП 326: повелительные хвосты — омонимы одного ствола.
+_IMPER_TAILS = ("й", "и", "ь")
+
+
+def _stem(text: str) -> str:
+    """Предмет со стволом головы-повеления («вырежи» -> «выреж»).
+
+    Хвост повеления («-й»/«-и»/«-ь») — форма, не смысл: короткие
+    головы (три буквы и меньше) не трогаются — ствол обязан
+    оставаться словом.
+    """
+    words = text.split()
+    if not words:
+        return ""
+    head = words[0]
+    if len(head) > 3 and head.endswith(_IMPER_TAILS):
+        head = head[:-1]
+    return " ".join([head] + words[1:])
+
+
+def _same_request(left: str, right: str) -> bool:
+    """Один предмет просьбы: головы-повеления — стволами."""
+    return _stem(left) == _stem(right)
 
 
 def render(given: str) -> str:

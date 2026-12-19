@@ -157,14 +157,20 @@ def single_head(phrase: str) -> str:
     сохраняется — регистр и слова). Чужая голова — фраза сама
     собой. Для диспетчера кирпичиков (песочница, знание-способность):
     модули узнают просьбу «ты»-формой, не строя форму числа сами.
+    ЭТАП 324 (находка живой проверки применения «вы»-формой):
+    голова ПЕРЕД ДВОЕТОЧИЕМ несёт знак на себе («растяните:
+    море» — слово «растяните:» стволом не бывает): знак снимается
+    с головы ДО ствола и честно возвращается на место.
     """
     words = phrase.split()
     if not words:
         return phrase
-    single = singular(words[0].lower())
-    if single == words[0].lower():
+    head = words[0]
+    bare = head.rstrip(":：")
+    single = singular(bare.lower())
+    if single == bare.lower():
         return phrase
-    return single + phrase[len(words[0]):]
+    return single + head[len(bare):] + phrase[len(head):]
 
 
 def narrated(words: List[str]) -> bool:

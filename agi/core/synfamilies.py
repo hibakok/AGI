@@ -69,6 +69,8 @@ FAMILIES = (
     "syncut",      # этап 321: «слова с места {N}» — пятая порождающая
     "synrule",     # этап 322: ПРОСТРАНСТВО правил «единица × N × разделитель»
     "synslice",    # этап 323: ПРОСТРАНСТВО срезов «единица с A по B» (две границы)
+    "synpipe",     # этап 324: ПРОСТРАНСТВО конвейеров «селектор × операция ×
+                   # склейка» — правило из ПРИМИТИВОВ собирает программа
 )
 
 
@@ -117,6 +119,10 @@ def _family(name: str):
         from . import synslice
 
         return synslice
+    if name == "synpipe":
+        from . import synpipe
+
+        return synpipe
     return synshift
 
 
