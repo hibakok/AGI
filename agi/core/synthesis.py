@@ -172,40 +172,14 @@ def _apply(program, value: str,
 def vocabulary(state: AppState) -> Dict[str, tuple]:
     """Словарь поиска: врождённые кирпичи + найденные способности.
 
-    Бутстрап этапа 158: способность, найденная поиском из примеров,
-    сама становится КИРПИЧЕМ нового поиска — система строит новое
-    из собственного опыта (найденное — не тупик, а строительный
-    материал). Каждая запись: имя -> (функция над строкой, базовые
-    имена программы); у врождённого кирпича базовые имена — он сам,
-    у найденной способности — её программа, развёрнутая до
-    врождённых имён (build пишет модули развёрнутыми: PROGRAM
-    монтированного модуля всегда базовый, подстановки однозначны,
-    рекурсии нет).
-
-    Правила честности: имя врождённого кирпича главнее (молчаливо
-    подменять примитив найденным нельзя); программа без кирпичей —
-    не кирпич; изолированные ОЗУ-песочницы чужих встреч не видны
-    (у каждой встречи свои найденные способности — как реестр).
+    Гигиена этапа 331 (потолок 500 строк): тело переехало в
+    agi/core/synvocab.py (прецедент — synmake этапа 158, synparse
+    этапа 174); переэкспорт держит старые вызовы живыми — reply
+    и проверки мастерской зовут synthesis.vocabulary как раньше.
     """
-    vocab: Dict[str, tuple] = {
-        name: (BRICKS[name][0], (name,)) for name in BRICKS}
-    for subject in state.sandbox.subjects():
-        program = state.sandbox.program_of(subject)
-        if program is None or subject in vocab:
-            continue
+    from . import synvocab  # лениво: цикл импортов с песочницей
 
-        def _found(value: str,
-                   _program: Tuple[str, ...] = program) -> Optional[str]:
-            """Кирпич найденной способности: её программа над входом.
-
-            Программа связывается на рождении кирпича (аргумент
-            по умолчанию) — у каждой найденной способности свой
-            кирпич, позднее связывание взяло бы чужую программу.
-            """
-            return _apply(_program, value)
-
-        vocab[subject] = (_found, program)
-    return vocab
+    return synvocab.vocabulary(state)
 
 
 def flatten(program,
@@ -382,11 +356,20 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # ЭТАП 329: подгонка С ДОСТРОЙКОЙ — прямой fit слеп к кирпичу
     # ВНУТРИ композиции («срез + разворот»); двери и честность —
     # agi/core/synfit.py.
+    # ЭТАП 331: подгонка ПАРОЙ — ДВЕ подгонки ОДНОЙ фразой
+    # («повтори последнее слово трижды» = срез + повтор; снятие
+    # повтора с ответа -> первая подгонка -> вторая): обе —
+    # обычные имена словаря поиска, материал одной просьбы.
     from . import synfamilies, synfit
 
     fitted = synfit.fit_subject(subject, examples)
     if fitted is not None and fitted not in vocab:
         vocab[fitted] = synfamilies.entry(fitted)
+    paired = synfit.pair(subject, examples)
+    if paired is not None:
+        for one in paired:
+            if one not in vocab:
+                vocab[one] = synfamilies.entry(one)
     program = search(examples, vocab)
     flat = flatten(program, vocab) if program is not None else None
     if program is None:

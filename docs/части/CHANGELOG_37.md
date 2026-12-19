@@ -64,4 +64,4 @@
   (stage321_check); карточки кирпичиков — docs/части/CODE_MAP
   (обновлены).
 
-(продолжение — docs/части/CHANGELOG_36.md)
+(продолжение — docs/части/CHANGELOG_38.md)
