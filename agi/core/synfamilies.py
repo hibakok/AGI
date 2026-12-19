@@ -134,14 +134,21 @@ def _family(name: str):
     return synshift
 
 
-def fit(examples: List[Tuple[str, str]]) -> Optional[str]:
+def fit(examples: List[Tuple[str, str]],
+        skip: Optional[str] = None) -> Optional[str]:
     """Имя подходящего семейного кирпича / None (все семьи мимо).
 
     Семьи спрашиваются по порядку реестра; каждая возвращает своё
     имя или None. Примеры — единственная правда: семьи не выдумывают
-    параметров, которых примеры не доказывают.
+    параметров, которых примеры не доказывают. skip — имя модуля
+    семьи, которую НЕ спрашивать (ЭТАП 334: synmap ищет ТЕЛО карты
+    семейной подгонкой по парам единиц и исключает СЕБЯ — карта
+    внутри карты не ищется v1, а рекурсия подгонки имени именем
+    исключена самим пропуском); None — спрашиваются все.
     """
     for name in FAMILIES:
+        if name == skip:
+            continue  # названная семья пропущена (гость исключил)
         found = _family(name).fit(examples)
         if found is not None:
             return found
