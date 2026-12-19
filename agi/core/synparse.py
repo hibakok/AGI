@@ -50,11 +50,53 @@ MAX_INPUT = 4
 MIN_EXAMPLES = 2
 
 # Разделители разбора (по ИСХОДНОЙ фразе: нормализация убирает
-# двоеточие и знак равенства): примеры — «;» или «,», вход и ответ
-# внутри примера — «=». «=», а не «—»: тире — связь определений
-# (stated._dash_to_link), примеры не притворяются определениями.
-EXAMPLE_SPLIT = re.compile(r"\s*[;,]\s*")
+# двоеточие и знак равенства): примеры — «;» всегда, «,» — только
+# МЕЖДУ парами (запятая внутри ОТВЕТА пары — материал записи,
+# прецедент дефиса этапа 325: знак человека — не мусор). Вход
+# и ответ внутри примера — «=». «=», а не «—»: тире — связь
+# определений (stated._dash_to_link), примеры не притворяются
+# определениями.
+EXAMPLE_SPLIT = re.compile(r"\s*[;]\s*")
 PAIR_SPLIT = re.compile(r"\s*=\s*")
+
+
+def _split_examples(raw: str) -> List[str]:
+    """Куски примеров: «;» режет всегда, «,» — только МЕЖДУ парами.
+
+    ЭТАП 327 (живая проба ДО кода — tools/probe327_before.py,
+    сцена Б): запятая в ОТВЕТЕ пары («дом кот сад = дом, кот»)
+    — живая человеческая речь перечисления, ФОРМА записи примера,
+    а не разделитель (та же честность, что у дефиса этапа 325:
+    знак человека — материал, не мусор). Признак запятой-
+    разделителя: за ней ДО СЛЕДУЮЩЕЙ запятой (или конца куска)
+    стоит знак «=» НОВОЙ пары; запятая материала («дом, кот»)
+    за собой «=» не имеет. Неоднозначная запись («a = x, y,
+    b = z» — материал перед «=» новой пары) честно съедается
+    парой: «=» — сильнейший сигнал границы примеров.
+    """
+    result: List[str] = []
+    for piece in EXAMPLE_SPLIT.split(raw):
+        piece = piece.strip()
+        # Позиции запятых куска; индекс текущего кандидата.
+        commas = [pos for pos, ch in enumerate(piece) if ch == ","]
+        cuts: List[int] = []
+        for index, pos in enumerate(commas):
+            # Окно: от запятой до следующей запятой (или конца).
+            end = commas[index + 1] if index + 1 < len(commas) \
+                else len(piece)
+            window = piece[pos + 1:end]
+            if "=" in window:
+                cuts.append(pos)
+        # Режем по запятым-разделителям (с конца — позиции живы),
+        # порядок кусков — прямой.
+        chunk = piece
+        tail: List[str] = []
+        for pos in reversed(cuts):
+            tail.insert(0, chunk[pos + 1:].strip())
+            chunk = chunk[:pos]
+        tail.insert(0, chunk.strip())
+        result.extend(one for one in tail if one)
+    return [one for one in result if one]
 
 
 def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
@@ -100,7 +142,7 @@ def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
     if single != first:
         subject = single + subject[len(first):]
     examples: List[Tuple[str, str]] = []
-    for chunk in EXAMPLE_SPLIT.split(parts[1]):
+    for chunk in _split_examples(parts[1]):
         pair = PAIR_SPLIT.split(chunk.strip())
         if len(pair) != 2:
             continue
