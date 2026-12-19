@@ -174,3 +174,71 @@ def _clean_example(raw: str) -> str:
     """
     cleaned = re.sub(r"[^\w\s-]", " ", raw)
     return " ".join(cleaned.split())
+
+
+def looks_like_teaching(phrase: str) -> bool:
+    """Фраза ВЫГЛЯДИТ учебой: двоеточие + повелительная голова + пара.
+
+    ЭТАП 328 (живая проба ДО кода — tools/probe328_before.py, сцены
+    А–В; тот же класс дефекта, что закрыт этапом 327, но на
+    ОСТАТКЕ разбора): фраза с двоеточием, повелительной головой
+    ДО него и парой «вход = ответ» ПОСЛЕ — учёба по ФОРМЕ; пар
+    меньше MIN_EXAMPLES — parse честно молчит (один пример — не
+    закономерность), но и падать фразе НИЖЕ по реестру нельзя:
+    чертёж с тем же глаголом («перевёрнутые слова», «заглавные
+    буквы», «шифр цезаря») узнаёт хвост с примерами как ПРЕДМЕТ
+    ПРИМЕНЕНИЯ — мусорный ответ, мусорная монтаж-способность,
+    учение умирает молча (подмена просьбы, прецедент 327).
+    Ворота отличают учёбу от применения ТРЕМЯ признаками сразу
+    (все — та же валюта, что у parse): двоеточие, голова из
+    CANT_DOERS или повелительная по морфологии, знак «=» после
+    двоеточия. Применения живут прежним путём: «напиши
+    заглавными мир» (нет двоеточия), «посчитай буквы солнце
+    = ?» (нет двоеточия), «напиши заглавными: мир» (двоеточие
+    без пары).
+    """
+    parts = re.split(r"[:：]", phrase, maxsplit=1)
+    if len(parts) != 2:
+        return False
+    head = text.normalize(parts[0])
+    if not head:
+        return False
+    first = head.split()[0]
+    if first not in cantdo.CANT_DOERS \
+            and not requestform.imperative(first):
+        return False
+    return "=" in parts[1]
+
+
+def partial(phrase: str) -> Tuple[str, List[Tuple[str, str]]]:
+    """Учёба по форме с МАЛЫМ числом пар: (предмет, пары).
+
+    Сестра looks_like_teaching для ответа ветви синтеза (этап 328):
+    форма учёбы есть, а parse молчит (пар меньше MIN_EXAMPLES) —
+    ветвь честно говорит, сколько пар увидела. Разбор пар тот же,
+    что у parse (чистка, потолок входа); пары НЕ выбрасываются —
+    человек видит, что именно услышано. Возврат всегда осмыслен:
+    зовётся только после looks_like_teaching (двоеточие, голова,
+    «=» есть), предмет непуст и приведён к «ты»-форме (та же
+    валюта, что parse — этап 313).
+    """
+    parts = re.split(r"[:：]", phrase, maxsplit=1)
+    subject = text.normalize(parts[0]) if len(parts) == 2 else ""
+    if not subject:
+        return "", []
+    first = subject.split()[0]
+    single = requestform.singular(first)
+    if single != first:
+        subject = single + subject[len(first):]
+    examples: List[Tuple[str, str]] = []
+    if len(parts) == 2:
+        for chunk in _split_examples(parts[1]):
+            pair = PAIR_SPLIT.split(chunk.strip())
+            if len(pair) != 2:
+                continue
+            given = _clean_example(pair[0])
+            answer = _clean_example(pair[1])
+            if not given or not answer or len(given.split()) > MAX_INPUT:
+                continue
+            examples.append((given, answer))
+    return subject, examples
