@@ -375,15 +375,16 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # до MAX_DEPTH как из любого кирпича (подогнанный материал —
     # строительный камень, прецедент бутстрапа этапа 158).
     # ЭТАП 314: монтаж семей — РЕЕСТР synfamilies (одна строка
-    # данных на новую семью, не правки здесь). ЭТАП 316 (семья
-    # позиций, сцена В пробы): подгонка спрашивается С ПРЕДМЕТОМ
-    # (fit_subject) — число в предмете («место 9» при примерах
-    # места 2) — МАТЕРИАЛ просьбы, расхождение с параметром —
-    # честный отказ; семьи без материала в предмете живут
-    # прежним fit (их валюта примерами).
-    from . import synfamilies
+    # данных на новую семью, не правки здесь). ЭТАП 316:
+    # подгонка спрашивается С ПРЕДМЕТОМ (fit_subject) — число
+    # в предмете («место 9» при примерах места 2) — МАТЕРИАЛ
+    # просьбы, расхождение — честный отказ.
+    # ЭТАП 329: подгонка С ДОСТРОЙКОЙ — прямой fit слеп к кирпичу
+    # ВНУТРИ композиции («срез + разворот»); двери и честность —
+    # agi/core/synfit.py.
+    from . import synfamilies, synfit
 
-    fitted = synfamilies.fit_subject(subject, examples)
+    fitted = synfit.fit_subject(subject, examples)
     if fitted is not None and fitted not in vocab:
         vocab[fitted] = synfamilies.entry(fitted)
     program = search(examples, vocab)
