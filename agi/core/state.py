@@ -48,6 +48,7 @@ from .embed import Embed
 from .neurogen import NeuroGen
 from .sandbox import Sandbox
 from .scripts import Scripts
+from .letterwords import LetterWords
 from .signwords import SignWords
 from .slowmap import SlowMap
 from .synonyms import Synonyms
@@ -381,6 +382,15 @@ class AppState:
         # переживает перезапуск и сверяется у монтажа (synsign).
         self.signwords = (SignWords() if ram
                           else SignWords(path=paths.signwords_path()))
+        # Выведенный словарь букв: «слово -> буква» в
+        # data/letterwords.json (этап 343, столп «Самоулучшение
+        # структуры»): слово-имя буквы, молчащее для врождённых
+        # ворот («бэ», омоним «а» вне пары), принятой программой
+        # с одной буквой становится словом буквы — смысл слова
+        # растёт из опыта, переживает перезапуск и сверяется
+        # у монтажа (synlet).
+        self.letterwords = (LetterWords() if ram
+                            else LetterWords(path=paths.letterwords_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Свежесть: слова знания, выученного БЕЗ фактов (этап 138,

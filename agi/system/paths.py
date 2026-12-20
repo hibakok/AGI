@@ -90,6 +90,19 @@ def signwords_path() -> Path:
     return data_dir() / "signwords.json"
 
 
+def letterwords_path() -> Path:
+    """Файл выведенного словаря букв: data/letterwords.json (этап 343).
+
+    Столп «Самоулучшение структуры»: пары «слово -> буква», выведенные
+    из принятых программ синтеза (слово-имя буквы, молчащее для
+    врождённых ворот — «бэ», омоним «а» вне пары — плюс одна буква
+    программы = слово буквы, истину решили примеры). Словарь переживает
+    перезапуск: смысл слова, выученный в одной встрече, сверяется
+    в следующей (см. agi/core/letterwords.py и letters.derive).
+    """
+    return data_dir() / "letterwords.json"
+
+
 def methodstats_path() -> Path:
     """Файл статистики методов: data/methodstats.json (см. agi/core/methodstats.py, этап 96)."""
     return data_dir() / "methodstats.json"
