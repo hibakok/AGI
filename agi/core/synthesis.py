@@ -225,14 +225,11 @@ def search(examples: List[Tuple[str, str]],
     потолок MAX_PROGRAMS защищает от взрыва перебора (не нашлось —
     честный None). Пустая программа не ищется: способность обязана
     что-то делать. Словарь по умолчанию — врождённые кирпичи;
-    бутстрап этапа 158 передаёт расширенный (врождённые + найденные
-    способности). Поиск смотрит первые SEARCH_EXAMPLES примеров
-    (потолок перебора); финальная честная сверка на ВСЕХ примерах —
-    в reply.
+    бутстрап 158 передаёт расширенный. Поиск смотрит первые
+    SEARCH_EXAMPLES примеров; финальная сверка — в reply.
 
-    ЭТАП 338 (сцены Б/Б2 пробы 338): ТОЖДЕСТВО НА ПРИМЕРАХ — НЕ
-    РАБОТА, КРОМЕ САМОГО ТОЖДЕСТВА IDENTITY (чужая работа под
-    тождеством примеров — мусор; валюта synpipe 324/synrotate 320).
+    ЭТАП 338: ТОЖДЕСТВО НА ПРИМЕРАХ — НЕ РАБОТА, КРОМЕ ТОЖДЕСТВА
+    IDENTITY (чужая работа под тождеством — мусор; валюта 324/320).
     """
     if not examples:
         return None
@@ -398,16 +395,18 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             program = None
     flat = flatten(program, vocab) if program is not None else None
     if program is not None:
-        # ЭТАП 339 (сверка слова знака; детали — synsign.py):
-        # названный знак — МАТЕРИАЛ просьбы, одна точка на все
-        # двери (семья, карта, пара, дерево) — у монтажа, не у
-        # чьей-то двери (находка прогона: карты обходили дверь
-        # семей); несогласие — честный отказ.
-        from . import synsign
+        # ЭТАПЫ 339+340 — сверка МАТЕРИАЛА ПРЕДМЕТА у единой
+        # точки монтирования (знак — synsign, буква — synlet;
+        # находка прогонов: у двери семей подмена уходила через
+        # карты): несогласие — честный отказ, детали — в модулях.
+        from . import synlet, synsign
 
         clash = synsign.clash(subject, program, state, phrase)
         if clash is not None:
             return clash
+        letter_clash = synlet.clash(subject, program, state, phrase)
+        if letter_clash is not None:
+            return letter_clash
     if program is None:
         # ЭТАП 312 («ДВА КЛЮЧА ОДНОЙ ПРОСЬБЫ», остаток (а) планов
         # части 11; проба ДО кода — tools/probe312_before.py, сцена
