@@ -135,10 +135,8 @@ from .synparse import (  # noqa: F401 — переэкспорт для стар
 MAX_DEPTH = 3
 MAX_PROGRAMS = 20000
 
-# Сколько примеров смотрит ПОИСК (потолок перебора; этап 157: словарь
-# вырос — перебирать все примеры каждой композиции дорого). Финальная
-# честная сверка на ВСЕХ примерах — в reply: программа обязана
-# воспроизводить весь список, не только потолок.
+# Сколько примеров смотрит ПОИСК (потолок перебора). Финальная
+# честная сверка на ВСЕХ примерах — в reply (не только потолок).
 SEARCH_EXAMPLES = 8
 
 # Врождённое тождество — единственная программа, принимаемая
@@ -285,20 +283,11 @@ class _NotFound(Exception):
 # этапа 174); переэкспорт выше держит synthesis.parse живым.
 
 
-def _remember(state: AppState, subject: str, program: Tuple[str, ...],
-              examples: List[Tuple[str, str]]) -> None:
-    """Сохраняет программу в реестр: тонкая обёртка synregistry.remember."""
-    synregistry.remember(state, subject, program, examples)
-
-
-def _forget(state: AppState, subject: str) -> None:
-    """Убирает запись из реестра: тонкая обёртка synregistry.forget."""
-    synregistry.forget(state, subject)
-
-
-def restore(sandbox, path) -> None:
-    """Восстанавливает способности из реестра: обёртка synregistry.restore."""
-    synregistry.restore(sandbox, path)
+# Тонкие обёртки реестра (гигиена потолка этапа 339): вызовы
+# synthesis.restore/_remember/_forget живы переэкспортом.
+restore = synregistry.restore
+_remember = synregistry.remember
+_forget = synregistry.forget
 
 
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
@@ -408,6 +397,17 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 for given, expected in examples):
             program = None
     flat = flatten(program, vocab) if program is not None else None
+    if program is not None:
+        # ЭТАП 339 (сверка слова знака; детали — synsign.py):
+        # названный знак — МАТЕРИАЛ просьбы, одна точка на все
+        # двери (семья, карта, пара, дерево) — у монтажа, не у
+        # чьей-то двери (находка прогона: карты обходили дверь
+        # семей); несогласие — честный отказ.
+        from . import synsign
+
+        clash = synsign.clash(subject, program, state, phrase)
+        if clash is not None:
+            return clash
     if program is None:
         # ЭТАП 312 («ДВА КЛЮЧА ОДНОЙ ПРОСЬБЫ», остаток (а) планов
         # части 11; проба ДО кода — tools/probe312_before.py, сцена
