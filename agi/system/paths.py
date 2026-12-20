@@ -78,6 +78,18 @@ def markers_path() -> Path:
     return data_dir() / "markers.json"
 
 
+def signwords_path() -> Path:
+    """Файл выведенного словаря знаков: data/signwords.json (этап 341).
+
+    Столп «Самоулучшение структуры»: пары «корень -> знак», выведенные
+    из принятых программ синтеза (незнакомое орудное слово + один знак
+    программы = слово знака, истину решили примеры). Словарь переживает
+    перезапуск: смысл слова, выученный в одной встрече, сверяется
+    в следующей (см. agi/core/signwords.py и signs.derive).
+    """
+    return data_dir() / "signwords.json"
+
+
 def methodstats_path() -> Path:
     """Файл статистики методов: data/methodstats.json (см. agi/core/methodstats.py, этап 96)."""
     return data_dir() / "methodstats.json"

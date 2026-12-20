@@ -48,6 +48,7 @@ from .embed import Embed
 from .neurogen import NeuroGen
 from .sandbox import Sandbox
 from .scripts import Scripts
+from .signwords import SignWords
 from .slowmap import SlowMap
 from .synonyms import Synonyms
 
@@ -372,6 +373,14 @@ class AppState:
         # от чужого опыта — находка отладки этапа 156).
         self.sandbox = Sandbox() if ram else Sandbox(
             path=paths.bricks_dir(), registry=paths.data_dir() / "synthesis.json")
+        # Выведенный словарь знаков: «корень -> знак» в
+        # data/signwords.json (этап 341, столп «Самоулучшение
+        # структуры»): незнакомое орудное слово предмета
+        # («миражами») принятой программой с одним знаком
+        # становится словом знака — смысл слова растёт из опыта,
+        # переживает перезапуск и сверяется у монтажа (synsign).
+        self.signwords = (SignWords() if ram
+                          else SignWords(path=paths.signwords_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Свежесть: слова знания, выученного БЕЗ фактов (этап 138,
