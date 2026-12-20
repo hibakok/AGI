@@ -141,6 +141,10 @@ MAX_PROGRAMS = 20000
 # воспроизводить весь список, не только потолок.
 SEARCH_EXAMPLES = 8
 
+# Врождённое тождество — единственная программа, принимаемая
+# поиском на примерах-тождествах (этап 338; контракт 319/320).
+IDENTITY = "без повторов"
+
 
 # ---- поиск: композиции кирпичей над словарём ----
 
@@ -227,6 +231,10 @@ def search(examples: List[Tuple[str, str]],
     способности). Поиск смотрит первые SEARCH_EXAMPLES примеров
     (потолок перебора); финальная честная сверка на ВСЕХ примерах —
     в reply.
+
+    ЭТАП 338 (сцены Б/Б2 пробы 338): ТОЖДЕСТВО НА ПРИМЕРАХ — НЕ
+    РАБОТА, КРОМЕ САМОГО ТОЖДЕСТВА IDENTITY (чужая работа под
+    тождеством примеров — мусор; валюта synpipe 324/synrotate 320).
     """
     if not examples:
         return None
@@ -239,8 +247,17 @@ def search(examples: List[Tuple[str, str]],
         tried += 1
         if tried > MAX_PROGRAMS:
             raise _NotFound()
-        return all(_apply(program, given, bricks) == expected
-                   for given, expected in examples[:SEARCH_EXAMPLES])
+        # Одна проходка: точность (промах — не программа) и РАБОТА
+        # (тождество — не способность, этап 338), КРОМЕ IDENTITY
+        # (контракт 319/320: не плодить правил, где уже умеет).
+        made_work = False
+        for given, expected in examples[:SEARCH_EXAMPLES]:
+            outcome = _apply(program, given, bricks)
+            if outcome is None or outcome != expected:
+                return False
+            if outcome != given:
+                made_work = True
+        return made_work or program == (IDENTITY,)
 
     # Очередь перебора — deque: pop(0) списка копировал хвост на
     # каждом шаге (квадрат при тысячах программ — замер этапа 158:

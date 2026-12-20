@@ -153,7 +153,7 @@ def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
         # вместо «строчными»). Чистятся только знаки и пробелы —
         # та же валюта, что у numbers: он тоже читает исходную фразу.
         given = _clean_example(pair[0])
-        answer = _clean_example(pair[1])
+        answer = _clean_example(pair[1], answer=True)
         if not given or not answer or len(given.split()) > MAX_INPUT:
             continue
         examples.append((given, answer))
@@ -162,7 +162,7 @@ def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
     return subject, examples
 
 
-def _clean_example(raw: str) -> str:
+def _clean_example(raw: str, answer: bool = False) -> str:
     """Чистка стороны примера: посторонние знаки вон, регистр живой.
 
     ЭТАП 325 (граница 318/321, заморожена чисткой — снята переносом
@@ -179,11 +179,60 @@ def _clean_example(raw: str) -> str:
     слова): концевая и висячая точки — пунктуация человека,
     а не данные («соль = 4.» обязан чиститься в «4», как прежде, —
     граница, названная планами: точка опасна именно концевым
-    враньём). Прочие знаки чистятся в пробел, как прежде.
+    враньём).
+
+    ЭТАП 338 (остаток (г) планов части 11 — рост ОСИ СКЛЕЕК из
+    опыта, живая проба ДО кода — tools/probe338_before.py, сцены
+    А/Б/В): прочие знаки ответа — ТАКОЙ ЖЕ материал человека, но
+    только ВНУТРЕННЯЯ ЦЕПОЧКА МЕЖДУ ЗНАКАМИ СЛОВА («д,о,м» —
+    запятая склейки, «д*о*м» — звёздочка): знак У ПРОБЕЛА и на
+    КРАЮ — пунктуация человека, как концевая точка («дом, кот»
+    чистится в «дом кот», граница v1 — материал будущей пробы).
+    ДО этапа знак ответа стирался ДО подгонки — «растяни
+    запятыми» учился ПРОБЕЛЬНОЙ склейке, знак молча подменён
+    (подмена просьбы, прецедент 325/330). Сторона ВХОДА прежняя:
+    перечисление входа — не материал склейки, знак входа чистится
+    как раньше.
     """
+    if answer:
+        return _clean_answer(raw)
     no_edges = re.sub(r"(?<!\w)\.|\.(?!\w)", " ", raw)
     cleaned = re.sub(r"[^\w\s\-+.]", " ", no_edges)
     return " ".join(cleaned.split())
+
+
+def _is_word(ch: str) -> bool:
+    r"""Знак слова (буква/цифра/подчёрк) — валюта \w регулярки."""
+    return ch.isalnum() or ch == "_"
+
+
+def _clean_answer(raw: str) -> str:
+    """Чистка ОТВЕТА с материалом знака (этап 338): внутренние
+    цепочки знаков — между знаками слова — живут, знак у пробела
+    и на краю — пунктуация. Дефис и плюс — прежняя валюта (всегда),
+    точка уже почищена краями (шаг чистки прежний).
+    """
+    no_edges = re.sub(r"(?<!\w)\.|\.(?!\w)", " ", raw)
+    out: List[str] = []
+    index = 0
+    while index < len(no_edges):
+        ch = no_edges[index]
+        if ch.isspace() or ch in "-+." or _is_word(ch):
+            out.append(ch)
+            index += 1
+            continue
+        # Цепочка новых знаков (не слово, не пробел, не дефис/плюс):
+        # материал, когда стоит МЕЖДУ знаками слова; иначе — вон.
+        end = index
+        while end < len(no_edges) and not (
+                no_edges[end].isspace() or no_edges[end] in "-+."
+                or _is_word(no_edges[end])):
+            end += 1
+        inner = index > 0 and end < len(no_edges) \
+            and _is_word(no_edges[index - 1]) and _is_word(no_edges[end])
+        out.append(no_edges[index:end] if inner else " ")
+        index = end
+    return " ".join("".join(out).split())
 
 
 def looks_like_teaching(phrase: str) -> bool:
@@ -247,7 +296,7 @@ def partial(phrase: str) -> Tuple[str, List[Tuple[str, str]]]:
             if len(pair) != 2:
                 continue
             given = _clean_example(pair[0])
-            answer = _clean_example(pair[1])
+            answer = _clean_example(pair[1], answer=True)
             if not given or not answer or len(given.split()) > MAX_INPUT:
                 continue
             examples.append((given, answer))
