@@ -50,7 +50,7 @@ from typing import List, Optional
 
 from ..system import files
 from ..system.files import PathLike
-from . import neurosize, neurotrain, text
+from . import neurocap, neurosize, neurostore, neurotrain, text
 
 # Потолок символов словаря: нормализованная речь — буквы, цифры,
 # пробел; 96 хватает на кириллицу с латиницей и цифрами вдвое.
@@ -59,7 +59,11 @@ CHAR_CAP = 96
 # Потолок пар одного вызова живого оборота: реплика учится ШАГОМ
 # по цепи (см. neurotrain.learn_chain) — десятки пар на реплику
 # держат оборот в миллисекундах, опыт накапливается встречами.
-PAIR_CAP = 16
+# ЭТАП 357: потолок — ДАННЫЕ МЕРЫ (доказанная свёрка растит его
+# втрое, сходимость к правде ускоряется вдвое; живой замер: 41 ->
+# 19 повторов одной фразы); числа и пороги — agi/core/neurocap.py
+# (гигиена потолка 500 строк, прецедент neurosize.py).
+PAIR_CAP = neurocap.PAIR_CAP
 
 # Не чаще чем раз в столько РЕПЛИК модель пишется в файл (прецедент —
 # FLUSH_EVERY нейро-основы embed).
@@ -75,7 +79,7 @@ EDGE = " "
 FORMAT = "neurogen-1"
 
 
-class NeuroGen:
+class NeuroGen(neurostore.Storage):
     """Символьная нейро-модель: учится на речи, порождает символами."""
 
     def __init__(self, path: Optional[PathLike] = None):
@@ -171,7 +175,7 @@ class NeuroGen:
                 words[-1] = finished
                 chain = EDGE + " ".join(words) + EDGE
         before = self._trainer.pairs
-        self._trainer.learn_chain(self, chain, PAIR_CAP)
+        self._trainer.learn_chain(self, chain, self.pair_cap())
         self._pairs += self._trainer.pairs - before
         self._dirty = True
         self._maybe_flush()
@@ -219,7 +223,7 @@ class NeuroGen:
                 self._maybe_flush()
                 return
         before = self._trainer.pairs
-        self._trainer.learn_chain(self, chain, PAIR_CAP)
+        self._trainer.learn_chain(self, chain, self.pair_cap())
         self._pairs += self._trainer.pairs - before
         self._dirty = True
         self._maybe_flush()
@@ -242,7 +246,7 @@ class NeuroGen:
             return
         self._streamed += 1
         before = self._trainer.pairs
-        self._trainer.learn_chain(self, chain, PAIR_CAP)
+        self._trainer.learn_chain(self, chain, self.pair_cap())
         self._pairs += self._trainer.pairs - before
         self._dirty = True
         self._maybe_flush()
@@ -269,6 +273,33 @@ class NeuroGen:
         честное None).
         """
         return self._trainer.best_char(self, context)
+
+    def next_chars(self, context: str, width: int) -> List[str]:
+        """Луч-кандидатов следующего символа: [символ, …] / [].
+
+        ЭТАП 357 (луч вместо жадного argmax — хвост ревизии 151):
+        делегат двигателю ranked_chars; пустой список — модель
+        молчит про незнакомое, как next_char. Порядок кандидатов —
+        от лучшего счёта к худшему (детерминизм развязкой порядка
+        словаря — один опыт одно порождение).
+        """
+        return [char for char, _ in
+                self._trainer.ranked_chars(self, context, width)]
+
+    def pair_cap(self) -> int:
+        """Потолок пар живого оборота: базовый / доказанный мерой.
+
+        ЭТАП 357 (сходимость — данные модели; живая проба ДО кода —
+        tools/probe357_before.py, сцена В): делегат neurocap.grown —
+        провод guess (AppState) приносит меру сверки догадок; без
+        провода — базовый PAIR_CAP (поведение прежних вызовов
+        побитово прежнее); мера доказана (пороги — neurocap) —
+        PAIR_GROWN: реплика учится втрое глубже, сходимость к правде
+        ускоряется с той же дороги, что растит потолок словесной
+        догадки (speak_cap — один прецедент на оба порождения:
+        мера решает, сколько слушать и сколько говорить).
+        """
+        return neurocap.grown(getattr(self, "guess", None))
 
     # ---- честная мера ----
 
@@ -346,151 +377,3 @@ class NeuroGen:
             self._b1 = [0.0] * self._hidden
         return True
 
-    # ---- хранение ----
-
-    def flush(self) -> None:
-        """Пишет модель в файл при прощании (ленивая запись — честно)."""
-        if self._dirty and self._path is not None:
-            self._save()
-
-    def _maybe_flush(self) -> None:
-        """Ленивая запись: раз в FLUSH_EVERY реплик живого оборота."""
-        if (self._heard + self._answered + self._streamed) \
-                % FLUSH_EVERY == 0:
-            if self._dirty and self._path is not None:
-                self._save()
-
-    def _save(self) -> None:
-        """Сохраняет модель и счётчики (квантование — четыре знака,
-        прецедент embedstore; битая запись не роняет программу).
-        ЭТАП 307: файл несёт ЁМКОСТЬ (hidden/emb/context) — смена
-        ёмкости переживается миграцией, а не сбросом модели."""
-        payload = {
-            "формат": FORMAT,
-            "hidden": self._hidden,
-            "emb": self._emb,
-            "context": self._context,
-            "chars": list(self._chars),
-            "table": [[[round(value, 4) for value in row]
-                       for row in place] for place in self._table],
-            "w1": [[round(value, 4) for value in row]
-                   for row in self._w1],
-            "b1": [round(value, 4) for value in self._b1],
-            "w2": [[round(value, 4) for value in row]
-                   for row in self._w2],
-            "b2": [round(value, 4) for value in self._b2],
-            "steps": self._trainer.pairs,
-            "heard": self._heard,
-            "answered": self._answered,
-            "streamed": self._streamed,
-            "pairs": self._pairs,
-        }
-        files.write_text(self._path, json.dumps(payload, ensure_ascii=False))
-        self._dirty = False
-
-    def _load(self) -> None:
-        """Читает модель из файла; битый или чужой файл — пустая
-        модель (выучится заново из живой речи — потеря не роняет
-        программу, прецедент embedstore.load).
-
-        ЭТАП 307 (столп «Порождение смыслом», шаг (5) «ЁМКОСТЬ»;
-        живая проба ДО кода — tools/probe307_before.py, сцена А):
-        файл несёт ЁМКОСТЬ (hidden/emb/context; старый файл без
-        полей читается стартовой — эволюция формата, не слом),
-        и веса ДРУГОЙ ёмкости пересеиваются МИГРАЦИЕЙ (копия начала
-        + малый шум — прецедент embedsize этапа 239), а не
-        выбрасываются: подъём ёмкости больше не стоит пользователю
-        всей выученной модели (до этапа смена HIDDEN 40 -> 64
-        читала модель ПУСТОЙ — проба: пары 240 -> 0). Символы,
-        счётчики и пары переживают смену ЦЕЛИКОМ.
-        """
-        try:
-            with open(self._path, encoding="utf-8") as stream:
-                data = json.load(stream)
-        except (OSError, ValueError):
-            return
-        if not isinstance(data, dict) or data.get("формат") != FORMAT:
-            return
-        chars = data.get("chars")
-        if not isinstance(chars, list):
-            return
-        # Ёмкость файла — данные модели (старый файл без полей —
-        # стартовая: поведение прежних файлов побитово прежнее).
-        try:
-            hidden = int(data.get("hidden", self._hidden))
-            emb = int(data.get("emb", self._emb))
-            context = int(data.get("context", self._context))
-        except (TypeError, ValueError):
-            return
-        if hidden <= 0 or emb <= 0 or context <= 0:
-            return
-        self._hidden, self._emb, self._context = hidden, emb, context
-        # Символы заводятся честным путём remember (вложения —
-        # детерминированные, потом перекрываются сохранёнными).
-        for char in chars:
-            if not self.remember(char):
-                break
-        try:
-            table = [[[float(value) for value in row]
-                      for row in place]
-                     for place in data.get("table", [])]
-            w1 = [[float(value) for value in row]
-                  for row in data.get("w1", [])]
-            b1 = [float(value) for value in data.get("b1", [])]
-            w2 = [[float(value) for value in row]
-                  for row in data.get("w2", [])]
-            b2 = [float(value) for value in data.get("b2", [])]
-        except (TypeError, ValueError):
-            # Битые веса — модель честно пустая: учится заново,
-            # а не падает на живом обороте (прежняя честность).
-            self._reset()
-            return
-        # МИГРАЦИЯ (этап 307): старые формы пересеиваются в ёмкость
-        # файла — копия начала + малый шум; символы и счётчики
-        # переживают ЦЕЛИКОМ. Прежняя ёмкость весов читается их
-        # собственными формами (table: места/вложения; w1: нейроны).
-        # reset — засев миграции с одного начала: один файл даёт одни
-        # веса при любой повторной загрузке (детерминизм).
-        neurosize.reset()
-        old_context = len(table) if table else context
-        old_emb = len(table[0][0]) if table and table[0] else emb
-        self._table = neurosize.migrate_context(
-            neurosize.migrate_table(table, emb), context)
-        while len(self._table) < context:
-            self._table.append([])
-        for place in self._table:
-            while len(place) < len(self._chars):
-                place.append(self._trainer.seed_vector(emb))
-        self._w1, self._b1 = neurosize.migrate_w1(
-            w1, b1, hidden, emb, context, old_emb, old_context)
-        self._w2 = [neurosize.widen(row, hidden) for row in w2]
-        while len(self._w2) < len(self._chars):
-            self._w2.append(self._trainer.seed_vector(hidden))
-            self._b2.append(0.0)
-        self._b2 = list(b2[:len(self._chars)])
-        self._trainer.pairs = int(data.get("steps", 0))
-        self._heard = int(data.get("heard", 0))
-        self._answered = int(data.get("answered", 0))
-        # ЭТАП 306: старый файл без поля читается нулём — эволюция
-        # формата, не слом (прецедент own_hits у модели себя).
-        self._streamed = int(data.get("streamed", 0))
-        self._pairs = int(data.get("pairs", 0))
-
-    def _reset(self) -> None:
-        """Пустая модель той же ёмкости (битые веса — честный сброс).
-
-        Прямой сброс полей (повторный __init__ ушёл бы в бесконечный
-        _load на том же кривом файле — прежний приём жив).
-        """
-        self._codes = {}
-        self._chars = []
-        self._table = []
-        self._w1 = []
-        self._b1 = []
-        self._w2 = []
-        self._b2 = []
-        self._trainer = neurotrain.Trainer()
-        self._heard = 0
-        self._answered = 0
-        self._streamed = 0
-        self._pairs = 0

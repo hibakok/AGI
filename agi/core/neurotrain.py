@@ -263,15 +263,43 @@ class Trainer:
     def best_char(self, model, context: str) -> Optional[str]:
         """Лучший следующий символ контекста: argmax счётов.
 
-        Развязка равных — ПОРЯДОК СЛОВАРЯ (детерминизм: один опыт —
-        одно порождение; прецедент — ранжирование кандидатов embedwords).
+        Развязка равных — ПОРЯДОК СЛОВАРЯ (детерминизм: один опыт — одно
+        порождение; прецедент — ранжирование кандидатов embedwords).
         Символа из контекста нет в словаре — None: модель честно
         молчит про то, чего не слышала.
         """
+        top = self.ranked_chars(model, context, 1)
+        return top[0][0] if top else None
+
+    def ranked_chars(self, model, context: str,
+                     width: int) -> List[Tuple[str, float]]:
+        """Топ-width символов распределения: [(символ, счёт), …] / [].
+
+        ЭТАП 357 (столп «Самоулучшение структуры», хвост ревизии 151
+        «сэмплирование вместо argmax»; живая проба ДО кода — tools/
+        probe357_before.py, разведки explore357_rank.py): жадный
+        argmax порождает мусор ДО сходимости (замер: 30 повторов
+        «акула дышит жабрами» — argmax «ааа», а правда «ж» живёт
+        на ранге 4 уже с 10 повторов). Луч шириной width читает
+        РАСПРЕДЕЛЕНИЕ, а не один его максимум: порождение связки
+        (neurovoice._word) обходит кандидатов луча в порядке словаря
+        (детерминизм прежний: один опыт — одно порождение), и слова-
+        кандидаты решают воротами (резолв/эхо), не счётом — счёт
+        НЕРАЗЛИЧИМ до сходимости (замер: счёт правды −0.10 против
+        мусора 0.21 на 30 повторах). Пустой словарь / незнакомый
+        символ контекста — пустой список (модель молчит про то,
+        чего не слышала). Счёты НЕ сортируются обратно: порядок
+        словаря — единственная развязка (никакой скрытой
+        случайности, прецедент best_char).
+        """
+        if not model._chars:
+            return []
         if any(char not in model._codes for char in context):
-            return None
+            return []
         window = self._input(model, context)
         hidden = self._hidden(model, window)
         scores = self._scores(model, hidden)
-        best = max(range(len(scores)), key=scores.__getitem__)
-        return model._chars[best] if model._chars else None
+        order = sorted(range(len(scores)), key=scores.__getitem__,
+                       reverse=True)
+        return [(model._chars[index], scores[index])
+                for index in order[:width]]
