@@ -1,29 +1,23 @@
 #!/usr/bin/env python3
-"""Быстрая проверка всего репозитория (пара секунд).
+# -*- coding: utf-8 -*-
+"""Быстрые модульные и командные проверки (кирпичики яруса «экспресс»).
 
 Это инструмент мастерской ИИ (папка tools/), не часть программы.
-Запуск из корня репозитория:  python tools/selfcheck.py
-Выходной код 0 — всё хорошо, 1 — есть проблемы. Эту же проверку
-запускает CI на GitHub (вкладка Actions).
-
-Здесь живут модульные и командные проверки (без запуска программы);
-сквозные проверки — в tools/e2e.py, общие кирпичики — в tools/checklib.py.
+Здесь живут проверки без запуска программы (ОЗУ-состояние) — общие
+кирпичики в tools/checklib.py, сквозные — в tools/e2e.py, проверки
+этапов — в tools/stage<N>_check.py, а ЯРУСЫ ПРОГОНА (экспресс /
+окно контроля / полный) и точка входа main() — в tools/tiers.py
+(гигиена этапа 352: потолок 500 строк, прецедент — stages.py).
+Запуск:  python tools/selfcheck.py  — экспресс (секунды);
+         python tools/selfcheck.py --stages 345-351 — окно контроля;
+         python tools/selfcheck.py --full — всё (только CI).
 """
 from __future__ import annotations
 
-import importlib
-import shutil
 import sys
 from pathlib import Path
 
-from checklib import FAIL, PASS, ROOT, expect, isolated_data_dir, mind_reply, run_program
-from stages import run_stage_checks  # гигиена этапа 67+: список этапов — в stages.py
-import e2e
-import stage14_check
-import stage_check
-import structure  # гигиена этапа 112: структурная проверка — в своём модуле
-import doclimit  # гигиена этапа 141: потолок 500 строк для документации
-import limitcheck  # гигиена этапа 268: потолок 500 строк для кода
+from checklib import expect, mind_reply, run_program
 
 
 def check_core() -> None:
@@ -421,73 +415,7 @@ def check_storage() -> None:
            second.get_fact("приветствие") == "салют")
 
 
-def main() -> int:
-    """Запускает все группы проверок и печатает итог."""
-    print("Проверка репозитория: " + str(ROOT) + "\n")
-    data_folder = isolated_data_dir()
-    check_core()
-    structure.check()  # этап 111: переопределения имён ловятся целиком
-    doclimit.check()  # этап 141: потолок строк документации
-    limitcheck.check()  # этап 268: потолок строк кода
-    check_console()
-    check_interface()
-    check_mind()
-    check_learning()
-    check_storage()
-    check_entry()
-    e2e.check_e2e()
-    e2e.check_persist_e2e()
-    e2e.check_learning_persist_e2e()
-    check_synonyms_commands()
-    e2e.check_synonyms_e2e()
-    check_transitive_commands()
-    e2e.check_transitive_e2e()
-    check_reverse_commands()
-    e2e.check_reverse_e2e()
-    check_conflicts_commands()
-    e2e.check_conflicts_e2e()
-    check_journal_commands()
-    e2e.check_journal_e2e()
-    check_goals_commands()
-    e2e.check_goals_e2e()
-    check_scripts_commands()
-    e2e.check_scripts_e2e()
-    e2e.check_recall_e2e()
-    e2e.check_why_e2e()
-    check_chains_unit()
-    e2e.check_chains_e2e()
-    stage_check.check_paths_unit()
-    e2e.check_paths_e2e()
-    stage_check.check_noanswer_counter()
-    stage_check.check_gaps_commands()
-    e2e.check_gaps_e2e()
-    e2e.check_hint_e2e()
-    stage_check.check_gap_groups()
-    e2e.check_similar_e2e()
-    e2e.check_composite_e2e()
-    stage_check.check_fuzzy_lessons()
-    e2e.check_fuzzy_e2e()
-    stage_check.check_known_words_commands()
-    e2e.check_known_words_e2e()
-    stage_check.check_knowledge_closes_zones()
-    e2e.check_zone_close_e2e()
-    stage_check.check_zone_details()
-    e2e.check_hygiene_e2e()
-    stage14_check.check_zones_filter()
-    e2e.check_filter_e2e()
-    stage14_check.check_zone_rule_hint()
-    stage14_check.check_zones_progress()
-    # Этапы 15+ — модули из списка STAGE_MODULES (tools/stages.py):
-    # каждый открывается своей run_all() (гигиена этапа 25 — эскиз
-    # ROADMAP исполнен; гигиена этапа 67+ — список в своём модуле).
-    run_stage_checks()
-    shutil.rmtree(data_folder, ignore_errors=True)
-    total = len(PASS) + len(FAIL)
-    print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
-    if FAIL:
-        print("Проблемы: " + ", ".join(FAIL))
-    return 1 if FAIL else 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    import tiers  # машина ярусов (гигиена этапа 352: потолок 500 строк)
+
+    sys.exit(tiers.main())

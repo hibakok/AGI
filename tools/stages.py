@@ -12,6 +12,7 @@ selfcheck.py больше не растёт с числом этапов вов�
 from __future__ import annotations
 
 import importlib
+from typing import List, Optional
 
 STAGE_MODULES = (
     "stage15_check", "stage16_check", "stage17_check", "stage18_check",
@@ -256,8 +257,50 @@ STAGE_MODULES = (
 )
 
 
-def run_stage_checks() -> None:
-    """Запускает проверки всех модулей этапов из STAGE_MODULES.
+def stage_module(number: int) -> str:
+    """Номер этапа -> имя его модуля проверок (stage<N>_check).
+
+    Кирпичик яруса «окно контроля» (этап 352): незнакомый номер —
+    честная ошибка KeyError с именем ожидаемого модуля — молчаливое
+    «проверили, всё хорошо» без самого модуля запрещено.
+    """
+    name = "stage{}_check".format(number)
+    if name not in STAGE_MODULES:
+        raise KeyError("модуля проверок этапа {} нет ({} не в STAGE_MODULES)".format(
+            number, name))
+    return name
+
+
+def pick_stages(spec: str) -> List[str]:
+    """Строка «351» / «345,350» / «345-351» -> имена модулей проверок.
+
+    Ярус «окно контроля» (этап 352): перечисление и диапазон — язык
+    самих отчётов этапов («контроли 345–348 побитово прежние»),
+    поэтому окно задаётся той же записью. Порядок сохраняется
+    как в строке; пустая строка и пустой диапазон — ошибка.
+    """
+    names: List[str] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            first, last = part.split("-", 1)
+            numbers = range(int(first), int(last) + 1)
+        else:
+            numbers = [int(part)]
+        names.extend(stage_module(number) for number in numbers)
+    if not names:
+        raise ValueError("пустое окно контроля: {}".format(spec))
+    return names
+
+
+def run_stage_checks(modules: Optional[List[str]] = None) -> None:
+    """Запускает проверки модулей этапов (по умолчанию — всех).
+
+    Этап 352 (трёхъярусная система проверок): modules — окно контроля
+    (подмножество STAGE_MODULES, выборки pick_stages); полное множество
+    гоняет только CI (selfcheck.py --full).
 
     Этап 235 (спящий баг порядка, найден живым прогоном): проверки
     этапов изолируют свои live-запуски правкой AGI_DATA и снимают
@@ -274,7 +317,7 @@ def run_stage_checks() -> None:
     import checklib
 
     shared = os.environ.get("AGI_DATA")
-    for name in STAGE_MODULES:
+    for name in (STAGE_MODULES if modules is None else modules):
         if shared:
             os.environ["AGI_DATA"] = shared
         importlib.import_module(name).run_all()
