@@ -160,7 +160,8 @@ GROUP_MAX = 3
 DOING_WORD = "делает"
 
 
-def _verb(word: str) -> bool:
+def _verb(word: str,
+          learned: Optional[Tuple[str, ...]] = None) -> bool:
     """Слово — глагольное (врождённые метки языка).
 
     Те же кирпичи, что у predicatehear._verb_head (VERB_STEMS
@@ -184,11 +185,29 @@ def _verb(word: str) -> bool:
     свидетеле). Список REFLEXIVE_TAILS живёт у predicatehear
     (одно место правды о метках глагола); здесь переиспользование
     его словарей, как прежде.
+
+    ЭТАП 363 (проба 363, сцены А–Д; фронт (5) ревизии 157):
+    СЛОВАРЬ СУЩЕСТВИТЕЛЬНЫХ ГЛАВНЕЕ ВЕРОЯТНОСТИ ХВОСТА:
+    «акула»/«стекло»/«край»/«кабинет» ложно глагольны хвостами
+    («ла»/«ло»/«ай»/«ет»), а ложный глагол ПЕРВЫМ словом фразы
+    рвал предмет действия («кабинет стоит у окна» падало
+    мусором — предмет пуст). Существительное словаря
+    (nouns.is_noun) глагольной меткой НЕ живёт; ОСНОВЫ
+    VERB_STEMS ГЛАВНЕЕ словаря (основа — выученная улика).
+
+    ЭТАП 364 (фронт (1а) ревизии 158): learned — корни, выведенные
+    из опыта (state.nounwords, прецедент signwords 341): тройка
+    «сигнал это знак» выучила «сигнал» существительным — слово
+    не ложно глагольно («сигнал» предмет действия, не глагол).
+    Вызовы БЕЗ learned — прежняя валюта (врождённый словарь,
+    проверки кирпичиков).
     """
-    from . import predicatehear  # лениво: словари меток — у него
+    from . import nouns, predicatehear  # лениво: словари меток
 
     if word in predicatehear.VERB_STEMS:
         return True
+    if nouns.is_noun(word, learned):
+        return False  # существительное — не глагол (363/364)
     if len(word) >= predicatehear.REFLEXIVE_TAIL_MIN and any(
             word.endswith(tail)
             for tail in predicatehear.REFLEXIVE_TAILS):
@@ -198,7 +217,9 @@ def _verb(word: str) -> bool:
     return any(word.endswith(tail) for tail in predicatehear.VERB_TAILS)
 
 
-def action_sides(phrase: str) -> Optional[Tuple[str, str, str]]:
+def action_sides(phrase: str,
+                 learned: Optional[Tuple[str, ...]] = None
+                 ) -> Optional[Tuple[str, str, str]]:
     """Стороны фразы-действия: (предмет, глагол, хвост) / None.
 
     Чистый предикат (ничего не пишет). Фраза — ВЫСКАЗЫВАНИЕ:
@@ -217,6 +238,11 @@ def action_sides(phrase: str) -> Optional[Tuple[str, str, str]]:
     пробы 354, сцена А: до этапа глагол требовался ВТОРЫМ словом —
     группа-предмет не влезала в однословный префикс, действие
     о группе не писалось НИКУДА).
+
+    ЭТАП 364 (фронт (1а) ревизии 158): learned — корни, выведенные
+    из опыта (state.nounwords): выученное тройкой существительное
+    («сигнал») не ложно глагольно — предмет действия, не глагол.
+    Вызовы БЕЗ learned — прежняя валюта (врождённый словарь).
     """
     if text.asked(phrase):
         return None
@@ -247,7 +273,7 @@ def action_sides(phrase: str) -> Optional[Tuple[str, str, str]]:
     # группа из местоимений — не подлежащее фактов.
     cut = 0
     for index, word in enumerate(words):
-        if _verb(word):
+        if _verb(word, learned):
             cut = index
             break
     else:
@@ -310,7 +336,9 @@ def heard(phrase: str,
     """
     from . import predicatehear  # лениво: свидетель предмета
 
-    sides = action_sides(phrase)
+    # ЭТАП 364: выученные существительные видны разбору действия
+    # (state.nounwords — тройка «сигнал это знак» вывела корень).
+    sides = action_sides(phrase, state.nounwords.entries())
     if sides is None:
         return None
     subject, verb, tail = sides

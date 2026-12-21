@@ -50,6 +50,7 @@ from .neurogen import NeuroGen
 from .sandbox import Sandbox
 from .scripts import Scripts
 from .letterwords import LetterWords
+from .nounwords import NounWords
 from .signwords import SignWords
 from .unitwords import UnitWords
 from .slowmap import SlowMap
@@ -442,6 +443,16 @@ class AppState:
         # у монтажа (synlet).
         self.letterwords = (LetterWords() if ram
                             else LetterWords(path=paths.letterwords_path()))
+        # Выведенный словарь существительных: корни в
+        # data/nounwords.json (этап 364, столп «Самоулучшение
+        # структуры», фронт (1а) ревизии 158): корень подлежащего
+        # тройки-определения («сигнал это знак») выучивается
+        # существительным — предмет определения по самому языку;
+        # слово с этих пор не ложно глагольно хвостом («сигнал» —
+        # «ал»), уроки свойств о нём живут; словарь переживает
+        # перезапуск и растёт из опыта без всякой команды.
+        self.nounwords = (NounWords() if ram
+                          else NounWords(path=paths.nounwords_path()))
         # Выведенный словарь единиц: «корень -> знак разреза» в
         # data/unitwords.json (этап 349, столп «Самоулучшение
         # структуры»): слово единицы, молчащее для врождённых

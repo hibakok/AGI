@@ -150,7 +150,9 @@ PRED_MAX = 5
 MARK = "— свойство —"
 
 
-def phrase_sides(phrase: str) -> Optional[Tuple[str, str]]:
+def phrase_sides(phrase: str,
+                 learned: Optional[Tuple[str, ...]] = None
+                 ) -> Optional[Tuple[str, str]]:
     """Предикатные стороны фразы: (предмет, свойство) / None.
 
     Чистый предикат (ничего не пишет): последнее слово — признак
@@ -160,6 +162,14 @@ def phrase_sides(phrase: str) -> Optional[Tuple[str, str]]:
     первое слово; в голове нет вопросных слов и глаголов речи —
     высказывание, не расспрос). Фраза короче 2 или длиннее 5 слов,
     с «?»-интонацией или «не» в голове — None (чужие дороги).
+
+    ЭТАП 364 (фронт (1а) ревизии 158): learned — корни, выведенные
+    из опыта (state.nounwords, прецедент signwords 341): тройка
+    «сигнал это знак» выучила «сигнал» существительным — фраза
+    «сигнал громкий» парсится свойством (до этапа хвост «ал»
+    ложно глагольный — phrase_sides None, урок умирал молча).
+    Вызовы БЕЗ learned — прежняя валюта (врождённый словарь,
+    проверки кирпичиков и отрицание свойств predicatenegate).
     """
     if text.asked(phrase):
         return None
@@ -183,7 +193,7 @@ def phrase_sides(phrase: str) -> Optional[Tuple[str, str]]:
     # прилагательного или существительного, а глагол в голове
     # несёт ОТНОШЕНИЕ. Врождённый список окончаний глагола — метки
     # языка, как QUESTION_WORDS (не команды обучения).
-    if _verb_head(head):
+    if _verb_head(head, learned):
         return None
     if _prep_head(head):
         return None  # состав предмета («кофе с молоком») — группа
@@ -265,7 +275,8 @@ VERB_STEMS = frozenset((
 ))
 
 
-def _verb_head(head: List[str]) -> bool:
+def _verb_head(head: List[str],
+               learned: Optional[Tuple[str, ...]] = None) -> bool:
     """Правда ли, что голова несёт глагольный признак (действие).
 
     Глагол в ЛЮБОМ месте головы выдаёт фразу действия: «акула
@@ -291,10 +302,38 @@ def _verb_head(head: List[str]) -> bool:
     свидетеле). Возвратный хвост — отдельный список REFLEXIVE_TAILS
     со своим порогом REFLEXIVE_TAIL_MIN: существительных на «-тся»
     в русском нет, ложных срабатываний хвост не даёт вовсе.
+
+    ЭТАП 363 (проба 363, сцены А–В; фронт (5) ревизии 157):
+    СЛОВАРЬ СУЩЕСТВИТЕЛЬНЫХ ГЛАВНЕЕ ВЕРОЯТНОСТИ ХВОСТА. Хвост —
+    только вероятность: «акула» («ла»), «стекло» («ло»), «край»
+    («ай»), «кабинет» («ет») — 36 из 43 частых существительных
+    ложно глагольны, уроки свойств о ЦЕЛЫХ КЛАССАХ предметов
+    умирали молча (phrase_sides None — голова ложно глагольна:
+    «акула хищная» после «акула это рыба» не писалась ВООБЩЕ).
+    Лечение — nouns.is_noun (одно место правды о
+    существительности): корень слова в NOUN_ROOTS — не глагол,
+    каким бы ни был хвост. ОСНОВЫ VERB_STEMS ГЛАВНЕЕ словаря
+    (основа — выученная улика, «дышит» живёт глаголом); возвратные
+    хвосты «-тся» словарём не трогаются (существительных на
+    «-тся» нет — этап 362 жив своей логикой).
+
+    ЭТАП 364 (фронт (1а) ревизии 158; живая проба — tools/
+    probe364_before.py): learned — корни, ВЫВЕДЕННЫЕ из опыта
+    (state.nounwords, data/nounwords.json): тройка «сигнал это
+    знак» выучила корень «сигнал» существительным — слово с этих
+    пор не ложно глагольно («сигнал громкий» живёт после тройки;
+    до этапа хвост «ал» убивал урок). Врождённый словарь главнее
+    выведенного (nouns.is_noun спрашивает NOUN_ROOTS раньше
+    learned — прецеденты 338/341). Вызовы БЕЗ learned — прежняя
+    валюта (врождённый словарь, проверки кирпичиков).
     """
+    from . import nouns  # лениво: словарь существительных — у него
+
     for word in head:
         if word in VERB_STEMS or morph.stem(word) in VERB_STEMS:
             return True
+        if nouns.is_noun(word, learned):
+            continue  # существительное — не глагол (363/364)
         if word in roleparse.FILLERS or len(word) < VERB_TAIL_MIN:
             continue  # предлоги («в», «на») и короткие — не глагол
         if any(word.endswith(tail) for tail in VERB_TAILS):
@@ -355,127 +394,19 @@ def _bad_subject(head: List[str]) -> bool:
     return not any(char.isalpha() for char in first)
 
 
-def heard(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
-    """Услышать предикатный урок: (текст, причина, уверенность) / None.
-
-    ГЕЙТ ЧЕСТНОСТИ (урок 60 упавших проверок полного прогона):
-    урок свойства пишется ТОЛЬКО ответом на ЖДУЩИЙ свойственный
-    вопрос (зона «море какое?» стояла — та же философия, что урок
-    зоны этапа 237) ИЛИ — ЭТАП 265 — о ЗНАКОМОМ предмете
-    (subject_witness: свидетель предмета, та же философия, что
-    свидетель подлежащего этапа 259 у связей: «море это вода» →
-    «море синее» — человек УЖИ учит о предмете, знание о нём —
-    довод, что фраза — урок, а не мусор). ЭТАП 266: прежде
-    позитивного слуха выслушивается ОТРИЦАНИЕ свойства
-    («море не синее» — predicatenegate.denied, зеркало
-    relatenegate этапа 252: поправка убирает позитив, отрицание
-    пишется видом «отрицание»). Без свидетелей фраза живёт
-    прежним путём (связь-пара, зона, запасной) — мусор фаззинга
-    и дороги связей не трогаются вовсе. Свойство пишется фактом
-    «из разговора» ключом-фразой «X Y» со значением «Y» —
-    единый вход памяти, переживает перезапуск; повтор урока
-    отвечает знанием (fact_lookup точного ключа — «Я это
-    помню»). None — нет свидетеля или фраза не предикат.
-    """
-    from . import factkind, predicatenegate, questionspot  # лениво
-
-    denial = predicatenegate.denied(phrase, state)
-    if denial is not None:
-        return denial  # этап 266: «море не синее» — поправка/отрицание
-    sides = phrase_sides(phrase)
-    if sides is None:
-        return None
-    subject, sign = sides
-    if not _zone_awaits(subject, state) \
-            and not subject_witness(subject, state):
-        return None  # ни вопроса, ни знакомого предмета — прежний путь
-    key = " ".join([subject, sign])
-    if state.memory.kind(key) == factkind.TALK:
-        return None  # уже услышано — ответит прямой факт выше
-    state.memory.set_fact(key, sign, factkind.TALK)
-    state.bio.note("из разговора", subject)
-    return ("Услышал свойство: «{}» — {}. Знание из разговора — "
-            "вывод, не факт команды.".format(subject, sign),
-            "свойство из разговора: вы сказали «{}» — {}"
-            .format(subject, sign),
-            "скорее уверен")
-
-
-def subject_witness(subject: str, state: AppState) -> bool:
-    """Свидетель предмета: предмету уже есть знание / bool (этап 265).
-
-    Правда, если предмет урока знаком ПАМЯТИ как предмет разговора
-    (прецедент — свидетель подлежащего этапа 259 у связей: знание
-    о подлежащем — довод, что говорят УРОК о нём, а не оценку;
-    здесь та же честность для свойств):
-    - субъект тройки (factindex.subject_lookup — определение
-      «море это вода» писало тройку с этим субъектом, цельным
-      или группой);
-    - живое знание о предмете в памяти: ключ-свойство (хвост
-      после предмета — одно слово, _predicate_tail: «море синее»
-      знакомит «море» — свойства накапливаются) или ключ
-      выученной связи (relationlisten.parse_known: «красное
-      море граничит с египтом» знакомит группу «красное море»).
-
-    Честные границы (живой пробой этапа — Замер 4 пробы): нить
-    предмета НЕ свидетель — она замечает подлежащее САМОЙ фразы
-    до мышления, и голое свойство о любом существительном
-    «само-представлялось бы» (мусор фаззинга писался бы фактом);
-    предмет, знакомый только нитью или кандидатом связей (знания
-    в памяти ещё нет), живёт прежним путём. Чистый предикат:
-    ничего не пишет. Пустой предмет — ложь.
-    """
-    from . import factindex, predanswer, relationlisten  # лениво
-
-    if not subject:
-        return False
-    if factindex.subject_lookup(state.memory, subject) is not None:
-        return True
-    prefix = subject + " "
-    from . import predicatenegate  # лениво: отрицательное знание
-    for key, _value in state.memory.items():
-        if not key.startswith(prefix):
-            continue
-        if predanswer._predicate_tail(key, subject, state) is not None:
-            return True  # свойство предмета уже живёт
-        if predicatenegate.negative_tail(key, subject) is not None:
-            return True  # отрицание — тоже знание о предмете (266)
-        if relationlisten.parse_known(key.split(), state.relations) \
-                is not None:
-            return True  # связь о предмете живёт
-    return False
-
-
-def _zone_awaits(subject: str, state: AppState) -> bool:
-    """Ждёт ли свойственный вопрос об этом предмете: правда/ложь.
-
-    Зона — фраза-вопрос без ответа (state.gaps): (а) свойственная
-    форма («море какое?», questionspot.property_ask) с головой,
-    равной предмету, ИЛИ (б) уточняющая форма («красное море
-    какого цвета?» — вопросное слово в середине): слова зоны без
-    вопросных начинаются предметом урока. Требование «в зоне есть
-    вопросное слово» отсеивает фаззинг-мусор и чужие зоны
-    («где находится берлин» — не начинается предметом). Чистый
-    предикат: ничего не пишет.
-    """
-    from . import roleparse  # лениво: словарь вопросных слов
-
-    wanted = subject.split()
-    for asked, _count in state.gaps.items():
-        words = text.normalize(asked).split()
-        if not any(word in roleparse.QUESTION_WORDS for word in words):
-            continue  # зона без вопросной формы — не ждущий спрос
-        kept = [word for word in words
-                if word not in roleparse.QUESTION_WORDS]
-        if kept[:len(wanted)] == wanted:
-            return True
-    return False
-
-
-
-
 # Гигиена этапа 360 (потолок 500 строк): ответ свойственного вопроса
 # переехал в predanswer.py (дословно, прецедент — stateways этапа
 # 353); старый код и проверки зовут predicatehear.predicate_answer
 # и predicatehear._predicate_tail как раньше (переэкспорт).
 from .predanswer import _predicate_tail, predicate_answer  # noqa: F401,E402
+
+# Гигиена этапа 364 (потолок 500 строк): СЛУХ урока свойства
+# (heard, subject_witness, _zone_awaits) переехал в predicatesay.py
+# (дословно, прецедент — predanswer этапа 360); старый код и проверки
+# зовут predicatehear.heard и predicatehear.subject_witness как раньше
+# (переэкспорт).
+from .predicatesay import (  # noqa: F401,E402
+    _zone_awaits,
+    heard,
+    subject_witness,
+)

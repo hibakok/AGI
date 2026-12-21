@@ -470,3 +470,15 @@ def code_map_parts() -> list:
             numbered.append((int(digits), item))
     numbered.sort()
     return [path for _, path in numbered]
+
+def nounwords_path() -> Path:
+    """Файл выведенного словаря существительных: data/nounwords.json (этап 364).
+
+    Столп «Самоулучшение структуры»: корни подлежащих троек-определений
+    («сигнал это знак» — корень «сигнал»), выведенные из опыта живой речи
+    и файлов опыта: предмет определения — существительное по самому языку,
+    и слово с этих пор не ложно глагольно хвостовыми буквами. Словарь
+    переживает перезапуск (см. agi/core/nounwords.py и stated.
+    _learn_subject_noun — ворота честности у слуха тройки).
+    """
+    return data_dir() / "nounwords.json"
