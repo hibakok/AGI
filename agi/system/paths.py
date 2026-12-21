@@ -103,6 +103,20 @@ def letterwords_path() -> Path:
     return data_dir() / "letterwords.json"
 
 
+def unitwords_path() -> Path:
+    """Файл выведенного словаря единиц: data/unitwords.json (этап 349).
+
+    Столп «Самоулучшение структуры»: пары «корень -> знак разреза»,
+    выведенные из принятых программ синтеза (слово единицы, молчащее
+    для врождённых маркеров — «части» — плюс один выведенный знак
+    разреза программы = слово единицы, истину решили примеры).
+    Словарь переживает перезапуск: смысл слова, выученный в одной
+    встрече, сверяется в следующей (см. agi/core/unitwords.py
+    и units.derive).
+    """
+    return data_dir() / "unitwords.json"
+
+
 def methodstats_path() -> Path:
     """Файл статистики методов: data/methodstats.json (см. agi/core/methodstats.py, этап 96)."""
     return data_dir() / "methodstats.json"

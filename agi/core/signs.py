@@ -196,12 +196,22 @@ def named(subject: str,
     True): слово целиком («миражами») нужно честному отказу —
     человек видит, какое именно его слово разошлось с примерами.
     Порядок — первый найденный (детерминизм).
+
+    ЭТАП 349 — грамматическое разделение доменов (лечит
+    отравление корня, проба 349 сцена Д): выведенная пара знака
+    спрашивается ТОЛЬКО орудной формой (слово с хвостом
+    -ами/-ями/-ыми, «частями»): прямой корень («части») — домен
+    ЕДИНИЦ (unitwords), и один корень честно живёт двумя
+    смыслами в разных формах. Словарь человека спрашивается
+    как прежде — подстрокой (его слова «запятыми» уже знаки).
     """
     for root, sign in WORD_SIGNS:
         if root in subject:
             return sign, None, False
-    for root, sign in learned or ():
-        for word in subject.split():
+    for word in subject.split():
+        if not any(word.endswith(tail) for tail in _INSTRUMENTAL):
+            continue  # прямой слово — домен единиц (этап 349)
+        for root, sign in learned or ():
             if root in word:
                 return sign, word, True
     return None

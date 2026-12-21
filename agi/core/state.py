@@ -50,6 +50,7 @@ from .sandbox import Sandbox
 from .scripts import Scripts
 from .letterwords import LetterWords
 from .signwords import SignWords
+from .unitwords import UnitWords
 from .slowmap import SlowMap
 from .synonyms import Synonyms
 
@@ -391,6 +392,15 @@ class AppState:
         # у монтажа (synlet).
         self.letterwords = (LetterWords() if ram
                             else LetterWords(path=paths.letterwords_path()))
+        # Выведенный словарь единиц: «корень -> знак разреза» в
+        # data/unitwords.json (этап 349, столп «Самоулучшение
+        # структуры»): слово единицы, молчащее для врождённых
+        # маркеров («части»), принятой программой с выведенным
+        # селектором становится словом единицы — смысл слова
+        # растёт из опыта, переживает перезапуск и сверяется
+        # у монтажа (synunit).
+        self.unitwords = (UnitWords() if ram
+                          else UnitWords(path=paths.unitwords_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Свежесть: слова знания, выученного БЕЗ фактов (этап 138,

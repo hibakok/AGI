@@ -382,11 +382,12 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             program = None
     flat = flatten(program, vocab) if program is not None else None
     if program is not None:
-        # ЭТАПЫ 339+340 — сверка МАТЕРИАЛА ПРЕДМЕТА у единой
-        # точки монтирования (знак — synsign, буква — synlet;
-        # находка прогонов: у двери семей подмена уходила через
-        # карты): несогласие — честный отказ, детали — в модулях.
-        from . import synlet, synsign
+        # ЭТАПЫ 339+340+349 — сверка МАТЕРИАЛА ПРЕДМЕТА у единой
+        # точки монтирования (знак — synsign, буква — synlet,
+        # единица — synunit; находка прогонов: у двери семей
+        # подмена уходила через карты): несогласие — честный
+        # отказ, детали — в модулях.
+        from . import synlet, synsign, synunit
 
         clash = synsign.clash(subject, program, state, phrase)
         if clash is not None:
@@ -394,6 +395,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         letter_clash = synlet.clash(subject, program, state, phrase)
         if letter_clash is not None:
             return letter_clash
+        unit_clash = synunit.clash(subject, program, state, phrase)
+        if unit_clash is not None:
+            return unit_clash
     if program is None:
         # ЭТАП 312 («ДВА КЛЮЧА ОДНОЙ ПРОСЬБЫ», остаток (а) планов
         # части 11; проба ДО кода — tools/probe312_before.py, сцена
@@ -421,14 +425,16 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 "синтез: найденная программа не прошла проверки", "не уверен")
     _module, green, _fresh = made
     _remember(state, subject, flat, examples)
-    # ЭТАПЫ 341+343 — вывод словарей из ПРИНЯТОЙ программы:
+    # ЭТАПЫ 341+343+349 — вывод словарей из ПРИНЯТОЙ программы:
     # знак — synsign.learn (орудное слово), буква — synlet.learn
-    # (слово-имя): смысл слов растёт из опыта, переживает
-    # перезапуск и сверяется у монтажа.
+    # (слово-имя), единица — synunit.learn (слово разреза):
+    # смысл слов растёт из опыта, переживает перезапуск
+    # и сверяется у монтажа.
     from . import synlet as synlet_mod
 
     synsign.learn(state, subject, flat)
     synlet_mod.learn(state, subject, flat)
+    synunit.learn(state, subject, flat)
     # Бутстрап векторов способностями (этап 183, шаг 5 столпа
     # «Обучаемая основа»): принятая способность кормит нейро-основу
     # своими словами (предмет + входы примеров) тем же градиентным
