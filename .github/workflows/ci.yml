@@ -5,7 +5,11 @@ on:
   pull_request:
 
 jobs:
-  selfcheck:
+  # Ярус «экспресс» + стрессы: быстрая обратная связь (~минуты).
+  # Проверяет то же, что гоняет сессия локально, — плюс полный
+  # фаззинг и замеры; упало здесь — падение видно сразу, не ждя
+  # полного прогона всех этапов (трёхъярусная система, этап 352).
+  express:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -15,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Быстрая проверка репозитория
+      - name: Экспресс-проверка репозитория
         run: python tools/selfcheck.py
       - name: Полный стресс случайными диалогами
         run: python tools/fuzz.py --full
@@ -25,3 +29,18 @@ jobs:
         run: python tools/perftrend.py
       - name: Замер потребления памяти
         run: python tools/memcheck.py
+
+  # Ярус «полный»: экспресс + ВСЕ модули этапов (сотни проверок,
+  # минуты) — сессии этот ярус не гоняют вовсе, его держит CI.
+  full:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Полная проверка всех этапов
+        run: python tools/selfcheck.py --full
