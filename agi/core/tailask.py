@@ -118,6 +118,21 @@ def tail_question(phrase: str,
 
     if questionspot.property_ask(words):
         return predicatehear.predicate_answer(phrase, state)
+    # ЭТАП 353 (главный разрыв этажа 6; проба ДО кода — tools/
+    # probe353_before.py, сцена Б): вопрос ДЕЙСТВИЯ «что делает
+    # орёл» — врождённая форма языка (вопросное «что» + «делает»),
+    # до этапа падал запасным отказом при живом факте «орёл
+    # летает высоко» (вопрос по связи требует ВЫУЧЕННОЙ связи
+    # в самой фразе — её нет, действие писалось мимо). Ответ —
+    # кирпичик actionhear.doing_answer (скан фактов-действий
+    # предмета); знания нет — фраза живёт прежним путём. Стоит
+    # ДО потолка трёх слов: «что делает орёл» — 3 слова, форма
+    # живой речи коротка.
+    from . import actionhear  # лениво: тот же прецедент этапа 264
+
+    doing = actionhear.doing_answer(phrase, state)
+    if doing is not None:
+        return doing
     if len(words) < 3:
         return None
     place = roleparse.question_at(words)
