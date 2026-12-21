@@ -38,7 +38,11 @@ def _op_points(subject: str = ""):
     просьбы (subject_pair, связка «на» между \w-словами:
     у разворота и сортировки параметра нет, у замены он
     живёт в самой просьбе); предмет без пары — замены в
-    переборе нет вовсе (честно: род не рождается из воздуха)."""
+    переборе нет вовсе (честно: род не рождается из воздуха).
+    ЭТАП 351: пара — СПИСКИ единиц («замени дом и кот на лес
+    и пёс»): списки делятся связкой «на», единицы внутри —
+    связкой «и» (subject_pair читает оба списка из предмета).
+    """
     yield None
     for head in range(1, MAX_EDGE + 1):
         yield ("голова", head)
@@ -52,31 +56,63 @@ def _op_points(subject: str = ""):
     yield ("сортировка",)
     pair = subject_pair(subject)
     if pair is not None:
-        yield ("замена", pair[0], pair[1])
+        yield ("замена", tuple(pair[0]), tuple(pair[1]))
 
 
-def subject_pair(subject: str) -> Optional[Tuple[str, str]]:
-    r"""Пара замены из ПРЕДМЕТА просьбы: (что, на что) / None.
+def subject_pair(subject: str) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    r"""Пара замены из ПРЕДМЕТА просьбы: (список-что, список-на-что) / None.
 
-    ЭТАП 348: «замени дом на лес» -> ("дом", "лес"). Связка «на»
+    ЭТАП 348: «замени дом на лес» -> (("дом",), ("лес",)). Связка «на»
     между \w-словами предмета; ворота synpipe._pair_words (слова
     из двух и больше знаков, не цифры-токены): одиночные буквы —
     врождённая территория synreplace «замени {буква} на {буква}»
     (этап 315, роды не спорят). Пара одна — первое появление
-    (детерминизм); предмет без связки — None (замена в переборе
+    (детерминизм); предмет без пары — None (замена в переборе
     не участвует). Служебные слова предмета («замени», «части»)
     не проскакивают: у них нет соседей «на» с двух сторон.
+
+    ЭТАП 351: пара — СПИСКИ единиц, каждый список делится
+    связкой «и» («замени дом и кот на лес и пёс» -> (("дом",
+    "кот"), ("лес", "пёс"))). Списки ОБЯЗАНЫ быть одной длины
+    («замени дом и кот на лес» — пара неполна, None); единицы —
+    \w-слова длиннее одной буквы (одиночная буква «и» — связка,
+    не единица); потолок MAX_LIST. Обе части живут у ОДНОГО «на»
+    (первого — детерминизм); «на» внутри списка — не кандидат
+    (ворота не пропустят). Голова просьбы («замени») живёт в
+    части-что до «на»: у неё нет соседей связок — отрезается
+    честно (та же логика, что у «на» в 348: служебное слово
+    без соседей не кандидат).
     """
     from . import synpipe
 
     words = subject.split()
+    cut = None
     for index, word in enumerate(words):
-        if word != "на" or index == 0 or index + 1 >= len(words):
-            continue
-        source, target = words[index - 1], words[index + 1]
-        if synpipe._pair_words(source, target):
-            return source, target
-    return None
+        if word == "на" and 0 < index < len(words) - 1:
+            cut = index
+            break
+    if cut is None:
+        return None
+    sources = _headless(synpipe._split_units(words[:cut]))
+    targets = synpipe._split_units(words[cut + 1:])
+    if not sources or not targets or len(sources) != len(targets) \
+            or len(sources) > synpipe.MAX_LIST:
+        return None
+    if any(not synpipe._pair_words(one, "дом")
+           for one in sources + targets):
+        return None
+    return tuple(sources), tuple(targets)
+
+
+def _headless(units) -> list:
+    r"""Единицы части предмета без головы просьбы (этап 351).
+
+    Часть-что предмета несёт голову повеления («замени дом и
+    кот»): голова — НЕ единица. Голова одна и стоит ПЕРВОЙ
+    (морфология просьбы); единицы после неё. Голова-омоним
+    (слово «и»-длины) отрезана воротами _pair_words.
+    """
+    return units[1:] if units else []
 
 
 def _proven(selector: str, op, counts: List[int]) -> bool:
@@ -110,15 +146,25 @@ def _proven_replaced(selector, op, examples: List[Tuple[str, str]]) -> bool:
     доказывает, прецеденты 318/320) и содержит замену. Пара без
     доказательства — конвейер молчит, а не монтирует ложную
     способность.
+
+    ЭТАП 351: пара — СПИСКИ: единица-что_i меняется на
+    единицу-на-что_i; род доказан, когда КАЖДАЯ пара списка
+    реально заменилась хоть в одном примере (каждой единице-что
+    нужен пример с ней: у_list «море и кот» при частях без
+    «море» — пара списка не доказана, сцена Г пробы 351).
     """
     from . import synpipe
 
-    source, target = op[1], op[2]
+    mapping = dict(zip(op[1], op[2]))
+    proven = set()
     for given, expected in examples:
         units = synpipe._units_of(selector, given)
-        if source in units and given != expected:
-            return True
-    return False
+        if given == expected:
+            continue
+        for source in op[1]:
+            if source in units and source != mapping[source]:
+                proven.add(source)
+    return len(proven) == len(set(op[1]))
 
 
 def _proven_reversal(selector, examples: List[Tuple[str, str]]) -> bool:

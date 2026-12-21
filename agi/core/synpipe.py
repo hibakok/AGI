@@ -10,9 +10,10 @@ r"""ПРОСТРАНСТВО КОНВЕЙЕРОВ: правило из ПРИМ�
 ДОКАЗЫВАЕТ примерами сама ПРОГРАММА. Формулы у пространства
 НЕТ: есть таблица примитивов и перебор. Селекторы слово/символ,
 операции (без операции, «голова {B}», «круг влево/вправо {K}»,
-«повтор {N}», «разворот» 346, «сортировка» 347, «замена X Y»
-348), склейки (шесть врождённых значений + выведенный знак
-338). ПОДГОНКА — agi/core/synpipefit.py (гигиена этапа 345).
+«повтор {N}», «разворот» 346, «сортировка» 347, «замена X [и Y]
+на Z [и W]» 348/351), склейки (шесть врождённых значений
++ выведенный знак 338). ПОДГОНКА — agi/core/synpipefit.py
+(гигиена этапа 345).
 
 Полная история этапов (324–348), живые пробы, честность
 пространства и список кирпичиков — agi/core/synpipedoc.py
@@ -30,9 +31,8 @@ from typing import Callable, List, Optional, Tuple
 # в своём модуле). Переэкспорт держит старые вызовы живыми: код
 # и проверки зовут synpipe.SELECTORS / SEP_WORDS как раньше.
 from .synpipeaxes import (  # noqa: F401 — переэкспорт осей
-    _NATURAL, _PREFIX, _UNIT_MARKS, MAX_EDGE, MAX_N, SELECTORS,
-    SEP_WORDS)
-
+    _NATURAL, _PREFIX, _UNIT_MARKS, LINK_WORD, MAX_EDGE, MAX_LIST,
+    MAX_N, SELECTORS, SEP_WORDS)
 
 def _natural_of(selector) -> str:
     """Естественная склейка селектора: единицы, склеенные ей,
@@ -89,8 +89,10 @@ def make(selector: str, op, joiner: str) -> Tuple[Callable[[str], Optional[str]]
         elif op[0] == "сортировка":
             units = sorted(units)  # этап 347: алфавитный порядок единиц
         elif op[0] == "замена":
-            # этап 348: каждая единица-что -> единица-на-что
-            units = [op[2] if u == op[1] else u for u in units]
+            # этап 348/351: каждая единица-что_i -> единица-на-что_i;
+            # пара может быть СПИСКОМ пар («замени дом и кот на лес
+            # и пёс»): единицы по индексу, порядок сохранён.
+            units = [dict(zip(op[1], op[2])).get(u, u) for u in units]
         elif op[1] == "влево":
             k = op[2]
             units = units[k:] + units[:k]
@@ -121,8 +123,11 @@ def make(selector: str, op, joiner: str) -> Tuple[Callable[[str], Optional[str]]
         # ЭТАП 348: замена единицы единицей — ПАРА в коде строкой
         # (ворота _pair_words: только \w-слова — кавычка/слэш
         # не проходят в код-ЛЯМБДУ, собираемую строкой).
-        body = "[{} if u == {} else u for u in ({})]".format(
-            _literal(op[2]), _literal(op[1]), sel)
+        # ЭТАП 351: пара — СПИСКИ: словарь пар строится в коде
+        # теми же литералами (одна валюта ворота), связка «и»
+        # в код не входит — она валюта ИМЕНИ, не программы.
+        body = "[{}.get(u, u) for u in ({})]".format(
+            _pairs_code(op[1], op[2]), sel)
     elif op[1] == "влево":
         body = "(lambda u: u[{}:] + u[:{}])({})".format(op[2], op[2], sel)
     else:
@@ -141,6 +146,11 @@ def _name_of(selector, op, joiner: str) -> str:
     ЭТАП 345: выведенный селектор — имя несёт и ЕГО знак
     («конвейер знак - повтор 2 дефис»): разрез читается
     человеком в описании программы, разрешение бессловесно.
+    ЭТАП 351: пара замены — СПИСКИ единиц, разделённые связкой
+    «и» (LINK_WORD): «замена дом и кот на лес и пёс». Имя —
+    ЗЕРКАЛО разбора (_pair_parts): связка «и» между единицами
+    списка, «на» между списками; одиночная пара 348 —
+    вырожденный список одной единицы (побитово прежнее имя).
     """
     head = (["знак", selector[1]] if isinstance(selector, tuple)
             else [selector])
@@ -148,14 +158,49 @@ def _name_of(selector, op, joiner: str) -> str:
         if mark == joiner:
             parts = list(head)
             if op is not None:
-                parts.extend(str(part) for part in op)
+                parts.extend(_op_tokens(op))
             parts.append(word)
             return _PREFIX + " ".join(parts)
     parts = list(head)
     if op is not None:
-        parts.extend(str(part) for part in op)
+        parts.extend(_op_tokens(op))
     parts.append(joiner)
     return _PREFIX + " ".join(parts)
+
+
+def _op_tokens(op) -> List[str]:
+    r"""Операция -> токены имени (этап 351: списки пары — связкой «и»).
+
+    «замена» несёт СПИСКИ единиц: токены — единицы списков,
+    разделённые LINK_WORD, списки — связкой «на» («замена дом и
+    кот на лес и пёс»). Прочие операции — прежние токены
+    (str(part) для каждого элемента).
+    """
+    if op[0] == "замена":
+        # одиночная пара (348) — БЕЗ связок («замена дом лес»,
+        # побитово прежнее имя); списки (351) — «и» между
+        # единицами, «на» между списками (зеркало _pair_parts).
+        if len(op[1]) == 1 and len(op[2]) == 1:
+            return ["замена", op[1][0], op[2][0]]
+        one = [LINK_WORD] * (len(op[1]) - 1)
+        two = [LINK_WORD] * (len(op[2]) - 1)
+        return ["замена"] + _join_units(list(op[1]), one) \
+            + ["на"] + _join_units(list(op[2]), two)
+    return [str(part) for part in op]
+
+
+def _join_units(units, links) -> list:
+    r"""Единицы + связки «и» -> чередование токенов имени (этап 351).
+
+    [дом, кот] с одной связкой -> [дом, и, кот] — то, что печатает
+    имя и ест разбор (_split_units снимает связки обратно).
+    """
+    out: list = []
+    for index, unit in enumerate(units):
+        if index:
+            out.append(links[index - 1])
+        out.append(unit)
+    return out
 
 
 def _parse(name: str):
@@ -244,8 +289,7 @@ def _parse(name: str):
         if not isinstance(selector, tuple):
             return None
         return selector, ("сортировка",), joiner
-    if mid[0] == "замена" and len(mid) == 3 \
-            and _pair_words(mid[1], mid[2]):
+    if mid[0] == "замена":
         # ЭТАП 348: замена единицы единицей — ТРЕТИЙ род операций
         # из опыта (дверь ПОСЛЕ сортировки). Имя несёт САМУ ПАРУ
         # («замена дом лес») — разрешение бессловесно, перезапуск
@@ -256,9 +300,18 @@ def _parse(name: str):
         # _pair_words: только \w-слова из БОЛЬШЕЙ одной буквы —
         # код-ЛЯМБДА строится строкой, и одиночные буквы остались
         # бы семье замены букв.
+        # ЭТАП 351: пара — СПИСКИ единиц, разделитель — связка
+        # «и» (LINK_WORD, валюта осей): «замена дом и кот на лес
+        # и пёс». Разбор — ЗЕРКАЛО сборки (_pair_parts режет те
+        # же списки тем же разделителем; «на» делит списки).
+        # Списки одной длины, единицы — \w-слова; одиночная
+        # пара 348 — вырожденный список одной единицы (побитово).
         if not isinstance(selector, tuple):
             return None
-        return selector, ("замена", mid[1], mid[2]), joiner
+        parts = _pair_parts(mid[1:])
+        if parts is None:
+            return None
+        return selector, ("замена", tuple(parts[0]), tuple(parts[1])), joiner
     return None
 
 
@@ -339,30 +392,8 @@ def _cut_sign(token: str) -> bool:
     return True
 
 
-def _pair_words(source: str, target: str) -> bool:
-    r"""Пара замены — два \w-СЛОВА из БОЛЬШЕЙ одной буквы (этап 348).
-
-    Ворота пары единиц: только \w-токены (буквы/цифры/подчёрк —
-    слова единиц разреза), НЕ одиночные буквы (одиночная буква —
-    валюта семьи synreplace «замени {буква} на {буква}», этап
-    315: роды не спорят), НЕ цифры-токены (число — валюта
-    операций «голова/повтор», грамматика имени читается
-    человеком). Кавычки/слэш не проходят в код-ЛЯМБДУ, но
-    \w-ворота их отсекают сами (не \w — не пара).
-    """
-    return all(one and len(one) >= 2 and not one.isdigit()
-               and all(char.isalnum() or char == "_"
-                       for char in one)
-               for one in (source, target))
-
-
-def _literal(word: str) -> str:
-    r"""Слово пары -> литерал кода-ЛЯМБДЫ (этап 348).
-
-    \w-ворота _pair_words гарантируют, что кавычка/слэш в слово
-    не попадут (код строится строкой); литерал — просто в кавычках.
-    """
-    return "'{}'".format(word)
+from .synpairwords import (  # noqa: F401 — переэкспорт (гигиена 351)
+    _pair_parts, _pair_words, _pairs_code, _literal, _split_units)
 
 
 # ПОДГОНКА КОНВЕЙЕРОВ — СВОЙ МОДУЛЬ (гигиена потолка 500 строк

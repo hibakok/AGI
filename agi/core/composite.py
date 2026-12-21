@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import List
 
-from . import cantdo, facts, text, topics
+from . import cantdo, facts, requestform, text, topics
 
 
 def split(phrase: str) -> List[str]:
@@ -68,9 +68,16 @@ def split(phrase: str) -> List[str]:
     # если каждая часть после «и» начинает СВОЮ мысль — свой глагол
     # просьбы или свой вопросный оборот; иначе «и» — часть материала,
     # и фраза не делится вовсе (деление рвало бы материал просьбы).
+    # ЭТАП 351: голова просьбы узнаётся и ПОВЕЛИТЕЛЬНОЙ ФОРМОЙ
+    # незнакомого глагола (requestform.request_head, тот же прецедент
+    # этапа 310 у cantdo): «замени дом и кот на лес и пёс: …» — «и»
+    # в СПИСКАХ пары замены — материал просьбы (synpipefit.
+    # subject_pair), не разделитель частей: деление рвало бы списки
+    # пары, и учёба умирала ДО синтеза (граница глубже ворот пары —
+    # в самом делении фразы).
     tail = [part for part in parts[1:] if part]
-    if _request_head(head) and any(
-            not _own_start(part) for part in tail):
+    if (_request_head(head) or requestform.request_head(head)) \
+            and any(not _own_start(part) for part in tail):
         return [phrase.strip()] if phrase.strip() else []
     # Части без вопросных оборотов в середине: «москва и что такое париж»
     # -> обе части получают оборот первой, если он у неё есть.
