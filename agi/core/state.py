@@ -19,6 +19,7 @@ from .bio import Bio
 from .cantdo import CantDo
 from .counters import Counters
 from .counterexamples import Counterexamples
+from .doings import Doings
 from .embed import Embed
 from .embedbook import Bookmarks
 from .embedguess import GuessModel
@@ -190,6 +191,18 @@ class AppState:
         # переживает перезапуск.
         self.turns = (Turns() if ram
                       else Turns(path=paths.turns_path()))
+        # ЭТАП 360 (столп «Самоулучшение структуры», фронт 2 ревизии 154 —
+        # формы вопросов из опыта): склад СВЯЗОК ВОПРОСА ДЕЙСТВИЯ в
+        # data/doings.json — «чем занята щука» + «щука охотится на мелкую
+        # рыбу» рождает связку «занята» парой вопрос+урок (прецедент 245:
+        # обороты; здесь — связки-глаголы вопроса действия, одиночное
+        # слово, которое TURN_MIN askforms не пропускает). Выученная
+        # связка работает как врождённое «делает»: вопрос «чем занята X»
+        # отвечает сканом фактов-действий предмета. Склад переживает
+        # перезапуск (никакого ключевого слова: связка — то, что
+        # повторилось в парах вопрос+урок двух предметов).
+        self.doings = (Doings() if ram
+                       else Doings(path=paths.doings_path()))
         # Подтверждения цепного вывода: фразы, которые вывод обещал словом
         # («если верно — просто скажите мне: …»), в data/pending.json
         # (этап 178, общий кирпичик для цепного «это»-вывода и цепного

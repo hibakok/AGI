@@ -26,6 +26,7 @@ console/route.py тем же этапом): ЗАКРЫТИЕ — отдельн�
 from __future__ import annotations
 
 from ..core.state import AppState
+from ..core import doings
 from . import remind
 
 
@@ -47,6 +48,17 @@ def close_gained(before: int, reply: str, text: str,
     ожидания ждут правды; одна точка на все дороги знания.
     """
     if state.memory.version == before:
+        # ЭТАП 360: пары связок меряются и уроком-КАНДИДАТОМ (фраза
+        # действия о знакомом предмете — кандидат склада связей,
+        # версия памяти не растёт): зона-вопрос уже ждала, урок
+        # уже прозвучал — кандидат связей тоже преподавшая реплика
+        # (вторая встреча рождает связь прежним порядком, знание
+        # не теряется). Текст ответа не меняется: зоны и цели
+        # честно молчат (знания в памяти нет), пара — тихая мера;
+        # строка рождения (второй свидетель!) дописывается.
+        note = doings.born_pairs(text, state)
+        if note:
+            return reply + "\n" + note
         return reply
     # Этап 138: закрываются только зоны, чьи слова это знание
     # трогает (fresh_since(before)) — правила закрытия и порядок
@@ -65,7 +77,20 @@ def close_gained(before: int, reply: str, text: str,
     # («акула дышит чем» <- «акула дышит жабрами»), не дожидаясь
     # повтора самого вопроса.
     state.guess.learned(text, before, awaited)
-    if not closed and not closed_goals and not closed_links:
+    # ЭТАП 360 (столп «Самоулучшение структуры», фронт 2 ревизии 154 —
+    # формы вопросов из опыта): реплика, ПРЕПОДАВШАЯ знание, замечает
+    # пары для СВЯЗОК ВОПРОСА ДЕЙСТВИЯ (одна точка на все дороги
+    # знания — прецедент урока догадок этапа 235): зона-вопрос,
+    # чьё «что делает»-дыхание уже живо, а урок — действие её
+    # предмета, рождает кандидата связки («чем занята щука» +
+    # «щука охотится на мелкую рыбу» -> «занята»); второй предмет
+    # рождает связку, вопрос этой формы начинает отвечаться
+    # той же дорогой doing_answer. Мера тихая: текст ответа
+    # не меняется (рождение пометкой turn-типа доводится
+    # кирпичиком doings_note только при рождении).
+    doings_note = doings.born_pairs(text, state)
+    if not closed and not closed_goals and not closed_links \
+            and not doings_note:
         return reply
     parts = []
     if closed:
@@ -78,4 +103,6 @@ def close_gained(before: int, reply: str, text: str,
         parts.append("Моя цель выполнена: {} — спасибо!".format(
             ", ".join("связать «{}» и «{}»".format(x, y)
                       for x, y in closed_links)))
+    if doings_note:
+        parts.append(doings_note)
     return reply + "\n" + " ".join(parts)

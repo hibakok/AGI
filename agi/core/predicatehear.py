@@ -220,6 +220,17 @@ AND = "и"
 # ХВОСТУ слова (окончания 3-го лица, прошедшего времени и 1-го
 # лица мн.ч. — «поиграем», «пойдём» — повелительные обороты
 # действия не свойства) + малый список частых основ.
+# ЭТАП 360 (проба 360, сцена Г — ложный глагольный хвост): хвост
+# глагола достоверен только у слова НЕ КОРОЧЕ 4 букв — живые
+# глаголы с этими окончаниями четырехбуквенны и длиннее («идёт»,
+# «льёт», «даёт», «плавает»), а трёхбуквенное слово, целиком
+# совпадающее с хвостом («кит», «щит», «брат») или кончающееся
+# им («полёт», «зенит»), — существительное, ЛОЖНОЕ срабатывание
+# глушило свойства и действия целых классов предметов («кит
+# большой» не писался вовсе). Константа — та же валюта чисел,
+# что VERB_TAILS: названа и проверяется этапом.
+VERB_TAIL_MIN = 4
+
 VERB_TAILS = (
     "ит", "ет", "ёт", "ат", "ят", "ут", "ют", "ал", "ял", "ил",
     "ла", "ло", "ли", "ешь", "ишь", "ем", "ём", "им", "ешь",
@@ -240,11 +251,20 @@ def _verb_head(head: List[str]) -> bool:
     оборот с предлогом в конце — «в» маскирует глагол, если
     смотреть только на последнее слово). Предлоги и союзы
     глагольными не бывают — пропускаются честно.
+
+    ЭТАП 360 (сцена Г пробы): хвост глагола — достоверное слово
+    только при len(word) >= VERB_TAIL_MIN (4): короче — слово
+    совпадает с самим хвостом («кит») или кончается им на короткой
+    основе («полёт») — существительное, не глагол; до этапа
+    «кит большой» терялось свойством молча (голова «кит» ложно
+    глагольная), действие «кит плавает в море» не писалось вовсе.
+    Список основ VERB_STEMS по-прежнему честен любой длине («ест»):
+    основа — выученная улика, хвост — только вероятность.
     """
     for word in head:
         if word in VERB_STEMS or morph.stem(word) in VERB_STEMS:
             return True
-        if word in roleparse.FILLERS or len(word) < 3:
+        if word in roleparse.FILLERS or len(word) < VERB_TAIL_MIN:
             continue  # предлоги («в», «на») и короткие — не глагол
         if any(word.endswith(tail) for tail in VERB_TAILS):
             return True
@@ -371,7 +391,7 @@ def subject_witness(subject: str, state: AppState) -> bool:
     в памяти ещё нет), живёт прежним путём. Чистый предикат:
     ничего не пишет. Пустой предмет — ложь.
     """
-    from . import factindex, relationlisten  # лениво
+    from . import factindex, predanswer, relationlisten  # лениво
 
     if not subject:
         return False
@@ -382,7 +402,7 @@ def subject_witness(subject: str, state: AppState) -> bool:
     for key, _value in state.memory.items():
         if not key.startswith(prefix):
             continue
-        if _predicate_tail(key, subject, state) is not None:
+        if predanswer._predicate_tail(key, subject, state) is not None:
             return True  # свойство предмета уже живёт
         if predicatenegate.negative_tail(key, subject) is not None:
             return True  # отрицание — тоже знание о предмете (266)
@@ -418,79 +438,10 @@ def _zone_awaits(subject: str, state: AppState) -> bool:
     return False
 
 
-def predicate_answer(phrase: str, state: AppState
-                     ) -> Optional[Tuple[str, str, str]]:
-    """Ответ свойственного вопроса фактами свойств: (текст,
-    причина, уверенность) / None.
-
-    Вопрос «море какое?», «кот какие?» (questionspot.property_ask —
-    свойственная форма) спрашивает СВОЙСТВА подлежащего. Ответ —
-    скан фактов памяти: ключи, начинающиеся предметом вопроса
-    (голова без формы — «море »), чей хвост после предмета — одно
-    слово-свойство без связей и «это» (ключ «море синее» = хвост
-    «синее»; ключ «море это вода» — тройка, не свойство — молчит;
-    ключ «акула дышит жабрами» — связь, раскладывается известной
-    связью — молчит). ЭТАП 266: ключи-отрицания («море не
-    синее» — predicatenegate.negative_tail) отвечают «не
-    «синее»» — знание о том, чего НЕТ, тоже ответ. Пусто — None:
-    зона живёт, зов научить прежний. Несколько свойств —
-    перечисляются все (два свойства одного предмета не спорят:
-    «море синее» + «море тёплое» — оба правда).
-    """
-    from . import predicatenegate, questionspot  # лениво
-
-    words = text.normalize(phrase).split()
-    if not questionspot.property_ask(words):
-        return None
-    head = words[:-1]
-    while head and head[0] in roleparse.FILLERS:
-        head = head[1:]
-    if not head:
-        return None
-    subject = " ".join(head)
-    found: List[str] = []
-    for key, _value in state.memory.items():
-        rest = _predicate_tail(key, subject, state)
-        if rest is not None:
-            found.append("«{}»".format(rest))
-            continue
-        negative = predicatenegate.negative_tail(key, subject)
-        if negative is not None:
-            found.append("не «{}»".format(negative))
-    if not found:
-        return None
-    return ("{} — {} (из разговора).".format(
-                subject, " и ".join(found)),
-            "свойство из памяти: {} — {}".format(
-                subject, ", ".join(found)),
-            "скорее уверен")
 
 
-def _predicate_tail(key: str, subject: str,
-                    state: AppState) -> Optional[str]:
-    """Свойство из ключа факта: хвост после предмета / None.
-
-    Ключ обязан начинаться предметом «X …» и хвост после него —
-    ровно ОДНО слово без связи «это» и выученных связей: ключ
-    «море синее» → «синее». Ключ-тройка («море это вода»), ключ
-    связи («акула дышит жабрами»), ключ причины (с оборотом
-    «потому что»), отрицание («море не синее») — не свойство
-    (None): их дороги свои. Чистый предикат: одна проверка —
-    один смысл.
-    """
-    from . import causelisten, relatenegate, relationlisten  # лениво
-
-    prefix = subject + " "
-    if not key.startswith(prefix):
-        return None
-    rest = key[len(prefix):].strip()
-    if not rest or " " in rest:
-        return None  # хвост пуст или длиннее слова — не свойство
-    if rest == triples.LINK or rest == relatenegate.NOT:
-        return None  # тройка или отрицание — не свойство
-    if (" " + causelisten.CAUSE_MARKS[0] + " ") in (" " + key + " "):
-        return None  # ключ причины — знание своей ветви
-    known = relationlisten.parse_known(key.split(), state.relations)
-    if known is not None:
-        return None  # ключ раскладывается связью — не предикат
-    return rest
+# Гигиена этапа 360 (потолок 500 строк): ответ свойственного вопроса
+# переехал в predanswer.py (дословно, прецедент — stateways этапа
+# 353); старый код и проверки зовут predicatehear.predicate_answer
+# и predicatehear._predicate_tail как раньше (переэкспорт).
+from .predanswer import _predicate_tail, predicate_answer  # noqa: F401,E402

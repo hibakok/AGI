@@ -168,12 +168,19 @@ def _verb(word: str) -> bool:
     Одно место правды о метках глагола — у predicatehear; здесь
     только переиспользование его словарей (изоляция ветвей: свои
     копии не плодим).
+
+    ЭТАП 360 (сцена Г пробы): хвост глагола достоверен только
+    у слова не короче predicatehear.VERB_TAIL_MIN (4) — короче
+    слово совпадает с хвостом или кончается им на короткой основе
+    («кит», «щит» — существительные, ложный глагол глушил действие
+    целых классов предметов); основа VERB_STEMS честна любой
+    длине («ест»).
     """
     from . import predicatehear  # лениво: словари меток — у него
 
     if word in predicatehear.VERB_STEMS:
         return True
-    if len(word) < 3:
+    if len(word) < predicatehear.VERB_TAIL_MIN:
         return False
     return any(word.endswith(tail) for tail in predicatehear.VERB_TAILS)
 
@@ -323,24 +330,52 @@ def doing_answer(phrase: str,
     «летает высоко»). Несколько действий перечисляются (два
     действия одного предмета не спорят — оба правда). Пусто —
     None: зона живёт, запасной зов научить прежний.
+
+    ЭТАП 360 (фронт 2 ревизии 154 — формы вопросов из опыта):
+    форма узнаётся и ВЫУЧЕННОЙ связкой вопроса действия
+    (state.doings: «чем занята щука» после двух пар «вопрос +
+    урок» двух предметов — «занята» работает как врождённое
+    «делает», вопрос отвечает той же дорогой скана; никакой
+    правки кода — форма выросла из опыта, требование 3 цели).
     """
     words = text.normalize(phrase).split()
-    if DOING_WORD not in words:
-        return None
-    # Форма вопроса: РОВНО ОДНО вопросное слово («что») + «делает»;
-    # второе вопросное слово («где что делает») — спор форм,
-    # честное молчание (как у спорящих ролей, этап 65).
     asked_words = [word for word in words
                    if word in roleparse.QUESTION_WORDS]
     if len(asked_words) != 1:
+        return None  # без вопросного слова или спор форм — молчание
+    has_doing = DOING_WORD in words or state.doings.has_doing(words)
+    if not has_doing:
+        return None  # ни врождённого «делает», ни выученной связки
+    # Предмет — слова вокруг метки БЕЗ вопросного слова и слов
+    # связки (ПО КОРНЮ — живая речь склоняет связку: «чем занята
+    # оса» несёт выученную «занят» корнем, не словом). Живая
+    # речь ставит слова как хочет («что делает орёл» — предмет
+    # в хвосте, «орёл что делает» — в голове; «чем занята щука»
+    # — «чем» вопросное, «занята» связка, предмет «щука»).
+    # Пусто — формы нет.
+    from . import morph  # лениво: корни — общая валюта
+    from . import doings as doings_mod  # лениво: свёртка связки
+
+    def _cut_doing(words: List[str]) -> Optional[List[str]]:
+        """Слова без врождённой метки и выученной связки / None.
+
+        Метка «делает» срезается словом, выученная связка — КУСКОМ
+        ПО КОРНЮ (связка может быть склонена; срез — все слова,
+        чей корень совпадает с корнем какого-то слова связки).
+        """
+        kept = [word for word in words
+                if word != DOING_WORD
+                and morph.stem(word) not in doings_mod.root_stems(
+                    state.doings)]
+        return kept or None
+
+    cut = _cut_doing(words)
+    if DOING_WORD in words:
+        cut = [word for word in cut or []
+               if word != DOING_WORD]
+    if not cut:
         return None
-    # Предмет — слова вокруг «делает» БЕЗ вопросного слова
-    # и заполнителей: живая речь ставит слова как хочет («что
-    # делает орёл» — предмет в хвосте, «орёл что делает» —
-    # в голове). Пусто — формы нет.
-    place = words.index(DOING_WORD)
-    around = words[:place] + words[place + 1:]
-    subject_words = [word for word in around
+    subject_words = [word for word in cut
                      if word not in roleparse.FILLERS
                      and word not in roleparse.QUESTION_WORDS]
     if not subject_words:
