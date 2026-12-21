@@ -80,7 +80,7 @@ pending.py: маленький склад фраз со своим файлом 
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from ..system import files
 from ..system.files import PathLike
@@ -168,8 +168,51 @@ class GuessModel:
         self._wait: Dict[str, Tuple[List[str], set]] = {}
         self._hits = 0
         self._tried = 0
+        # ЭТАП 359 (промах — не тишина): провод ПРИГОВОРА. Мера
+        # владеет решением «догадка промахнулась», но не знает моделей
+        # (изоляция слоёв: мера — над ветвями, не внутрь их). Провод
+        # ставит состояние (state.py): (хвост, слова) -> негативный
+        # шаг символьной модели (neurofail.unlearn_words). None —
+        # провода нет (прямые вызовы проверок без состояния):
+        # приговор живёт мерой, шага нет, поведение прежних вызовов
+        # побитово прежнее. Прецедент — поля book/guess у моделей:
+        # модель нейтральна, внешние связи приносят провода.
+        self.fail: Optional[Callable[[str, List[str]], int]] = None
         if self._path is not None:
             self._load()
+
+    def _fail(self, key: str, guessed: List[str],
+              known_stems: set, stems: set) -> None:
+        """Передать ПРОМАХ проводу приговора (ЭТАП 359).
+
+        Вызывается из check/check_entry ТОЛЬКО на промахе — после
+        честного вычета старого знания (эхо ветви — не промах
+        порождения: мера не считала его попаданием, негатив
+        не наказывает повторенное). Провод не подведён — тишина
+        (проверки и прямые вызовы живут прежним миром). Хвост
+        порождения восстановим из самой фразы ключа тем же
+        кирпичиком, каким порождение строило догадку (срез
+        вопросной обвязки): одна валюта — одно место.
+        """
+        wire = self.fail
+        if wire is None:
+            return
+        from . import neurovoice  # лениво: одна валюта хвоста
+
+        tail = neurovoice._tail(key)
+        if not tail:
+            return
+        # Слова догадки, ЧИСТЫЕ от старого знания: корень слова
+        # догадки в старом знании — эхо ветви (порождение повторило
+        # известное), его негативный шаг наказывал бы ЗНАНИЕ,
+        # а не промах. Шагают только чистые промахи.
+        clean = [word for word in guessed
+                 if morph.stem(word) not in known_stems
+                 and morph.base(word) not in known_stems
+                 and morph.stem(word) not in stems
+                 and morph.base(word) not in stems]
+        if clean:
+            wire(tail, clean)
 
     def _load(self) -> None:
         """Чтение файла меры: тихая ошибка = пустая мера.
@@ -259,6 +302,18 @@ class GuessModel:
         же оборот — только со свежей правдой следующего (None —
         старый мир вызовов без снимка, сверяется всё). Счётчик tried
         растёт на любую сверкнутую догадку — мера честна и промахом.
+
+        ЭТАП 359 (промах — не тишина): приговор ПРОМАХ передаётся
+        проводу fail (если подведён): кандидаты прозвучавшей догадки
+        получают ОТРИЦАТЕЛЬНЫЙ шаг на хвосте её порождения (хвост —
+        срез вопросной обвязки тем же кирпичиком, каким порождение
+        строило догадку: одна валюта — одно место). Мера владеет
+        приговором, моделям его приносит провод (прецедент book/guess:
+        модель нейтральна, провода живут в состоянии). Попадание
+        позитивной учёбы не трогает (правде уже шагнул урок своим
+        hear), эхо старого знания — не промах порождения (мера
+        честно не считала его попаданием — негатив не наказывает
+        повторенное).
         """
         key = text.normalize(phrase)
         if key not in self._wait:
@@ -279,9 +334,12 @@ class GuessModel:
         stems |= {morph.base(word)
                   for word in text.normalize(answer).split() if word}
         fresh = stems - known_stems
-        if any(morph.stem(word) in fresh or morph.base(word) in fresh
-               for word in guessed):
+        hit = any(morph.stem(word) in fresh or morph.base(word) in fresh
+                  for word in guessed)
+        if hit:
             self._hits += 1
+        else:
+            self._fail(key, guessed, known_stems, stems)
         self._save()
 
     def learned(self, phrase: str, version: int, awaited=None) -> int:
@@ -320,6 +378,10 @@ class GuessModel:
         вычетом старого знания снимка); счётчик tried растёт на любую
         свёрку — мера честна и промахом. Живое ожидание снимается
         (двойного счёта нет: closing дорога больше не найдёт ключ).
+
+        ЭТАП 359: ПРОМАХ передаётся проводу fail — та же дорога,
+        что у check (одна точка приговора на обе свёрки; попадание
+        позитивной учёбы не трогает).
         """
         guessed, known_stems = entry
         self._wait.pop(key, None)
@@ -329,9 +391,12 @@ class GuessModel:
         stems |= {morph.base(word)
                   for word in text.normalize(answer).split() if word}
         fresh = stems - known_stems
-        if any(morph.stem(word) in fresh or morph.base(word) in fresh
-               for word in guessed):
+        hit = any(morph.stem(word) in fresh or morph.base(word) in fresh
+                  for word in guessed)
+        if hit:
             self._hits += 1
+        else:
+            self._fail(key, guessed, known_stems, stems)
         self._save()
 
     def snapshot(self) -> set:

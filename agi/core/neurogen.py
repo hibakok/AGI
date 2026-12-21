@@ -274,6 +274,25 @@ class NeuroGen(neurostore.Storage):
         """
         return self._trainer.best_char(self, context)
 
+    def unlearn(self, context: str, char: str) -> bool:
+        """ОТРИЦАТЕЛЬНЫЙ шаг приговора: счёты символа вниз (ЭТАП 359).
+
+        Публичный делегат негативного шага (neurotrain.unlearn):
+        приговор сверки догадок (ПРОМАХ) опускает счёты кандидата,
+        которого порождение предлагало на этом хвосте. Вызов —
+        только с провода приговора (neurofail.unlearn_words),
+        живая речь этого пути не знает вовсе. Незнакомый символ
+        или контекст — False (шаг по чужому — отравление, не
+        учение). Модель становится ГРЯЗНОЙ — пишется в файл честно
+        (тот же дух, что после learn: приговор — опыт модели).
+        """
+        done = self._trainer.unlearn(self, context, char)
+        if done:
+            self._pairs += 1
+            self._dirty = True
+            self._maybe_flush()
+        return done
+
     def next_chars(self, context: str, width: int) -> List[str]:
         """Луч-кандидатов следующего символа: [символ, …] / [].
 

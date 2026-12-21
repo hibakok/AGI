@@ -221,6 +221,77 @@ class Trainer:
                 row[i] -= rate * value
         self.pairs += 1
 
+    def unlearn(self, model, context: str, char: str) -> bool:
+        """Один ОТРИЦАТЕЛЬНЫЙ шаг: окно -> символ, счёты вниз (ЭТАП 359).
+
+        Столп «Самоулучшение структуры» (проба ДО кода — tools/
+        probe359_before.py): ДО этапа модель знала только «шаг вверх» —
+        hear/hear_own шагали к услышанному, а приговор сверки догадок
+        ПРОМАХ не передавался модели ВООБЩЕ (правда «ж» после цикла
+        «вопрос -> догадка -> урок» — ранг 13, счёт -0.188: один урок
+        почти не двигает правду, опровергнутые кандидаты живут
+        прежними счётами). Порог уверенности невозможен без «неправильно»
+        в математике (замкнутый круг 357/358), этап размыкает его:
+        производная softmax симметрична — поднимая цель, шаг опускает
+        всех остальных; здесь ШАГ НАОБОРОТ: «цель» — ОПРОВЕРГНУТЫЙ
+        кандидат (error = chance - 0), все остальные поднимаются,
+        кандидат опускается. Скорость и затухание — те же, что у step
+        (один ученик, одна валюта шага; противника не победить второй
+        математикой). Незнакомый символ/контекст — False (модель его
+        не порождала: шаг по чужому — отравление, не учение).
+        Вызов — только с хвоста приговора (neurofail.unlearn_words),
+        не из живой речи: позитивная учёба (hear/hear_own/teach_text)
+        НЕ ЗНАЕТ про этот кирпичик вовсе.
+        """
+        if char not in model._codes:
+            return False
+        if any(one not in model._codes for one in context):
+            return False
+        window = self._input(model, context)
+        hidden = self._hidden(model, window)
+        scores = self._scores(model, hidden)
+        probs = _softmax(scores)
+        wrong = model._codes[char]
+        rate = LR_START / (1.0 + LR_DECAY * self.pairs)
+        # Ошибки выхода: error = chance - 0 у опровергнутого
+        # (симметричный шаг step: там error = chance - 1 у правды).
+        # Вклад в dh — по СТАРОЙ строке выходов, шаг строки — после
+        # (тот же порядок, что у step — честный унисон математики).
+        dh = [0.0] * len(model._w1)
+        for index, chance in enumerate(probs):
+            error = chance if index == wrong else 0.0
+            if error == 0.0:
+                continue
+            row = model._w2[index]
+            dh = [d + error * r for d, r in zip(dh, row)]
+            row[:] = [r - rate * error * a
+                      for r, a in zip(row, hidden)]
+            model._b2[index] -= rate * error
+        # Скрытый слой: только АКТИВНЫЕ нейроны (relu) — неактивные
+        # не имеют градиента; вклад dx — по СТАРОМУ столбцу (как step).
+        dx = [0.0] * len(window)
+        for j, active in enumerate(hidden):
+            if not active:
+                continue
+            column = model._w1[j]
+            grad = dh[j]
+            moved = rate * grad
+            dx = [d + grad * c for d, c in zip(dx, column)]
+            column[:] = [c - moved * v
+                         for c, v in zip(column, window)]
+            model._b1[j] -= moved
+        # Вложения позиций окна: позиция берёт свой градиент из
+        # своего куска входа (тот же обход, что у step).
+        for place, one in enumerate(reversed(context)):
+            if place >= _context(model):
+                break
+            row = model._table[place][model._codes[one]]
+            base = place * _emb(model)
+            for i, value in enumerate(dx[base:base + _emb(model)]):
+                row[i] -= rate * value
+        self.pairs += 1
+        return True
+
     def _input(self, model, context: str) -> List[float]:
         """Вход пары: конкатенация вложений позиций окна.
 
