@@ -174,12 +174,25 @@ def _verb(word: str) -> bool:
     слово совпадает с хвостом или кончается им на короткой основе
     («кит», «щит» — существительные, ложный глагол глушил действие
     целых классов предметов); основа VERB_STEMS честна любой
-    длине («ест»).
+    длины («ест»).
+
+    ЭТАП 362 (проба 362, сцены А–В; остаток (4) ревизии 155):
+    возвратные хвосты «-тся»/«-ться» — та же метка глагола:
+    «щука охотится на мелкую рыбу» — действие с возвратным
+    глаголом парсится и пишется (до этапа action_sides None,
+    урок умирал молча, «что делает щука» молчал при живом
+    свидетеле). Список REFLEXIVE_TAILS живёт у predicatehear
+    (одно место правды о метках глагола); здесь переиспользование
+    его словарей, как прежде.
     """
     from . import predicatehear  # лениво: словари меток — у него
 
     if word in predicatehear.VERB_STEMS:
         return True
+    if len(word) >= predicatehear.REFLEXIVE_TAIL_MIN and any(
+            word.endswith(tail)
+            for tail in predicatehear.REFLEXIVE_TAILS):
+        return True  # возвратная форма — тоже глагол (этап 362)
     if len(word) < predicatehear.VERB_TAIL_MIN:
         return False
     return any(word.endswith(tail) for tail in predicatehear.VERB_TAILS)
