@@ -281,6 +281,17 @@ def ask(phrase: str) -> Optional[Tuple[str]]:
     # точка и прочие знаки — пунктуация; граница, павшая ВНУТРИ
     # слова («по-своему» — половина предмета, половина входа), —
     # прежняя честная чистка: не выдумывать границу внутри слова.
+    # ЭТАП 350 (живая проба ДО кода — tools/probe350_before.py,
+    # сцены А–З; вторая половина границы — НАХОДКА ПРОГОНА):
+    # чистка входа ОБЯЗАНА жить ОДНОЙ валютой с synparse, иначе
+    # монтаж умирает на красной проверке: «конвейер знак ,
+    # сортировка ,» учился на входах «кот,сад,дом», а ask голой
+    # формы чистил запятую СТАРОЙ валютой — «кот сад дом» —
+    # и проверка ask краснела (программа render-ит, а просьбу
+    # НЕ УЗНАЁТ: подмена материала между учёбой и применением).
+    # Теперь вход чистится ВНУТРЕННИМИ ЦЕПОЧКАМИ знаков (та же
+    # функция, что у чистки примеров 338/350): запятая между
+    # знаками слова — материал; головы — прежняя нормализация.
     flat = " ".join(re.sub(r"[^\\w\\s]", " ", phrase).split())
     words = flat.split()
     take = len(SUBJECT.split())
@@ -301,13 +312,45 @@ def ask(phrase: str) -> Optional[Tuple[str]]:
             break  # граница внутри слова — прежняя чистка
     tail = " ".join(raw_words[cut:]) if cut is not None \\
         else " ".join(words[take:])
-    tail = re.sub(r"(?<!\\w)\\.|\\.(?!\\w)", " ", tail)
-    given = " ".join(re.sub(r"[^\\w\\s\\-+.]", " ", tail).split())
+    given = _clean_input(tail)
     return (given,) if given else None
 
 
 # ЭТАП 326: повелительные хвосты — омонимы одного ствола.
 _IMPER_TAILS = ("й", "и", "ь")
+
+
+def _clean_input(tail: str) -> str:
+    """Чистка входа голой формы ВАЛЮТОЙ ПРИМЕРОВ (этап 350).
+
+    Та же функция, что чистка сторон примеров (synparse 338/350):
+    внутренние цепочки знаков между знаками слова — МАТЕРИАЛ
+    (запятая «кот,сад,дом» — знак разреза, выученный селектором),
+    знак у пробела и на краю — пунктуация человека. Одна валюта
+    у учёбы и применения — иначе монтаж краснеет на проверке ask
+    (НАХОДКА ПРОГОНА 350: программа render-ит, а просьбу НЕ
+    УЗНАЁТ — подмена материала между чистками).
+    """
+    tail = re.sub(r"(?<!\\w)\\.|\\.(?!\\w)", " ", tail)
+    out = []
+    index = 0
+    while index < len(tail):
+        ch = tail[index]
+        if ch.isspace() or ch in "-+." or ch.isalnum() or ch == "_":
+            out.append(ch)
+            index += 1
+            continue
+        end = index
+        while end < len(tail) and not (
+                tail[end].isspace() or tail[end] in "-+."
+                or tail[end].isalnum() or tail[end] == "_"):
+            end += 1
+        inner = index > 0 and end < len(tail) \\
+            and (tail[index - 1].isalnum() or tail[index - 1] == "_") \\
+            and (tail[end].isalnum() or tail[end] == "_")
+        out.append(tail[index:end] if inner else " ")
+        index = end
+    return " ".join("".join(out).split())
 
 
 def _stem(text: str) -> str:
