@@ -214,7 +214,8 @@ def generate(context: List[str], state: AppState) -> List[str]:
 
 
 def guess(phrase: str, state: AppState,
-          kind: Optional[str] = None) -> Optional[List[str]]:
+          kind: Optional[str] = None,
+          symbolic: bool = False) -> Optional[List[str]]:
     """Догадка-продолжение мысли: [слово, …] / None (этап 191).
 
     Публичный кирпичик порождения для ветвей мышления: seed фразы
@@ -244,6 +245,17 @@ def guess(phrase: str, state: AppState,
     и остывание вида (cooled) — два этажа одного сигнала: случай
     и закономерность; None без вида (kind=None) — порождение
     для проверок и проб без охлаждения (прежние вызовы живы).
+    ЭТАП 355 (столп «Самоулучшение структуры», фронт «символьная
+    модель без голоса» ревизии 149; symbolic=True): СИМВОЛЬНАЯ
+    дверь той же одной точки рождения — фраза, чья словесная
+    догадка молчит, получает СВЯЗКУ слов, порождённых СИМВОЛАМИ
+    опыта (neurovoice.speak: резолв, эхо, минимум — те же
+    ворота), семя зовёт embedtail.finish, как прежде. Словесная
+    честнее (целые слова опыта — встреча главнее обобщения),
+    символьная — ПОСЛЕДНЯЯ дверь порождения: новая способность
+    НЕ крадёт ответы прежних ветвей (прецедент 190: порождение
+    после всех). Остывание и свёрка — один протокол guess на
+    обе двери: догадка, не помогавшая на фразе, отступает.
     """
     if kind is not None and state.outcome.cooled(kind):
         return None
@@ -254,7 +266,15 @@ def guess(phrase: str, state: AppState,
         return None
     guessed = generate(context, state)
     if len(guessed) < SPEAK_MIN:
-        return None
+        # ЭТАП 355: словесная модель молчит — символьная модель
+        # достраивает тишину СВЯЗКОЙ слов (резолв, эхо, минимум);
+        # symbolic=False (достройки ветвей, проверки) — прежний
+        # честный None без второй двери.
+        if not symbolic:
+            return None
+        from . import neurovoice  # лениво: без цикла импортов
+
+        return neurovoice.speak(phrase, state)
     return guessed
 
 

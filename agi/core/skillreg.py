@@ -41,10 +41,10 @@ from typing import Callable, List, Optional, Tuple
 
 from . import (analogy, associations, chainthink, countlearn, disputesolve,
                embedspeak, factanswer, facts, freethink, gapthink,
-               lessonreply, numbers, perceive, proofthink, recap, reflexes,
-               relforms, relthink, reversemind, roles, sandbox, selfask,
-               stated, synapply, synthesis, tailask, text, triples,
-               wordsummary, whythink)
+               lessonreply, neurovoice, numbers, perceive, proofthink,
+               recap, reflexes, relforms, relthink, reversemind, roles,
+               sandbox, selfask, stated, synapply, synthesis, tailask,
+               text, triples, wordsummary, whythink)
 
 # Одна ветвь реестра: (имя, функция). Функция: (фраза, состояние) ->
 # (ответ, причина, уверенность, вид) или None (молчание). Имя — для
@@ -353,6 +353,22 @@ def _spoken_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     return spoken[0], spoken[1], spoken[2], "нейро-генерация"
 
 
+def _symbolic_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Порождение символами: связка слов из распределения опыта (этап 355).
+
+    Фронт «символьная модель без голоса» (ревизия 149 разбора):
+    символьная модель (этап 302) училась каждым живым оборотом,
+    но ни одна ветвь мышления её не спрашивала. Ветвь — ПОСЛЕ
+    словесного порождения: где догадка целыми словами молчит,
+    звучит связка, порождённая символами (neurovoice.reply);
+    ворота и свёрка — один протокол догадок (embedspeak.guess).
+    """
+    spoken = neurovoice.reply(phrase, state)
+    if spoken is None:
+        return None
+    return spoken[0], spoken[1], spoken[2], "нейро-генерация"
+
+
 def _associations_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Группа смысла по опыту: поле, соседи, знакомые слова, аналогия (этапы 12–179)."""
     return associations.reply(phrase, state)
@@ -407,6 +423,7 @@ BRANCHES: List[Branch] = [
     ("рефлексы", _reflex_branch),
     ("смысл по опыту", _associations_branch),
     ("порождение", _spoken_branch),
+    ("порождение символами", _symbolic_branch),
 ]
 
 
