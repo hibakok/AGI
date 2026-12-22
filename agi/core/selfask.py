@@ -70,7 +70,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from . import bio, codemind, factindex, growth, limits, looptrend, opinion, selftime, slowmap, unknownmap, values
+from . import bio, codemind, factindex, growth, limits, looptrend, selftime, slowmap, unknownmap, values
 
 if TYPE_CHECKING:  # только для подсказок типов — цикла импортов нет
     from .state import AppState
@@ -143,10 +143,12 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str, str]]:
     code_answer = codemind.reply(phrase, state)
     if code_answer is not None:
         return (code_answer[0], code_answer[1], code_answer[2], "сводка")
-    opinion_answer = opinion.reply(phrase, state)
-    if opinion_answer is not None:
-        return (opinion_answer[0], opinion_answer[1], opinion_answer[2],
-                "сводка")
+    # ЭТАП 379 (фронт (5) планов части 11 — «СВОЯ ВЕТВЬ МНЕНИЙ»):
+    # вопрос о мнении («что ты думаешь про X») ВЫЕХАЛ из взгляда
+    # на себя в СВОЮ ветвь (agi/core/opinionbranch.py) — мнение
+    # стало одной сущностью (слышание + вопрос) одной валютой
+    # методстата; здесь взгляд на себя больше мнением не отвечает
+    # (сводка — чужой дом для мнений).
     values_answer = values.reply(phrase, state)
     if values_answer is not None:
         return (values_answer[0], values_answer[1], values_answer[2],
