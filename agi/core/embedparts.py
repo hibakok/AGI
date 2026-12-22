@@ -130,7 +130,8 @@ def wire_save(model) -> None:
                     model._qfirsts,
                     model._qkinds,
                     model._fforms,
-                    model._qseams)
+                    model._qseams,
+                    sorted(model._learned))
 
 
 def wire_load(model, dim: int, vocab_cap: int,
@@ -189,6 +190,15 @@ def wire_load(model, dim: int, vocab_cap: int,
     # доучится живой речью (эволюция формата, не слом; прецедент —
     # «fforms»).
     model._qseams = data["qseams"]
+    # Знаки выученных фраз (этап 370, рана 179 — дубль консолидации
+    # при старте): читаются кирпичиком embedlearn.restore (валидация
+    # и потолок — его; хранилище уже проверило список строк);
+    # старый файл без поля «learned» читается пустой книгой знаков —
+    # первый рестарт переучит журнал один раз, дальше дублей нет
+    # (эволюция формата, не слом; прецедент — restore книги
+    # голоса, embedvoice).
+    from . import embedlearn
+    embedlearn.restore(model, data.get("learned", []))
     model._hits = data["hits"]
     model._tried = data["tried"]
     model._total = data["total"]

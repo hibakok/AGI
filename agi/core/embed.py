@@ -101,6 +101,12 @@ EMBED_CURIOUS_DEMAND = 2
 # годами, память конечна (тот же потолок, что у таблиц этапа 171).
 EMBED_CURIOUS_CAP = 256
 
+# Потолок знаков выученных фраз (этап 370): книга конечна, как словарь
+# и книга голоса (прецедент — USER_CAP книги слов этапа 190); сверх —
+# забываются СТАРЕЙШИЕ (вставка с вырезкой хвоста), рестарт честно
+# переучит лишнее живой консолидацией, дубля не рождая.
+LEARNED_CAP = 2048
+
 
 def _content(phrase: str, cap: Optional[int] = WORD_CAP) -> List[str]:
     """Смысловые слова фразы: нормализация, без служебных, с потолком.
@@ -248,6 +254,14 @@ class Embed:
         # и промахнулся) — см. _note_surprise.
         self._curiosity: Dict[str, int] = {}
         self._user_words: Dict[str, None] = {}  # живая речь (этап 190)
+        # Знаки выученных фраз (этап 370, рана 179 — дубль консолидации):
+        # ключи normalize(фразы), учтённой живой учёбой hear/текстовыми
+        # порциями; learn_history по знаку ПРОПУСКАЕТ фразу — файл модели
+        # уже содержит живую учёбу ТЕХ ЖЕ фраз, повтор удваивал счёт
+        # встреч (улика 72 = 36 × 2) и искажал геометрию соседей.
+        # Словарь-множество (прецедент _user_words): ключи — данные,
+        # None — вес; потолок LEARNED_CAP.
+        self._learned: Dict[str, None] = {}
         # Грязь: модель менялась с последней записи файла.
         self._dirty = False
         if self._path is not None:
@@ -278,6 +292,7 @@ class Embed:
         self._total += 1
         if not words:
             return
+        self._mark_learned(phrase)  # этап 370: живая учёба — знак дублю
         embedwords.note_user(self, words)  # слова живой речи (этап 190)
         guess = self.foresee(self._last)
         if guess:
@@ -316,6 +331,23 @@ class Embed:
     def touch(self) -> None:
         """Отмечает модель изменённой (сохранение лениво, FLUSH_EVERY)."""
         self._dirty = True
+
+    def _mark_learned(self, phrase: str) -> None:
+        """Ставит знак выученной фразы (этап 370, рана 179).
+
+        Ключ — normalize(фразы): «Дельфин плавает в море.» и
+        «дельфин плавает в море» — одна фраза. Потолок LEARNED_CAP:
+        сверх — старейший знак забывается (вставка с вырезкой хвоста,
+        детерминизм); забытая фраза при рестарте перечитается
+        консолидацией — честный штраф потолка, не дубль.
+        """
+        from . import embedlearn
+        embedlearn.mark(self, phrase)
+
+    def learned_phrase(self, phrase: str) -> bool:
+        """Фраза уже пережила живую учёбу (знак дубля, этап 370)."""
+        from . import embedlearn
+        return embedlearn.known(self, phrase)
 
     def is_demand(self, phrase: str) -> bool:
         """Фраза спрашивает о смысле — не опыт для модели (DEMAND_MARK).
@@ -361,36 +393,18 @@ class Embed:
         точности не трогает: экзамен — только на живых репликах;
         прошлая речь — учёба, не экзамен. Битый или пустой журнал —
         тишина. Спрос о смысле (DEMAND_MARK) не слышится — как и живым
-        оборотом hear: дефект найден живой пробой этапа 181 (консоли-
-        дация учила журнал без фильтра, и слово из вопроса заводилось
-        в модель при каждом перезапуске, затмевая сильную форму корня).
-        Этап 195 (тексты кормят ученика, ревизия 8 разбора): вставленный
-        абзац — тоже фраза журнала: материал перечитывается предложениями
-        (embedtext.replay_sents, без счётчика событий; « | » журнала
-        возвращается разрывом предложения — детали в embedtext).
-        Этап 206 (закладки абзацев): marks — склад закладок
-        (state.bookmarks): длинный абзац перечитывается СЛЕДУЮЩЕЙ
-        порцией, а не головой с нуля (embedbook.replay_paragraph —
-        хвост входит в пространство смысла по частям, как у файловых
-        книг этапа 198); None — прежнее поведение с позиции 0.
+        оборотом hear (дефект этапа 181); материал-абзацы читаются
+        порциями закладок (этап 206). ЭТАП 370 (рана 179 — ДУБЛЬ
+        КОНСОЛИДАЦИИ, улика 72 = 36×2): фраза со ЗНАКОМ выученной
+        (живая учёба уже в файле модели) пропускается — повтор
+        удваивал счёт встреч и искажал геометрию соседей; незнаковые
+        фразы читаются и знакуются (путь восстановления жив,
+        идемпотентность честна). Гигиена потолка (этап 370):
+        протокол консолидации вынесен в embedconsolidate.py
+        (прецедент — embedwords из embed.py) — здесь дверь-делегат.
         """
-        from . import embedbook, passage  # отложенный импорт: passage
-        # пишет в state (AppState), а state держит нас — прямой импорт
-        # замкнул бы цикл загрузки (прецедент — embedwords.candidates).
-        seen = journal.find_user(limit=1000)
-        for phrase, _past in reversed(seen):
-            if DEMAND_MARK in text.normalize(phrase):
-                continue
-            words = _content(phrase)
-            if not words:
-                continue
-            embedwords.note_user(self, words)  # речь журнала — живая (190)
-            self._trainer.learn_stream(self, self._last, words)
-            self._last = words[-self.context:]
-            if passage.is_material(phrase):
-                embedbook.replay_paragraph(self, marks, phrase)
-        self._dirty = True
-        self._save()
+        from . import embedconsolidate
+        embedconsolidate.consolidate(self, journal, marks)
 
     def flush(self) -> None:
         """Пишет модель в файл при прощании (иначе редкая запись потеряла

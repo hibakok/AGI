@@ -69,7 +69,8 @@ def save(path: PathLike, words: List[str],
             qfirsts: Optional[Dict[str, Dict[str, int]]] = None,
          qkinds: Optional[Dict[str, Dict[str, int]]] = None,
          fforms: Optional[Dict[str, Dict[str, int]]] = None,
-         qseams: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None
+         qseams: Optional[Dict[str, Dict[str, Dict[str, int]]]] = None,
+         learned: Optional[List[str]] = None
          ) -> None:
     """Пишет модель атомарно (временный файл -> замена цели).
 
@@ -128,6 +129,14 @@ def save(path: PathLike, words: List[str],
     развязан вопросом предмета; старый файл без поля читается
     пустым индексом (доучится живой речью, эволюция формата,
     не слом).
+    "learned" — знаки выученных фраз (этап 370, рана 179: дубль
+    консолидации при старте): список normalize(фраз), чья живая
+    учёба уже в векторах и индексах файла; консолидация при старте
+    (embed.learn_history) по знаку фразу пропускает — счёт встреч
+    не удваивается; старый файл без поля читается пустой книгой
+    знаков (первый рестарт честно переучит журнал один раз, дальше
+    дублей нет — эволюция формата, не слом). Потолок знаков —
+    у модели (LEARNED_CAP, прецедент USER_CAP книги слов).
     Старый файл без полей читается пустым.
     """
     files.write_text(
@@ -157,6 +166,7 @@ def save(path: PathLike, words: List[str],
             "qseams": {ask: {end: dict(bucket)
                             for end, bucket in part.items()}
                        for ask, part in (qseams or {}).items()},
+            "learned": list(learned) if learned else [],
             "hits": hits, "tried": tried, "total": total, "pairs": pairs,
             "ipairs": ipairs,
             "own": dict(own) if own else {"hits": 0, "tried": 0,
@@ -261,6 +271,16 @@ def load(path: PathLike, dim: int,
     # поля читается пустым (эволюция формата, не слом: шов доучится
     # живой речью, склейки прежние).
     qseams = pair_pairs(data.get("qseams"))
+    # Знаки выученных фраз (этап 370, рана 179 — дубль консолидации):
+    # список строк — normalize(фраз), чья живая учёба уже в файле.
+    # Читается embedlearn.restore (кирпичикам знака жить вместе);
+    # чужой мусор и старый файл без поля — пустая книга знаков
+    # (первый рестарт переучит журнал один раз, дальше дублей нет;
+    # эволюция формата, не слом — прецедент «user_words»).
+    raw_learned = data.get("learned")
+    if not isinstance(raw_learned, list):
+        raw_learned = []
+    learned = [key for key in raw_learned if isinstance(key, str)]
     counters = {}
     for name in ("hits", "tried", "total", "pairs", "ipairs", "sense"):
         value = data.get(name)
@@ -321,7 +341,7 @@ def load(path: PathLike, dim: int,
     return {"words": words, "vec_in": vec_in, "vec_out": vec_out,
             "follows": follows, "nexts": nexts, "pnexts": pnexts,
             "tnexts": tnexts, "qfirsts": qfirsts, "qkinds": qkinds,
-            "fforms": fforms, "qseams": qseams,
+            "fforms": fforms, "qseams": qseams, "learned": learned,
             "hits": counters.get("hits", 0),
             "tried": counters.get("tried", 0),
             "total": counters.get("total", 0),
@@ -347,7 +367,7 @@ def empty() -> Dict:
     """Пустая модель (битый файл, первого запуска, чужого формата)."""
     return {"words": [], "vec_in": [], "vec_out": [], "follows": {},
             "nexts": {}, "pnexts": {}, "tnexts": {}, "qfirsts": {},
-            "qkinds": {}, "fforms": {}, "qseams": {},
+            "qkinds": {}, "fforms": {}, "qseams": {}, "learned": [],
             "hits": 0, "tried": 0, "total": 0, "pairs": 0, "ipairs": 0,
             "own": {"hits": 0, "tried": 0, "total": 0},
             "branch": {"hits": 0, "tried": 0, "total": 0},
