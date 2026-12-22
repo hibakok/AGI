@@ -90,7 +90,8 @@ from .opinionhear import (  # гигиена этапа 218: разбор — с
     NOT_SUBJECT, NOT_TAIL, RETHINK_LEADS, RETHINK_SORRY,
     eval_word as _eval_word, eval_stems as _eval_stems,
     hearing, junk_subject as _junk_subject,
-    normalize_lead as _normalize_lead, rethink)
+    normalize_lead as _normalize_lead, rethink,
+    teaching_form as _teaching_form)
 from .viewstore import MAX_EVALS, MAX_PAST, MAX_SUBJECTS, Views  # этап 113: склад — свой кирпичик
 
 # Переэкспорт потолков (прецедент — mind._split_composite): проверки
@@ -113,7 +114,16 @@ def heard(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     мнение — «менять было нечего», склад честно не трогает историю.
     Уверенность «скорее уверен»: ваши слова записаны дословно, но
     оценка — толкование речи, не факт команды.
+    ЭТАП 382 (рана пробы 382 — ворота формы учёбы): фраза со знаком
+    пары «=» — форма УЧЕНИЯ (пример объяснения «X = Y», пара синтеза
+    «вход = ответ»), не суждение о предмете: слышание молчит ДО
+    разбора (признак — по СЫРОЙ фразе, нормализация знак изымает);
+    оценка в хвосте учебной пары — слово материала урока. Тело
+    примера живёт дорогами учения (синтез, объяснение), мнение
+    с ним не конкурирует.
     """
+    if _teaching_form(phrase):
+        return None  # форма учёбы («=») — не мнение (этап 382)
     change = rethink(phrase)
     if change is not None:
         subject, evaluation = change
