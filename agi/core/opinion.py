@@ -147,6 +147,20 @@ def heard(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if sides is None:
         return None
     subject, evaluation = sides
+    # ЭТАП 380 (фронт (6) ревизии 171 — мост мнений к свойствам,
+    # живая проба ДО кода — tools/probe380_before.py): оценочная
+    # фраза о ЗНАКОМОМ предмете — УРОК свойства (факт «из
+    # разговора» ключом «X Y») ДО записи мнения: человек сказал
+    # «акула красивая» при живой тройке — это и урок свойства,
+    # и его оценочное мнение (обе стороны одной реплики); ответ
+    # ветви прежний до буквы, меняется ТОЛЬКО память под ним.
+    # Незнакомый предмет — мост не открывается (гейт свидетеля:
+    # мусор фаззинга не льют в факты, та же философия, что
+    # у predicatesay). Доктрина «мнение — не знание» жива:
+    # оценка НЕ перетекает в тройку — склады остаются разными.
+    from . import opinionbridge  # лениво: stated -> opinion без цикла
+
+    opinionbridge.bridged(phrase, state)
     fresh = state.views.note(subject, evaluation)
     if not fresh and state.views.items(subject):
         return _supplemented(
