@@ -336,6 +336,12 @@ def apply(program: Program, subject: str,
     есть ЛОЖЬ переноса: программа молчит (доктрина 372, доведённая
     до скелета). Предметы ПРИМЕРОВ не проверяются: примеры решают
     истину (гейт (а)), их слова — сказанные человеком.
+    ЭТАП 384 (рана той же пробы, сцена В): оправдание получает
+    НЕзаполненный скелет — значения слотов проверкой не трогаются
+    (докстринг transfer_ok обещал это всегда; до этапа проверка
+    задваивалась на заполненном скелете и убивала значение запроса
+    «вывод» — единственное производное, не лежащее в прямых
+    фактах предмета).
     """
     from . import explainbind  # лениво: без цикла импортов
 
@@ -355,7 +361,7 @@ def apply(program: Program, subject: str,
             return None
         filled[index] = value
         slot_at += 1
-    if not explainbind.transfer_ok(filled, subject, state):
+    if not explainbind.transfer_ok(skeleton, subject, state):
         return None  # литерал без оправдания — ложь переноса
     return " ".join(
         subject if token == explainalign.PLACEHOLDER else token

@@ -124,6 +124,15 @@ def heard(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     """
     if _teaching_form(phrase):
         return None  # форма учёбы («=») — не мнение (этап 382)
+    # ЭТАП 385 (рана протухшей проверки 259, невидимой до окна
+    # этой сессии: расспрос «кит дышит лёгкими?» слышался
+    # мнением «кит дышит — лёгкими»): интонация вопроса —
+    # свойство СЫРОЙ фразы (text.asked; нормализация знак
+    # изымает), расспрос — не рассказ (прецедент — relationlisten
+    # этапа 250: «?» — спрос, не рассказ). Мнение — суждение
+    # человека; вопрос суждением не бывает.
+    if text.asked(phrase):
+        return None  # расспрос — не мнение (этап 385)
     change = rethink(phrase)
     if change is not None:
         subject, evaluation = change

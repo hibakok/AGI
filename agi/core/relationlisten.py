@@ -404,69 +404,25 @@ def heard(phrase: str, state: AppState
         return (reply[0] + _dispute(state, subject, relation),
                 reply[1], reply[2])
 
-    learned = _learn_by_repeat(words, phrase, state)
+    learned = _repeat_learning(words, phrase, state)
     if learned is not None:
         return learned
     relations.remember(phrase)
     return None
 
 
-def _learn_by_repeat(words: List[str], phrase: str, state: AppState
+def _repeat_learning(words: List[str], phrase: str, state: AppState
                      ) -> Optional[Tuple[str, str, str]]:
-    """Выучить связь повтором структуры: ответ с пометкой / None.
+    """Научение повтором структуры — делегировано relationlearn (этап 385).
 
-    Поиск пары — общий кирпичик relationwitness.match (один порядок
-    честности на две дороги этапа 257: предикат ворот stated.reply
-    и запись здесь — задвоения перебора нет; ленивый импорт держит
-    цикл импортов разорванным). Прошлые кандидаты перебираются
-    в порядке прихода: общий строго внутренний кусок (длиннее —
-    главнее) становится связью, ОБЕ фразы-свидетеля становятся
-    фактами, остальные кандидаты той же структуры понимаются
-    задним числом тоже (научение — не только о текущей фразе).
+    Гигиена потолка 500 строк (прецеденты relationstore/relationwitness,
+    оба вынесены отсюда этапом 257): запись повтора живёт в своём
+    модуле relationlearn.py вместе с гейтами этапа 385 (рана мусорного
+    свидетеля — тело примера со словом языка не рождает мусорных
+    фактов). Ленивый импорт, как у relationwitness, — цикл импортов
+    разорван; поведение побитово прежнее (проверки этапов 177/257/269
+    зовут heard целиком).
     """
-    from . import relationwitness  # лениво: предикат над нами
+    from . import relationlearn  # лениво: без цикла импортов
 
-    found = relationwitness.match(words, state)
-    if found is None:
-        return None
-    piece, piece_other, witness, subject, value, other_before, other_after = found
-    witness_subject = " ".join(other_before)
-    witness_value = " ".join(other_after)
-    relations: Relations = state.relations
-    # ЭТАП 269: связь пишется словами СВИДЕТЕЛЯ-КАНДИДАТА (пришёл
-    # раньше — его форма первична: «дышит» у первого урока кита);
-    # свежая фраза — фактом СВОИМИ словами («киты дышат жабрами»),
-    # свидетель — своими («кит дышит лёгкими»); parse_known сводит
-    # спряжённые формы, поэтому «дышат» тоже разбирается связью.
-    relations.learn(piece_other, witness)
-    _store(state, subject, piece, value)
-    _store(state, witness_subject, piece_other, witness_value)
-    # Кандидат-свидетель уходит из склада ПО СВОЕМУ ключу (его и
-    # вернул перебор); текущая фраза — своим (разобрана тоже).
-    relations.forget(witness)
-    relations.forget(phrase)
-    applied = _apply_backlog(state)
-    reply = _learned_reply(piece, witness, subject, value, applied)
-    return (reply[0] + _dispute(state, subject, piece),
-            reply[1], reply[2])
-
-
-def _apply_backlog(state: AppState) -> int:
-    """Задний счёт: прошлые кандидаты с известными связями — факты.
-
-    Возвращает число понятых задним числом фраз (для честной строки
-    «и ещё N прошлых фраз поняла задним числом»). Кандидат понят,
-    если его разбор известной связью дал непустые стороны.
-    """
-    relations: Relations = state.relations
-    understood = 0
-    for candidate in relations.candidates():
-        words = _words(candidate)
-        known = parse_known(words, relations)
-        if known is None:
-            continue
-        subject, relation, value = known
-        _store(state, subject, relation, value)
-        relations.forget(candidate)
-        understood += 1
-    return understood
+    return relationlearn.learn_by_repeat(words, phrase, state)
