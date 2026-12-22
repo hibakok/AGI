@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, planthink, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, skillreg, stated, synapply, synthesis, tailask, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, explainhear, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, planthink, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, skillreg, stated, synapply, synthesis, tailask, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -82,6 +82,24 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     дополнительно называет остальных и объясняет, кто главнее.
     """
     ready = state.guess.snapshot()  # этап 200: сверка — не своему обороту
+    # ЭТАП 366 (задача «новый род — программы над знанием», шаг 1 —
+    # входная щель; живая проба ДО кода — tools/probe366_before.py,
+    # сцены А–Г, карта форм — tools/explore366_forms.py): пример
+    # учения объяснения «объясни X = Y» УМИРАЛ мнением — голова
+    # повеления «объясни» (глагол речи) топила тело «X = Y» в оценку
+    # ДО разбора, и род не мог учиться на своих примерах. Голова
+    # прячется (прецедент — этап 310 «просьба без врат»: форма
+    # узнаётся по морфологии, не списком), тело отдаётся дорогам
+    # учения ЦЕЛИКОМ — обычный путь мышления, как если бы тело
+    # сказали без головы (контроль — сцена Г пробы: голое тело
+    # «кит = зверь который дышит лёгкими» учится связью; с головой
+    # пример обязан учиться так же). ЭТАП 367 (шаг 2): слух
+    # explainhear.heard ещё и ТИХО пишет пару примера в склад рода
+    # (state.explain — материал выравнивания переживает оборот);
+    # двоеточие, вопрос и прочие границы — ворота explainhear.
+    body = explainhear.heard(phrase, state)
+    if body is not None:
+        phrase = body
     # Абзац как опыт (этап 67, ступень R5 — шаг 2): реплика из нескольких
     # предложений с определениями — не вопрос, а скармливаемый материал:
     # знание извлекается из него само, без всякой команды. Идёт раньше

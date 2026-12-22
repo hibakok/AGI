@@ -23,6 +23,7 @@ from .doings import Doings
 from .embed import Embed
 from .embedbook import Bookmarks
 from .embedguess import GuessModel
+from .explainstore import ExplainStore
 from .feed import Feed
 from .field import Field
 from .gaps import Gaps
@@ -461,7 +462,17 @@ class AppState:
         # растёт из опыта, переживает перезапуск и сверяется
         # у монтажа (synunit).
         self.unitwords = (UnitWords() if ram
-                          else UnitWords(path=paths.unitwords_path()))
+                         else UnitWords(path=paths.unitwords_path()))
+        # Склад примеров объяснений: пары «предмет -> слова» в
+        # data/explain.json (этап 367, задача «новый род — программы
+        # над знанием»): пример-объяснение «объясни X = <слова>»
+        # учит дороги знания телом (этап 366), а пара — материал
+        # выравнивания (скелет + слоты, explainalign) — она обязана
+        # переживать оборот диалога: примеры двух предметов приходят
+        # в РАЗНЫЕ реплики. Склад — только материал: рождение
+        # программы — дело подгонки запросов (шаги 3–4 задачи).
+        self.explain = (ExplainStore() if ram
+                        else ExplainStore(path=paths.explain_path()))
         # Счётчики сессии: реплики, команды, фразы (только ОЗУ).
         self.counters = Counters()
         # Свежесть: слова знания, выученного БЕЗ фактов (этап 138,

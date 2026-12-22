@@ -40,10 +40,10 @@ from __future__ import annotations
 from typing import Callable, List, Optional, Tuple
 
 from . import (analogy, associations, chainthink, countlearn, disputesolve,
-               embedspeak, factanswer, facts, freethink, gapthink,
-               lessonreply, neurovoice, numbers, perceive, proofthink,
-               recap, reflexes, relforms, relthink, reversemind, roles,
-               sandbox, selfask, stated, synapply, synthesis, tailask,
+               embedspeak, explainreply, factanswer, facts, freethink,
+               gapthink, lessonreply, neurovoice, numbers, perceive,
+               proofthink, recap, reflexes, relforms, relthink, reversemind,
+               roles, sandbox, selfask, stated, synapply, synthesis, tailask,
                text, triples, wordsummary, whythink)
 
 # Одна ветвь реестра: (имя, функция). Функция: (фраза, состояние) ->
@@ -229,6 +229,23 @@ def _roles_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     return by_roles[0], by_roles[1], by_roles[2], "факт"
 
 
+def _explain_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Объяснение программой над знанием: «объясни X» (этап 369).
+
+    ЭТАП 369 (задача «новый род — программы над знанием», шаг 5 —
+    монтаж; живая проба ДО кода — tools/probe369_before.py): ветвь
+    стоит РЕЖЕ «вопрос по ролям» — «объясни X» — вопрос её головного
+    глагола, и рождённая программой ответ главнее генерического
+    класса ролей; программы нет — ветвь молчит, роли отвечают,
+    как всегда. Состав мышления — данные: ветвь в реестре, не
+    в мышлении (прецедент этапа 247).
+    """
+    explained = explainreply.reply(phrase, state)
+    if explained is None:
+        return None
+    return explained[0], explained[1], explained[2], "факт"
+
+
 def _similar_lesson_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Урок с опечаткой: 1–2 правки Левенштейна (этап 11)."""
     similar = state.lessons.lookup_similar(phrase)
@@ -406,6 +423,7 @@ BRANCHES: List[Branch] = [
     ("доказательство", _proof_branch),
     ("свободное почему", _why_free_branch),
     ("свободное докажи", _proof_free_branch),
+    ("объяснение", _explain_branch),
     ("вопрос по ролям", _roles_branch),
     ("похожий урок", _similar_lesson_branch),
     ("урок по форме", _lesson_form_branch),
