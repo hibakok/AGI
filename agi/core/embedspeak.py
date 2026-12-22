@@ -197,6 +197,12 @@ def generate(context: List[str], state: AppState) -> List[str]:
     # беглая гласная ловится стволом). Честность та же, что у эха
     # контекста: порождение не повторяет ни то, что спросили,
     # ни то, что уже сказало.
+    # ЭТАП 365 (проба 365, находка ДО правки): docstring этапа 209
+    # обещал «корнем И стволом», код звал ТОЛЬКО корень (alike) —
+    # беглая гласная и ё/е формы вопроса звучали догадкой. Код
+    # приведён к обещанию: sibling (ствол) — вторая попытка, как
+    # у сверки догадок и резолва (одна валюта сличения на все
+    # ворота порождения).
     used_forms = set(context)
     while len(guessed) < cap:
         # Этап 230 (ревизия 34 — субъектная встреча): список
@@ -229,6 +235,7 @@ def generate(context: List[str], state: AppState) -> List[str]:
                  for word in pool
                  if word not in used
                  and not any(morph.alike(word, spoken)
+                             or morph.sibling(word, spoken)
                              for spoken in used_forms)
                  and embedvoice.voice_words(model, word)]
         if not fresh:
