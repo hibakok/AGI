@@ -100,6 +100,15 @@ from typing import Callable, List, Optional, Tuple
 
 from . import triples
 
+# Потолок глубины вывода (ЭТАП 386): сколько этажей троек спускает
+# запрос «вывод» (derived_any). Две страховки в одном числе: (1)
+# петли тройками («а это б» + «б это а») не крутятся вечно —
+# спуск обрезан потолком; (2) время подгонки остаётся мгновенным
+# на любой памяти. Живой материал сессии — три этажа; потолок
+# с запасом, число НЕ заморожено доктриной: растёт материалом
+# живых проб (как GROW_CAP у нейро-модели, прецедент 357).
+DERIVED_MAX = 6
+
 
 def class_of(subject: str, state) -> Optional[str]:
     """Класс предмета: значение тройки «X это Y» / None.
@@ -253,12 +262,47 @@ def derived_class(subject: str, state) -> Optional[str]:
     молчал вовсе (сцена В). Второго этажа нет (у класса нет своей
     тройки) — None: вывод не выдумывается (доктрина 372 «молчать,
     не лгать»), предмет без тройки — тоже None (пустой предмет
-    честно пуст).
+    честно пуст). ЭТАП 386 (рана глубины — замер tools/
+    probe386_before.py, сцена А): живая речь ходит ГЛУБЖЕ двух
+    этажей, а запрос видел только второй; теперь валюта —
+    derived_any (спуск до depth этажей), derived_class —
+    обёртка прежних двух этажей.
     """
-    first = class_of(subject, state)
-    if first is None:
-        return None
-    return class_of(first, state)
+    return derived_any(subject, state, depth=2)
+
+
+def derived_any(subject: str, state,
+                depth: int = DERIVED_MAX) -> Optional[str]:
+    """Класс предмета ВЫВОДОМ ГЛУБИНЫ: str / None (этап 386).
+
+    «кит», depth 3 -> «животное»: спуск по лестнице троек (тройка
+    за тройкой, каждая — точка правды triples.lookup) — НЕ глубже
+    depth шагов; лестница КОНЧИЛАСЬ раньше — ЧЕСТНЫЙ КОНЕЦ:
+    последний выведенный класс (живая глубина — свойство данных,
+    не константа: у «млекопитающего» тройки нет — конец на
+    «животное»). Глубже идти нельзя — вывод не выдумывается
+    (доктрина 372 «молчать, не лгать»); петля тройками («а это
+    б» + «б это а») обрезана потолком depth. Тройки нет вовсе —
+    None: пустой предмет честно пуст (не выдумывать). ЭТАП 384
+    звал два этажа подряд (derived_class — обёртка той валюты,
+    побитово прежняя); ЭТАП 386 — depth шагов одной петлёй:
+    живая речь ходит глубже второго этажа (замер — tools/
+    probe386_before.py, сцена А: пример с третьим этажом
+    умирал на подгонке, род молчал при живом выводимом знании).
+    """
+    word = (subject or "").strip()
+    if not word or depth < 2:
+        return None  # вывод — минимум ДВА этажа (класс класса)
+    descended = 0
+    for _step in range(depth):
+        found = triples.lookup(state.memory, word)
+        if found is None:
+            break  # конец лестницы — честный конец, не пустота
+        word = found[1]
+        descended += 1
+    if descended < 2:
+        return None  # один этаж — это прямой класс («класс»), не вывод
+    return word
 
 
 def relative_form(subject: str, state) -> Optional[str]:
@@ -312,7 +356,7 @@ QUERIES: List[Tuple[str, Callable[[str, "object"], Optional[str]]]] = [
     ("класс", class_of),
     ("связь-объект", link_object),
     ("свойство", property_of),
-    ("вывод", derived_class),
+    ("вывод", derived_any),
     ("род-форма", relative_form),
 ]
 
