@@ -209,6 +209,29 @@ def report_tier(args: argparse.Namespace, modules: list,
     return "\n".join(lines)
 
 
+def _counter_whole() -> None:
+    """Страховка счётчика: checklib — ОДИН экземпляр (этап 375).
+
+    Тихая зелёная ложь счётчика (живая проба — tools/probe375_before.py):
+    «checklib» и «tools.checklib» жили ДВУМЯ экземплярами, итог
+    «N/N пройдено» не видел проверок вторых (17 модулей этапов —
+    их FAIL не ронял ни локальный итог, ни CI). Лечение — алиас
+    в самом checklib; страховка здесь: машина итога ОТКАЗЫВАЕТСЯ
+    работать с разорванным счётчиком (громкий отказ, код 2 —
+    тихая ложь не имеет права возвращаться).
+    """
+    import importlib
+    import sys
+
+    import checklib
+    packed = importlib.import_module("tools.checklib")
+    if checklib is not packed:
+        print("ОТКАЗ: счётчик разорван — два экземпляра checklib "
+              "(checklib и tools.checklib); итог не видит проверок "
+              "этапов (этап 375, проба 375).")
+        sys.exit(2)
+
+
 def main(argv=None) -> int:
     """Запускает ярус проверок и печатает честный итог."""
     args = parse_args(argv)
@@ -226,6 +249,7 @@ def main(argv=None) -> int:
         except (KeyError, ValueError) as miss:
             print("ОТКАЗ: " + str(miss))
             return 2
+    _counter_whole()
     started = time.monotonic()
     print("Проверка репозитория: " + str(ROOT) + "\n")
     data_folder = isolated_data_dir()
