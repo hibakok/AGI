@@ -25,7 +25,8 @@ from typing import Optional, Tuple
 from . import (analogy, associations, chainthink, countlearn, disputesolve,
                embedspeak, explainreply, factanswer, facts, freethink,
                gapthink, lessonreply, neurovoice, numbers, opinionbranch,
-               perceive, proofthink, recap, reflexes, relforms, relthink,
+               perceive, proofthink, recap, recurspeak, reflexes, relforms,
+               relthink,
                reversemind, roles, sandbox, selfask, stated, synapply,
                synthesis, tailask, text, triples, wordsummary, whythink)
 
@@ -367,6 +368,31 @@ def _symbolic_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     ворота и свёрка — один протокол догадок (embedspeak.guess).
     """
     spoken = neurovoice.reply(phrase, state)
+    if spoken is None:
+        return None
+    return spoken[0], spoken[1], spoken[2], "нейро-генерация"
+
+
+def _recurrent_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Порождение из состояния: связка слов рекуррентного субстрата
+    (ЭТАП 395 — шаг 7 задачи «рекуррентный субстрат», монтаж
+    порождения из состояния; живая проба ДО кода — tools/
+    probe395_before.py, сцены А–Г).
+
+    Фронт планов части 11 (столп «Самоулучшение структуры»):
+    субстрат (этапы 387–393) предсказывал хвостовую правду
+    с первой встречи (проба 394), но ни одна ветвь мышления
+    его не спрашивала — вопрос «акула дышит чем» получал тишину
+    запасного ответа ПРИ ЖИВОМ foresee ['жабрами'] (рана «измеритель,
+    не разум», повторение ревизии 5). Ветвь — ПОСЛЕ связки
+    символов: иерархия дверей — иерархия встреч (слово индексов
+    главнее обобщения, обобщение главнее сходимости форм,
+    состояние — честнейшая: чужой субъект молчит, вердикт 394).
+    Ворота и свёрка — один протокол догадок (embedspeak.guess:
+    пол меры speak_floor, вопросная обвязка ASK_TAIL, эхо —
+    recurspeak.speak).
+    """
+    spoken = recurspeak.reply(phrase, state)
     if spoken is None:
         return None
     return spoken[0], spoken[1], spoken[2], "нейро-генерация"

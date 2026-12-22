@@ -65,7 +65,8 @@ from .skillbranch import (  # гигиена этапа 379: обёртки — 
     _fact_branch, _form_branch, _form_phrase_branch, _gap_branch,
     _inherit_branch, _lesson_branch, _lesson_form_branch, _opinion_branch,
     _perceive_branch,
-    _proof_branch, _proof_free_branch, _recap_branch, _reflex_branch,
+    _proof_branch, _proof_free_branch, _recap_branch,
+    _recurrent_branch, _reflex_branch,
     _relforms_branch, _relthink_branch, _reverse_branch,
     _reverse_lookup_branch, _roles_branch, _rule_branch, _sandbox_branch,
     _similar_lesson_branch, _spoken_branch, _stated_branch, _summary_branch,
@@ -117,6 +118,11 @@ BRANCHES: List[Branch] = [
     ("смысл по опыту", _associations_branch),
     ("порождение", _spoken_branch),
     ("порождение символами", _symbolic_branch),
+    # ЭТАП 395 (шаг 7 задачи «рекуррентный субстрат»): третья
+    # дверь порождения — связка слов ИЗ СОСТОЯНИЯ рекуррентного
+    # субстрата (правда хвоста с первой встречи — за обеими
+    # прежними дверьми: иерархия встреч).
+    ("порождение из состояния", _recurrent_branch),
 ]
 
 

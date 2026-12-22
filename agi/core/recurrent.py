@@ -279,13 +279,21 @@ class Recurrent(Storage):
         контекста кандидатом собственного прогноза не живёт):
         слово, ТОЛЬКО ЧТО виденное окном, из кандидатов исключается
         — иначе мост повторяющейся формы («около», «утром») звучал
-        прогнозом самого себя. Пустой контекст или нет продолжений
+        прогнозом самого себя. ЭТАП 395 (голос субстрата, находка
+        В пробы 395): вопросная обвязка срезается из КАНДИДАТОВ
+        (ASK_TAIL — ОДНО место на все двери, neurovoice: спрос —
+        не смысл; вопрос «акула дышит чем» слышался целиком
+        по праву ревизии 33, но кандидатом «чем» убивал правду
+        хвоста замером). Пустой контекст или нет продолжений
         — пустой список: честное молчание.
         """
+        from . import neurovoice  # лениво: ASK_TAIL — одно место
+
         votes: Dict[str, float] = {}
         for word in context:
             for other in self._follows.get(word, {}):
-                if other in votes or other in context:
+                if other in votes or other in context \
+                        or other in neurovoice.ASK_TAIL:
                     continue
                 row = self._e_out[self._vocab[other]]
                 votes[other] = sum(one * two for one, two
