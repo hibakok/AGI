@@ -54,7 +54,12 @@ PLACEHOLDER|None (None — слот), запросы — (имя запроса,
 - fit(pairs, state) -> программа / None — выровнять примеры
   (explainalign) и подогнать запросы: None — границы честности
   (мало примеров, длины разные, слот без запроса, воспроизведение
-  не сошлось);
+  не сошлось); ЭТАП 373: сначала пробует ЦЕЛЫЙ склад, при отказе —
+  СОВМЕСТИМЫЕ ПОДГРУППЫ (группы склада: свежие пары главнее,
+  сиротская пара не убивает род — она просто вне группы);
+- group(pairs) -> [подгруппы] — разбиение склада на максимальные
+  подгруппы одной ДЛИНЫ слов (этап 373: выравнивание требует равных
+  длин — подгруппы кандидаты совместимости);
 - apply(программа, subject, state) -> str / None — составить ответ
   о предмете: слоты — запросами к знанию, PLACEHOLDER — словом
   спрашиваемого; None — знание о предмете пусто (не выдумывать:
@@ -94,7 +99,30 @@ def fit(pairs: List[Tuple[str, str]],
     слот-связь подгоняется запросом с глаголом скелета ПЕРЕД
     слотом (link_object_verb), слоты-класс/свойство — без глагола;
     воспроизведение проверяет пару (имя, глагол) целиком.
+    ЭТАП 373 (рана пробы 373: сиротская пара убивала род —
+    «объясни кит = зверь что дышит лёгкими» + «объясни сказка =
+    …» иной длины давали fit None ВСЕГО склада, и «объясни кит»
+    молчал при живой программе): fit пробует ЦЕЛЫЙ склад, при
+    отказе — СОВМЕСТИМЫЕ подгруппы (группы одной длины слов,
+    свежие пары главнее — порядок склада): программа живёт
+    на своей группе, сиротская пара просто вне её. Честность
+    гейтов (а)/(б) НЕ меняется: программа обязана воспроизводить
+    ВСЕ примеры СВОЕЙ группы.
     """
+    whole = _fit_group(pairs, state)
+    if whole is not None:
+        return whole
+    for chunk in _chunks(pairs):
+        fitted = _fit_group(chunk, state)
+        if fitted is not None:
+            return fitted
+    return None
+
+
+def _fit_group(pairs: List[Tuple[str, str]],
+               state) -> Optional[Program]:
+    """Собрать программу из ОДНОЙ группы примеров: (скелет,
+    запросы) / None — прежняя валюта fit (до этапа 373)."""
     aligned = explainalign.align(pairs)
     if aligned is None:
         return None
@@ -111,6 +139,31 @@ def fit(pairs: List[Tuple[str, str]],
     if not reproduce(program, pairs, state):
         return None  # (а): примеры решают истину
     return program
+
+
+def _chunks(pairs: List[Tuple[str, str]]) -> List[List[Tuple[str, str]]]:
+    """Подгруппы склада — кандидаты совместимости: [[пары], …].
+
+    Разбиение — по ДЛИНЕ слов примеров (выравнивание требует
+    равных длин: разная длина — несовместимость по построению),
+    внутри длины — свежие пары главнее (склад растёт в конец —
+    старшие индексы свежее; сиротская пара уходит последней).
+    Порядок подгрупп — от самых СВЕЖИХ к старым: живая речь
+    человека свежее давнего материала; подгруппы короче
+    MIN_PAIRS не кандидаты (один пример — не закономерность).
+    """
+    from . import explainalign
+
+    by_len: dict = {}
+    for pair in pairs:
+        by_len.setdefault(len(pair[1].split()), []).append(pair)
+    chunks: List[List[Tuple[str, str]]] = []
+    for length in sorted(by_len, reverse=True):
+        group = by_len[length]
+        if len(group) < explainalign.MIN_PAIRS:
+            continue
+        chunks.append(group)
+    return chunks
 
 
 def _slot_verb(skeleton: Skeleton, slot_index: int) -> Optional[str]:
@@ -159,6 +212,26 @@ def _fit_slot(subjects: List[str], values: List[str],
                for subject, value in zip(subjects, values)):
             return name
     return None
+
+
+def fit_pairs(pairs: List[Tuple[str, str]], state) -> int:
+    """Сколько пар реально держат программу: int (этап 373).
+
+    fit может собрать программу на ПОДГРУППЕ склада (сиротская
+    пара вне группы); кирпичик возвращает размер МАТЕРИАЛА
+    программы — пар, на которых она собрана. Целый склад сошёлся —
+    размер склада; подгруппа — размер подгруппы; программы нет —
+    ноль. Причина ответа (explainreply) называет это число:
+    человек видит материал программы, а не шум склада.
+    Одно место правды: fit и fit_pairs зовут один _fit_group /
+    _chunks — числа не разъезжаются.
+    """
+    if _fit_group(pairs, state) is not None:
+        return len(pairs)
+    for chunk in _chunks(pairs):
+        if _fit_group(chunk, state) is not None:
+            return len(chunk)
+    return 0
 
 
 def _value(name: str, subject: str, verb: Optional[str],

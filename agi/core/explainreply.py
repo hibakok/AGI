@@ -97,6 +97,11 @@ def reply(phrase: str,
     if answer is None:
         return None
     _skeleton, queries = program
+    # ЭТАП 373: fit может собрать программу на ПОДГРУППЕ склада
+    # (сиротская пара вне группы); причина называет размер ГРУППЫ
+    # (fit_pair_count), не всего склада — человек видит материал
+    # программы, а не шум склада.
+    used = explainmake.fit_pairs(list(state.explain.items()), state)
     # ЭТАП 372: запросы — пары (имя, глагол); причина называет слоты
     # с глаголом («связь-объект/дышит») — различение связей видно
     # человеку и статистике методов честной строкой.
@@ -107,9 +112,8 @@ def reply(phrase: str,
             "примеров ({} {}, каждый слот — запрос к знанию) — вывод "
             "из знания, не дословный факт.".format(
                 subject, answer,
-                len(state.explain.items()),
-                "примера" if len(state.explain.items()) < 5
-                else "примеров"),
+                used,
+                "примера" if used < 5 else "примеров"),
             "объяснение: программа из {} примеров (слоты: {})"
-            .format(len(state.explain.items()), named),
+            .format(used, named),
             "скорее уверен")

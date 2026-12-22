@@ -33,10 +33,11 @@ explore366_forms.py). Причина щели — по КОДУ: голова п
   (synparse: предмет до двоеточия, пары после) — её форма, её род
   (замер explore366_forms.py, сцена Е: synteach отвечает «мало
   примеров» — поведение обязано остаться);
-- «=» в теле РОВНО ОДИН и обе стороны пары непусты: пример v1 —
-  одна пара «X = Y»; пачка пар одной фразой («объясни кит = зверь,
-  тюлень = зверь» — живая форма человека, сегодня запасной ответ)
-  — материал будущей пробы, честно не узнаётся;
+- «=» в теле ЕСТЬ и обе стороны каждой пары непусты: пример —
+  одна пара «X = Y» или ПАЧКА пар через запятые (этап 373,
+  фронт (1б) планов: «объясни кит = зверь, акула = рыба» — живая
+  форма человека одной репликой; до этапа пачка умирала запасным
+  ответом — замер probe373_before.py, сцена В);
 - фраза — не вопрос («?»): вопрос объяснения («объясни кит»)
   остаётся вопросом — его отвечает ветвь ролей, как всегда.
 
@@ -66,7 +67,7 @@ explore366_forms.py). Причина щели — по КОДУ: голова п
 from __future__ import annotations
 
 import re
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from . import requestform, roleparse, text
 
@@ -111,7 +112,13 @@ def body_of(phrase: str) -> Optional[str]:
     путём мышления (дороги учения целиком, как если бы тело
     сказали без головы; контроль — сцена Г пробы 366). None — не
     форма: нет головы «объясни», во фразе двоеточие (учёба синтеза),
-    «=» не один, сторона пары пуста или фраза — вопрос.
+    «=» нет вовсе, сторона пары пуста или фраза — вопрос.
+    ЭТАП 373 (пачка пар): «=» может быть НЕ ОДИН — тела пачки
+    режутся по парам запятыми (batch), каждое тело — своя пара
+    («объясни кит = зверь, акула = рыба»); голосовая форма
+    «объясни X = Y» прежняя — один «=» и есть одна пара
+    (гейт «ровно один» этапа 366 снят: он убивал пачку живой
+    речи человека целиком — замер probe373_before.py, сцена В).
     """
     raw = phrase or ""
     if not raw or any(mark in raw for mark in COLONS):
@@ -122,12 +129,14 @@ def body_of(phrase: str) -> Optional[str]:
     if len(words) < 2 or head_word(raw) != TEACH_HEAD:
         return None
     rest = " ".join(words[1:])
-    pair = PAIR_SPLIT.split(rest)
-    if len(pair) != 2:
-        return None
-    given, answer = pair[0].strip(), pair[1].strip()
-    if not given or not answer:
-        return None
+    if len(PAIR_SPLIT.split(rest)) < 2:
+        return None  # вообще без пары «=» — не форма учения
+    if "," not in rest and rest.count("=") != 1:
+        return None  # один пример — «=» ровно один (валюта 366)
+    for piece in rest.split(","):
+        pair = PAIR_SPLIT.split(piece.strip())
+        if len(pair) != 2 or not pair[0].strip() or not pair[1].strip():
+            return None  # кусок без двух непустых сторон — не пачка
     return rest
 
 
@@ -141,26 +150,49 @@ def example(phrase: str) -> Optional[Tuple[str, str]]:
     roleparse.is_marker). Слова примера — нормализованы (регистр
     и знаки: валюта складов, как у ключей фактов). None — не форма
     (ворота body_of) или предмет не одно слово (группа «красное
-    море» — граница v1).
+    море» — граница v1). ЭТАП 373: первая пара пачки (пример
+    пачки — все пары, кирпичик batch).
+    """
+    pairs = batch(phrase)
+    if not pairs:
+        return None
+    return pairs[0]
+
+
+def batch(phrase: str) -> List[Tuple[str, str]]:
+    """ПАЧКА пар примера учения: [(предмет, слова), …] / [] (этап 373).
+
+    «объясни кит = зверь, акула = рыба» -> [(«кит», «зверь»),
+    («акула», «рыба»)] — живая форма человека одной репликой
+    (планы фронта (1б): примеры двух предметов больше не обязаны
+    приходить в разные реплики). Каждое тело пачки — своя пара
+    с теми же воротами, что у одиночной (предмет — одно чистое
+    слово, не маркер; слова нормализованы). Пусто — не форма
+    (ворота body_of) или НИ ОДНА пара не годна: пачка честно
+    не пишется частично (полуучение — мусор склада, гейт (а)
+    требует воспроизводить ВСЕ примеры программы).
     """
     rest = body_of(phrase)
     if rest is None:
-        return None
-    given, answer = PAIR_SPLIT.split(rest)
-    subject_words = text.normalize(given).split()
-    if len(subject_words) != 1:
-        return None
-    word = subject_words[0]
-    if roleparse.is_marker(word):
-        return None
-    words = text.normalize(answer)
-    if not words:
-        return None
-    return word, words
+        return []
+    pairs: List[Tuple[str, str]] = []
+    for piece in rest.split(","):
+        given, answer = PAIR_SPLIT.split(piece.strip())
+        subject_words = text.normalize(given).split()
+        if len(subject_words) != 1:
+            return []
+        word = subject_words[0]
+        if roleparse.is_marker(word):
+            return []
+        words = text.normalize(answer)
+        if not words:
+            return []
+        pairs.append((word, words))
+    return pairs
 
 
 def heard(phrase: str, state) -> Optional[str]:
-    """Слух примера: тело + тихая запись пары в склад рода / None.
+    """Слух примера: тело + тихая запись пар в склад рода / None.
 
     Кирпичик этапа 367 (шаг 2 задачи «новый род»): форма узнаётся
     (ворота body_of), голова прячется, ТЕЛО возвращается дорогам
@@ -172,13 +204,15 @@ def heard(phrase: str, state) -> Optional[str]:
     рождения программы, не новость (прецедент тихой учёбы —
     корень тройки у nounwords, этап 364). Группа-предмет
     («объясни красное море = …») складом не пишется (граница v1),
-    но телом живёт, как всегда.
+    но телом живёт, как всегда. ЭТАП 373: пачка пар одной
+    репликой пишет КАЖДУЮ пару склада (batch; пачка из планов
+    фронта (1б) — примеры двух предметов одной репликой больше
+    не умирают запасным ответом).
     """
     body = body_of(phrase)
     if body is None:
         return None
-    pair = example(phrase)
-    if pair is not None:
+    for pair in batch(phrase):
         try:
             state.explain.note(pair[0], pair[1])
         except AttributeError:  # старое состояние без склада
