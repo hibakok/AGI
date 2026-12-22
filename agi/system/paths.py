@@ -484,13 +484,16 @@ def nounwords_path() -> Path:
     return data_dir() / "nounwords.json"
 
 
+def recurrent_path() -> Path:
+    """Файл рекуррентного субстрата: data/recurrent.json (этап 387)."""
+    return data_dir() / "recurrent.json"
+
+
 def explain_path() -> Path:
     """Файл склада примеров объяснений: data/explain.json (этап 367).
 
-    Задача «новый род — программы над знанием» (Наработки): пары
-    «предмет -> слова» из примеров-объяснений «объясни X = <слова>»
-    (слух — agi/core/explainhear.py, этап 366). Материал выравнивания
-    (скелет + слоты, agi/core/explainalign.py): примеры двух предметов,
-    сказанные в разные реплики, обязаны переживать оборот диалога.
+    Пары «предмет -> слова» из примеров-объяснений «объясни X =
+    <слова>» (слух — agi/core/explainhear.py, этап 366); материал
+    выравнивания переживает оборот диалога.
     """
     return data_dir() / "explain.json"
