@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-r"""СБОРКА ПРОГРАММЫ ОБЪЯСНЕНИЯ: подгонка и применение (этап 368).
+r"""СБОРКА ПРОГРАММЫ ОБЪЯСНЕНИЯ: подгонка и применение (этапы
+368, 372).
 
 Задача «новый род — программы над знанием» (Наработки/ЗАДАЧА_новый_
 род_программы_над_знанием.md, шаги 3–4; живая проба ДО кода — tools/
@@ -14,13 +15,25 @@ probe368_before.py: сцена А/В — «объясни X» отвечал т�
 у примеров-строк синтеза ответ — функция входа; здесь ответ —
 функция входа И СОСТОЯНИЯ.
 
+ЭТАП 372 (рана пробы 372 — слот-связь не различал ГЛАГОЛ): запросы
+программы стали ПАРАМИ (имя, глагол): для слота-связи fit хранит
+ГЛАГОЛ СКЕЛЕТА перед слотом (общее слово примеров: «зверь что
+дышит <слот>» — глагол «дышит»), и запрос связи (link_object_verb)
+берёт объект только той связи, чья глагольная голова совпала
+(точно или спряжённой формой — conjugate, прецедент 269). До этапа
+«объясни дельфин» собирал ЛОЖЬ «зверь что дышит океане»: объект
+«океане» принадлежал связи «живёт», глагол скелета был «дышит»
+(замер живым оборотом — probe372_before.py, сцена Д). Слоты-класс
+и свойство глагола не несут (пара (имя, None)) — тройка и прилагательное
+глагольной головы не имеют.
+
 ПРОГРАММА — пара (скелет, запросы): скелет — список слов|
-PLACEHOLDER|None (None — слот), запросы — имя запроса на каждый
-слот в порядке позиций. Программа — ДАННЫЕ (не код): применяется
-кирпичиком apply, переживает смену знания пересборкой — она НЕ
-ХРАНИТСЯ: fit собирает её из склада и знания при каждом вопросе
-(примеры — истина, знание — живое: устаревшая программа лгала бы
-о изменившемся знании; честность дороже кэша).
+PLACEHOLDER|None (None — слот), запросы — (имя запроса, глагол)
+на каждый слот в порядке позиций. Программа — ДАННЫЕ (не код):
+применяется кирпичиком apply, переживает смену знания пересборкой —
+она НЕ ХРАНИТСЯ: fit собирает её из склада и знания при каждом
+вопросе (примеры — истина, знание — живое: устаревшая программа
+лгала бы об изменившемся знании; честность дороже кэша).
 
 Правила честности (дословно задачи, «(а)–(г)»):
 
@@ -59,9 +72,12 @@ from typing import List, Optional, Tuple
 from . import explainalign, explainquery
 
 # Программа: (скелет, запросы) — скелет [слово|PLACEHOLDER|None],
-# запросы [имя на слот] в порядке позиций слотов.
+# запросы [(имя, глагол) на слот] в порядке позиций слотов
+# (глагол — слово скелета ПЕРЕД слотом, None у класса/свойства;
+# этап 372 — различение связей глаголом слота).
 Skeleton = List[Optional[str]]
-Program = Tuple[Skeleton, List[str]]
+Program = Tuple[Skeleton, List[Tuple[str, Optional[str]]]]
+Queries = List[Tuple[str, Optional[str]]]
 
 
 def fit(pairs: List[Tuple[str, str]],
@@ -74,39 +90,89 @@ def fit(pairs: List[Tuple[str, str]],
     ПЕРВЫЙ кандидат (explainquery.QUERIES), воспроизводящий его
     значения на ВСЕХ примерах; напоследок — воспроизведение
     примеров целиком (гейт (а)). None — любая граница честности:
-    программа не выдумывается.
+    программа не выдумывается. ЭТАП 372: подгонка с ГЛАГОЛОМ —
+    слот-связь подгоняется запросом с глаголом скелета ПЕРЕД
+    слотом (link_object_verb), слоты-класс/свойство — без глагола;
+    воспроизведение проверяет пару (имя, глагол) целиком.
     """
     aligned = explainalign.align(pairs)
     if aligned is None:
         return None
     skeleton, slots = aligned
     subjects = [pair[0] for pair in pairs]
-    queries: List[str] = []
-    for values in slots:
-        fitted = _fit_slot(subjects, values, state)
+    queries: Queries = []
+    for slot_index, values in enumerate(slots):
+        verb = _slot_verb(skeleton, slot_index)
+        fitted = _fit_slot(subjects, values, state, verb)
         if fitted is None:
             return None  # (б): слот без запроса — отказ
-        queries.append(fitted)
+        queries.append((fitted, verb))
     program = (skeleton, queries)
     if not reproduce(program, pairs, state):
         return None  # (а): примеры решают истину
     return program
 
 
+def _slot_verb(skeleton: Skeleton, slot_index: int) -> Optional[str]:
+    """Глагол скелета перед слотом: слово|None (этап 372).
+
+    Слот № i в скелете — i-я позиция None; глагол слота — ближайшее
+    слово скелета СЛЕВА (общее всем примерам по построению
+    выравнивания: «зверь что дышит <слот>» — «дышит»). Слот
+    первый, перед ним другой слот или PLACEHOLDER — глагола нет
+    (None): класс и свойство глагольной головы не требуют, а
+    предмет-подстановка разрывает связь слов (глагол через
+    подставляемое слово не тянется). Слово может быть любым
+    общим куском (союз «что», предлог «в») — различение связей
+    честно и им: скелет «живёт в <слот>» свяжет предлог.
+    """
+    seen = 0
+    before: Optional[str] = None
+    for token in skeleton:
+        if token is None:
+            if seen == slot_index:
+                return before
+            seen += 1
+            before = None  # через другой слот глагол не тянется
+            continue
+        if token == explainalign.PLACEHOLDER:
+            before = None  # подстановка предмета рвёт связь слов
+            continue
+        before = token
+    return None
+
+
 def _fit_slot(subjects: List[str], values: List[str],
-               state) -> Optional[str]:
-    """Подогнать запрос к слоту: имя запроса / None.
+              state, verb: Optional[str]) -> Optional[str]:
+    """Подогнать запрос к слоту (с глаголом): имя / None.
 
     Кандидаты перебираются в порядке explainquery.QUERIES (класс
     раньше связи — прямое знание главнее выученного). Первый
     запрос, значение которого на каждом предмете равно значению
-    слота, — победитель; ничей — None (гейт (б)).
+    слота, — победитель; ничей — None (гейт (б)). ЭТАП 372:
+    кандидат «связь-объект» подгоняется С ГЛАГОЛОМ слота
+    (link_object_verb: объект только той связи, чья голова
+    совпала — ровно та честность, что закрыла рану пробы 372).
     """
     for name, query in explainquery.QUERIES:
-        if all(query(subject, state) == value
+        if all(_value(name, subject, verb, state, query) == value
                for subject, value in zip(subjects, values)):
             return name
     return None
+
+
+def _value(name: str, subject: str, verb: Optional[str],
+           state, query) -> Optional[str]:
+    """Значение запроса о предмете (глагол слота при связи).
+
+    Кандидат «связь-объект» зовётся вербовой дорогой
+    (link_object_verb) — глагол слота решает, чей объект читать;
+    прочие кандидаты (класс, свойство) глагола не требуют —
+    глагольной головы у тройки и прилагательного нет.
+    """
+    if name == "связь-объект":
+        return explainquery.link_object_verb(subject, verb or "", state)
+    return query(subject, state)
 
 
 def apply(program: Program, subject: str,
@@ -119,6 +185,9 @@ def apply(program: Program, subject: str,
     его словом). Пустой запрос — None: знание о предмете пусто,
     программа молчит (не выдумывать — путь честного незнания
     живёт в прежних ветвях: роли скажут класс, если он есть).
+    ЭТАП 372: слот-связь читается ВЕРБОВОЙ дорогой (глагол слота
+    в программе): объект чужой связи не берётся — ложь «дельфин
+    дышит океане» закрыта различением глаголов.
     """
     skeleton, queries = program
     filled = list(skeleton)
@@ -126,7 +195,12 @@ def apply(program: Program, subject: str,
     for index, token in enumerate(filled):
         if token is not None:
             continue
-        value = explainquery.by_name(queries[slot_at])(subject, state)
+        name, verb = queries[slot_at]
+        if name == "связь-объект":
+            value = explainquery.link_object_verb(
+                subject, verb or "", state)
+        else:
+            value = explainquery.by_name(name)(subject, state)
         if value is None:
             return None
         filled[index] = value

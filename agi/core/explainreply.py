@@ -97,6 +97,12 @@ def reply(phrase: str,
     if answer is None:
         return None
     _skeleton, queries = program
+    # ЭТАП 372: запросы — пары (имя, глагол); причина называет слоты
+    # с глаголом («связь-объект/дышит») — различение связей видно
+    # человеку и статистике методов честной строкой.
+    named = ", ".join(
+        name if verb is None else "{}/{}".format(name, verb)
+        for name, verb in queries)
     return ("Про «{}»: {} — объяснение собрано программой из ваших "
             "примеров ({} {}, каждый слот — запрос к знанию) — вывод "
             "из знания, не дословный факт.".format(
@@ -105,5 +111,5 @@ def reply(phrase: str,
                 "примера" if len(state.explain.items()) < 5
                 else "примеров"),
             "объяснение: программа из {} примеров (слоты: {})"
-            .format(len(state.explain.items()), ", ".join(queries)),
+            .format(len(state.explain.items()), named),
             "скорее уверен")
