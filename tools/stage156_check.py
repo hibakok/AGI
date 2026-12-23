@@ -87,7 +87,11 @@ def check_live_turn() -> None:
     from agi.core.state import AppState
 
     state = AppState(ram=True)
-    answer = repl_turn("посчитай буквы: мир = 3, соль = 4", state)
+    # ЭТАП 400 (прецедент починки контролей этапа 398: словарь вырос,
+    # «длины слов» совпадает с «длиной» на однословных входах —
+    # различитель «мама мыла = 9» честно отличает смыслы):
+    answer = repl_turn(
+        "посчитай буквы: мир = 3, соль = 4, мама мыла = 9", state)
     ok = "НАШЛА её сама поиском" in answer
     ok = ok and "длина" in answer and "сошлись" in answer
     ok = ok and state.last_reason.startswith("мой синтезированный кирпичик")
@@ -95,7 +99,10 @@ def check_live_turn() -> None:
     computed = repl_turn("посчитай буквы: гроза", state)
     expect("синтез: найденная способность вычисляет",
            computed.strip() == "5", computed)
-    again = repl_turn("посчитай буквы: мир = 3, соль = 4", state)
+    # ЭТАП 400 (прецедент 398): повторная учёба с различителем —
+    # однословная батарея честно К=2 после роста словаря.
+    again = repl_turn(
+        "посчитай буквы: мир = 3, соль = 4, мама мыла = 9", state)
     expect("синтез: повторная учёба — «уже есть»",
            "уже есть" in again, again[:80])
     # Композиция глубины 2 живым оборотом.
@@ -144,7 +151,9 @@ def check_restart() -> None:
     try:
         os.environ["AGI_DATA"] = str(root)
         first = AppState(ram=False)
-        repl_turn("посчитай буквы: мир = 3, соль = 4", first)
+        # ЭТАП 400 (прецедент 398): различитель «мама мыла = 9»
+        # (новый «длины слов» совпадает с «длиной» на однословных).
+        repl_turn("посчитай буквы: мир = 3, соль = 4, мама мыла = 9", first)
         expect("синтез: реестр написан",
                (root / "synthesis.json").exists())
         second = AppState(ram=False)
@@ -168,8 +177,9 @@ def check_live_program() -> None:
 
     data = isolated_data_dir()
     try:
+        # ЭТАП 400 (прецедент 398): различитель в живом диалоге тоже.
         run = run_program(
-            "посчитай буквы: мир = 3, соль = 4\n"
+            "посчитай буквы: мир = 3, соль = 4, мама мыла = 9\n"
             "посчитай буквы: гроза\n"
             "выход\n")
         out = run.stdout

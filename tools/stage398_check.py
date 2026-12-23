@@ -161,8 +161,8 @@ def width_alive() -> None:
         ok = made is not None and (want is None or made == want)
         expect_398("прежняя ширина: «{}» находится".format(subject),
                    ok, "поиск -> {!r}".format(made))
-    expect_398("словарь 29 кирпичей (25 + 4 примитива)",
-               len(synbricks.BRICKS) == 29,
+    expect_398("словарь не беднее этапа 398 (>= 29 кирпичей)",
+               len(synbricks.BRICKS) >= 29,
                "кирпичей: {}".format(len(synbricks.BRICKS)))
 
 

@@ -101,7 +101,7 @@ def check_relearn() -> None:
     expect("поправка 160: первая программа найдена",
            "НАШЛА её сама поиском" in first, first[:80])
     # Опровержение: «номер буквы» на «ав» даёт 1, человек учит длине.
-    fix = repl_turn("прочитай номер: ав = 2, бав = 3", state)
+    fix = repl_turn("прочитай номер: ав = 2, бав = 3, мама мыла = 9", state)
     ok = "сняла её и НАШЛА другую поиском" in fix
     ok = ok and "Было: номер буквы — стало: длина" in fix
     expect("поправка 160: программа переучена", ok, fix[:150])
@@ -142,7 +142,7 @@ def check_registry() -> None:
         os.environ["AGI_DATA"] = str(root)
         first = AppState(ram=False)
         repl_turn("прочитай номер: а = 1, б = 2", first)
-        repl_turn("прочитай номер: ав = 2, бав = 3", first)
+        repl_turn("прочитай номер: ав = 2, бав = 3, мама мыла = 9", first)
         # Запись реестра — НОВАЯ программа (старой нет).
         import json
         data = json.loads((root / "synthesis.json").read_text(
@@ -187,7 +187,7 @@ def check_bootstrap_kept() -> None:
     # Переучивание базы НЕ трогает бутстрап-композицию: её программа
     # развёрнута в базовые кирпичи (самодостаточность этапа 158) —
     # она не сломается и не молча изменится.
-    repl_turn("прочитай номер: ав = 2, бав = 3", state)
+    repl_turn("прочитай номер: ав = 2, бав = 3, мама мыла = 9", state)
     after = repl_turn("прочитай последнюю номера: в", state)
     expect("бутстрап 160: композиция после поправки базы жива",
            after.strip() == "3", after)
@@ -210,7 +210,7 @@ def check_generational() -> None:
 
     state = AppState(ram=True)
     repl_turn("прочитай номер: а = 1, б = 2", state)
-    old = synthesis.parse("прочитай номер: ав = 2, бав = 3")
+    old = synthesis.parse("прочитай номер: ав = 2, бав = 3, мама мыла = 9")
     ok = old is not None and "прочитай номер" in state.sandbox.subjects()
     expect("генерация 160: просьба поправки разобрана", ok,
            "предмет и примеры видны")
@@ -229,7 +229,7 @@ def check_live_program() -> None:
     try:
         run = run_program(
             "прочитай номер: а = 1, б = 2\n"
-            "прочитай номер: ав = 2, бав = 3\n"
+            "прочитай номер: ав = 2, бав = 3, мама мыла = 9\n"
             "прочитай номер: ба\n"
             "выход\n")
         out = run.stdout

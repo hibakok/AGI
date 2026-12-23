@@ -361,6 +361,35 @@ def _selectors_chain(name: str) -> List[str]:
     return chain
 
 
+def _asked_unit(subject: str) -> Optional[str]:
+    """Единица просьбы предмета с маркером множества / None (ЭТАП 404).
+
+    Рана (разведка 403, проба — tools/probe404_before.py): подстрока
+    «букв» в идиоме «с большой буквы» подменяла единицу просьбы —
+    «напиши каждое слово с большой буквы» просила СЛОВА, а сверка
+    единиц урока 335 требовала СИМВОЛ в цепочке селекторов имени
+    (карта честно найдена прямой подгонкой — и отвергнута).
+    Честный критерий: маркер множества («кажд*» — каждое/каждого/
+    каждого/в каждом…) называет единицу НЕ ДАЛЕЕ двух слов после
+    себя («каждое слово», «в каждом слове», «заглавные гласные
+    каждого слова»); сверка спрашивает только её — идиомы и чужие
+    лексемы единицей не становятся. Маркера нет — прежняя подстрока
+    по всему предмету (честный поиск единицы: «посчитай буквы»
+    ищет «букв» как раньше; дверь прежних этапов побитово жива).
+    """
+    words = subject.split()
+    spots = [i for i, word in enumerate(words)
+             if word.lower().startswith("кажд")]
+    for i in spots:
+        near = words[i + 1:i + 3]
+        for word in near:
+            if word.lower().startswith("слов"):
+                return "слово"
+            if word.lower().startswith("букв"):
+                return "символ"
+    return None
+
+
 def fit_subject(subject: str,
                 examples: List[Tuple[str, str]]) -> Optional[str]:
     """Подгонка с МАТЕРИАЛОМ предмета: имя / None (честный отказ).
@@ -376,14 +405,26 @@ def fit_subject(subject: str,
     чисел честный отказ (учиться числу, которого человек не
     просил, — подмена просьбы; тело без чисел + названное число —
     тоже отказ: у имени чисел нет вовсе).
+
+    ЭТАП 404 — МАРКЕР МНОЖЕСТВА ГЛАВНЕЕ ПОДСТРОКИ: у предмета
+    с «кажд*» единица просьбы — лексема возле маркера
+    (_asked_unit); сверка спрашивает только её, идиомы
+    («с большой буквы») единицу не подменяют. Предмет без
+    маркера — прежняя подстрока UNIT_MARKS по всему предмету
+    (дверь уроков 316–335 побитово прежняя).
     """
     fitted = fit(examples)
     if fitted is None:
         return None
     chain = _selectors_chain(fitted)
-    for mark, marked in UNIT_MARKS:
-        if mark in subject and marked not in chain:
-            return None  # единица предмета не нашлась в цепочке
+    asked = _asked_unit(subject)
+    if asked is not None:
+        if asked not in chain:
+            return None  # единица у маркера не нашлась в цепочке
+    else:
+        for mark, marked in UNIT_MARKS:
+            if mark in subject and marked not in chain:
+                return None  # единица предмета не нашлась в цепочке
     import re
 
     from . import numbers

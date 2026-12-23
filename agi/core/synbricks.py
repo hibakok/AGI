@@ -53,6 +53,16 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .synparam import ParamDict  # этап 309: выученные кирпичи решаются резолвером
 
+# ЭТАП 400 (гигиена потолка, два семейства одним шагом):
+# арифметика этапа 159 — synarith.py, семейство этапа 400 —
+# synword.py (synwords.py занят семьёй «двойник слов» этапа 318);
+# словарь BRICKS держит их строками данных здесь.
+from .synarith import (_NUMBERS_EXPR, _add_brick, _div_brick, _mod_brick,
+                       _mul_brick, _sub_brick)
+from .synword import (_average_brick, _capital_brick, _even_brick,
+                       _nodigits_brick, _onlydigits_brick, _sortwords_brick,
+                       _wordfirst_brick, _wordlast_brick, _wordlens_brick)
+
 # Гласные и согласные русского языка (кирпичи «гласные»/«согласные»).
 VOWELS = "аеёиоуыэюя"
 CONSONANTS = "бвгджзйклмнпрстфхцчшщ"
@@ -186,72 +196,6 @@ def _min_brick(value: str) -> Optional[str]:
     return str(min(numbers)) if numbers else None
 
 
-# ---- семейство арифметики (этап 159: числа — ДЕЙСТВИЯ, не только ----
-# ---- признаки; вход — числа-слова, ответ — число-строка)        ----
-
-# Общий кирпичик разбора: числа входа одним выражением (для лямбд
-# сборки — тот же список в каждом коде; живые функции зовут
-# _numbers_of, коды повторяют выражение — паритет до буквы на пробах
-# держит проверка этапа).
-_NUMBERS_EXPR = "[int(w) for w in value.split() if w.isdigit()]"
-
-
-def _numbers_of(value: str) -> Optional[List[int]]:
-    """Числа входа как список: [2, 3] / None (этап 159).
-
-    Общий кирпичик семейства арифметики (как VOWELS у гласных):
-    «2 3» -> [2, 3], «кот 7» -> [7], «мир» -> None. Каждое число —
-    целое слово из цифр; нецелые и отрицательные записи честно
-    неприменимы (не выдумывать результат).
-    """
-    numbers = [int(word) for word in value.split() if word.isdigit()]
-    return numbers or None
-
-
-def _add_brick(value: str) -> Optional[str]:
-    """Кирпич суммы: сложить все числа входа («2 3» -> «5»)."""
-    numbers = _numbers_of(value)
-    return str(sum(numbers)) if numbers else None
-
-
-def _sub_brick(value: str) -> Optional[str]:
-    """Кирпич разности: из первого вычесть сумму остальных («10 4» -> «6»)."""
-    numbers = _numbers_of(value)
-    return str(numbers[0] - sum(numbers[1:])) if numbers else None
-
-
-def _mul_brick(value: str) -> Optional[str]:
-    """Кирпич произведения: перемножить все числа входа («2 3» -> «6»)."""
-    numbers = _numbers_of(value)
-    if not numbers:
-        return None
-    result = 1
-    for one in numbers:
-        result *= one
-    return str(result)
-
-
-def _div_brick(value: str) -> Optional[str]:
-    """Кирпич частного: первое число нацело на второе («12 3» -> «4»).
-
-    Деление на ноль и одно число без пары — неприменимость (None):
-    кирпич не выдумывает результат. Целочисленное деление — та же
-    валюта, что у примеров «12 3 = 4» (не «4.0»).
-    """
-    numbers = _numbers_of(value)
-    if not numbers or len(numbers) < 2 or numbers[1] == 0:
-        return None
-    return str(numbers[0] // numbers[1])
-
-
-def _mod_brick(value: str) -> Optional[str]:
-    """Кирпич остатка: первое по модулю второго («7 3» -> «1»)."""
-    numbers = _numbers_of(value)
-    if not numbers or len(numbers) < 2 or numbers[1] == 0:
-        return None
-    return str(numbers[0] % numbers[1])
-
-
 # ---- семейство предикатов (этап 162: суждение об входе, ----
 # ---- «вход = да/нет»; первый кирпич-условие для ветвления) ----
 
@@ -377,6 +321,48 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
     "повтор": (
         _twice_brick,
         "lambda value: value + value if value else None"),
+    # ЭТАП 400 (ШАГ 3 той же задачи, разведка probe399w; функции —
+    # agi/core/synword.py: гигиена потолка 500, прецедент embedparts
+    # 208 — словарь один, строки данных здесь, функции в семействе).
+    "первое слово": (
+        _wordfirst_brick,
+        "lambda value: value.split()[0] "
+        "if value.split() else None"),
+    "последнее слово": (
+        _wordlast_brick,
+        "lambda value: value.split()[-1] "
+        "if value.split() else None"),
+    "длины слов": (
+        _wordlens_brick,
+        'lambda value: (lambda ws: " ".join(str(len(w)) for w in ws) '
+        "if ws else None)({})".format(_WORDS_EXPR)),
+    "только цифры": (
+        _onlydigits_brick,
+        'lambda value: "".join(ch for ch in value if ch.isdigit()) '
+        "or None"),
+    "без цифр": (
+        _nodigits_brick,
+        'lambda value: "".join(ch for ch in value '
+        "if not ch.isdigit()) or None"),
+    "с большой буквы": (
+        _capital_brick,
+        "lambda value: value[:1].upper() + value[1:] "
+        "if value and value[:1].upper() != value[:1] else None"),
+    "среднее чисел": (
+        _average_brick,
+        "lambda value: (lambda ns: str(sum(ns) // len(ns)) "
+        "if ns else None)({})".format(_NUMBERS_EXPR)),
+    "чётное число": (
+        _even_brick,
+        'lambda value: (lambda ns: "да" if ns and ns[0] % 2 == 0 '
+        'else ("нет" if ns else None))({})'.format(_NUMBERS_EXPR)),
+    # ЭТАП 405 (разведка probe403_before, сцена Б; функции —
+    # agi/core/synword.py, прецедент этапа 400: строка данных здесь,
+    # функция в семействе).
+    "буквы по алфавиту в словах": (
+        _sortwords_brick,
+        'lambda value: (lambda ws: " ".join("".join(sorted(w)) '
+        "for w in ws) if ws else None)({})".format(_WORDS_EXPR)),
     # Этап 157 — числа, списки, сравнения (зонт уровня 9).
     "сумма цифр": (
         _digitsum_brick,
@@ -409,14 +395,8 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
         "lambda value: str(min(int(word) for word in value.split() "
         "if word.isdigit())) if any(word.isdigit() "
         "for word in value.split()) else None"),
-    # Этап 159 — семейство арифметики (зонт уровня 9 «Глобальных
-    # планов», разрыв 4 разбора: кирпичи синтеза не умели числа-
-    # ДЕЙСТВИЯ). Вход — числа-слова, ответ — число-строка; без чисел,
-    # без пары (частное/остаток) и при делении на ноль — честный None.
-    # Код — ОДНО выражение (протокол лямбд этапа 156: проверка паритета
-    # исполняет код режимом eval); общий разбор чисел — выражение
-    # _NUMBERS_EXPR, живые функции зовут _numbers_of — паритет до
-    # буквы на пробах держит проверка этапа.
+    # Этап 159 — семейство арифметики (функции — agi/core/
+    # synarith.py, гигиена этапа 400: словарь один, строки здесь):
     "сумма чисел": (
         _add_brick,
         "lambda value: (lambda ns: str(sum(ns)) if ns else None)"
