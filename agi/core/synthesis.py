@@ -329,26 +329,18 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         return synteach.reply(phrase, state)
     subject, examples = parsed
     # Этап 160 — переучивание поправкой: принятая способность
-    # проверяется на НОВЫХ примерах ДО ответа «уже есть». Прежняя
-    # программа, не воспроизводящая примеры, — опровергнута (прецедент
-    # отката вывода при «неправда», этап 50): способность снимается
-    # и ищется заново по ВСЕМ примерам — старым из реестра не верим,
-    # верим только тем, что человек назвал сейчас (его примеры —
-    # единственная правда синтеза). Поправок не было (программа
-    # воспроизводит новые примеры) — прежнее честное «уже есть».
-    old_program = state.sandbox.program_of(subject) \
-        if subject in state.sandbox.subjects() else None
-    if old_program is not None and any(
-            _apply(old_program, given) != expected
-            for given, expected in examples):
-        state.sandbox.unmake(subject)
-        _forget(state, subject)
-    if subject in state.sandbox.subjects():
-        return ("Способность «{}» у меня уже есть — я нашла её раньше "
-                "поиском по примерам. Спросите «{}: {}» — вычислю "
-                "программой.".format(subject, subject, examples[0][0]),
-                "синтез: способность уже принята ({})".format(subject),
-                "уверен")
+    # проверяется на НОВЫХ примерах ДО ответа «уже есть»; ЭТАП 414
+    # перевернул порядок (рана молчаливой смерти — tools/
+    # probe414_before.py: снятие ДО поиска убивало умение, когда
+    # новая батарея не ищется): снятие — ТОЛЬКО в точке смены
+    # найденным (внизу reply), отказ зовёт synreply.keep_old.
+    # Кирпичики переучивания (флаг, «уже есть») — synreply.py.
+    from . import synreply
+
+    old_program, relearned, already = synreply.relearn(
+        state, subject, examples)
+    if already is not None:
+        return already
     # ЭТАП 399 — ГЕЙТ РАЗНООБРАЗИЯ ПРИМЕРОВ (рана 4 замера пробы 398
     # из задачи «программа пишет программы»; живые пробы ДО кода —
     # tools/probe399_before.py / probe399b_before.py): батарея,
@@ -366,57 +358,22 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     gate = syngate.reply(subject, examples, state)
     if gate is not None:
         return gate
-    relearned = old_program is not None
+    # relearned вычислен выше (до «уже есть»): НОВЫЕ примеры
+    # опровергают принятую программу — путь переучивания жив;
+    # сами старые записи снимет ТОЧКА МОНТАЖА (смена найденным,
+    # не смерть молча — этап 414).
     vocab = vocabulary(state)
-    # ЭТАП 401 — ПОРЯДОК ДВЕРЕЙ: поиск ГЛАВНЕЕ подгонки (рана
-    # порядка, замер — tools/probe401_before.py: вырожденная
-    # семейная карта «первые слова → замени Б на Р» глушала правду
-    # бутстрапа, ложь жила в обороте: «банан» -> «Р»). Семейная
-    # подгонка — ДОСТРОЙКА словаря, не замена поиска: сначала
-    # честный search (врождённые + бутстрап), затем деревья,
-    # и лишь когда оба молчат — семьи достраивают словарь и поиск
-    # повторяется. ИНВАРИАНТ: сильнейший движок перебора не
-    # проигрывает слабейшей подгонке порядком вызова.
-    program = search(examples, vocab)
+    # ДВЕРИ ПОИСКА (гигиена этапа 413, прецедент synreply 399:
+    # synthesis.py упёрся в потолок) — agi/core/syndoors.py:
+    # линейный поиск → деревья (+ гейт одиночной стороны 413)
+    # → семейная достройка → деревья снова. Порядок этапа 401
+    # жив там (инвариант: перебор не проигрывает подгонке);
+    # cut_tree — гейт вырезал честно найденное дерево (отказ
+    # свой: synreply.refuse_tree, не общий «не нашлось»).
+    from . import syndoors
+
+    program, vocab, cut_tree = syndoors.doors(subject, examples, vocab)
     flat = flatten(program, vocab) if program is not None else None
-    if program is None:
-        # Этап 164 — ветвление: линейной программы нет, а предикат
-        # ДЕЛИТ примеры на стороны — ищется ДЕРЕВО выбора (предикат
-        # судит вход, стороны — линейные программы; бутстрап жив
-        # и здесь — предикаты врождённые + найденные).
-        from . import synbranch
-
-        program = synbranch.search(examples, vocab)
-        flat = flatten(program, vocab) if program is not None else None
-    if program is None:
-        # ЭТАП 401 (продолжение): перебор и деревья молчат —
-        # СЕМЕЙНАЯ ДОСТРОЙКА словаря (прежде жила ДО поиска —
-        # теперь честная последняя дверь: подгонённый кирпич
-        # становится именем словаря и перебор решает сам).
-        # ЭТАП 309 — подгонка параметра по примерам: подходящий
-        # параметрический кирпич («сколько букв о») входит в словарь
-        # поиска обычным именем (прецедент бутстрапа 158). ЭТАП 314:
-        # монтаж семей — РЕЕСТР synfamilies. ЭТАП 316: подгонка
-        # спрашивается С ПРЕДМЕТОМ (fit_subject) — число предмета —
-        # МАТЕРИАЛ просьбы, расхождение — честный отказ. ЭТАП 329:
-        # подгонка С ДОСТРОЙКОЙ (synfit). ЭТАП 331: подгонка ПАРОЙ —
-        # две подгонки одной фразой, обе — имена словаря поиска.
-        from . import synfamilies, synfit
-
-        fitted = synfit.fit_subject(subject, examples)
-        if fitted is not None and fitted not in vocab:
-            vocab[fitted] = synfamilies.entry(fitted)
-        paired = synfit.pair(subject, examples)
-        if paired is not None:
-            for one in paired:
-                if one not in vocab:
-                    vocab[one] = synfamilies.entry(one)
-        program = search(examples, vocab)
-        flat = flatten(program, vocab) if program is not None else None
-        if program is None:
-            program = synbranch.search(examples, vocab)
-            flat = flatten(program, vocab) \
-                if program is not None else None
     if program is not None:
         # ЭТАП 409 — ГЕЙТ ДВУХ ПРАВД (ложь композиции под семейной
         # правдой; проба — tools/probe409_before.py; детали и стык —
@@ -460,8 +417,22 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # probe312_before.py, сцена А): спрос копится ТЕМОЙ без
         # глагола — той же валютой, что реестр не-умений живой
         # просьбы (cantdo.ask_subject: одна просьба — один ключ).
+        # ЭТАП 413: гейт вырезал дерево — отказ СВОЙ (просьба ещё
+        # пары, не «не нашлось»): правда дерева не доказана, но
+        # путь к ней назван — synreply.refuse_tree.
+        if cut_tree:
+            from . import synreply
+
+            return synreply.refuse_tree(state, subject, examples, phrase)
         asked = state.cantdo.note(cantdo.ask_subject(subject) or subject)
         state.gaps.resolve(phrase)
+        # ЭТАП 414: опровергнутая прежняя программа НЕ снята (снятие
+        # — только в точке смены найденным): отказ честно называет
+        # живое прежнее умение — synreply.keep_old.
+        if relearned:
+            from . import synreply
+
+            return synreply.keep_old(subject, asked)
         return ("Я перебрала композиции своих кирпичей и подгонку "
                 "параметров (до {} шагов), но ни одна не воспроизводит "
                 "все примеры точно. Мои "
@@ -471,6 +442,15 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                     _learned_line(vocab), asked),
                 "синтез: программы не нашлось (спрос записан)",
                 "не уверен")
+    # ЭТАП 414 — точка СМЕНЫ (рана молчаливой смерти, проба —
+    # tools/probe414_before.py): новая программа прошла все
+    # гейты, сверки и проверки — только теперь опровергнутая
+    # прежняя снимается (unmake + forget) и новая занимает её
+    # место. Поиск по новой батарее молчал — прежняя ЖИВА,
+    # отказ внизу честно добавляет: прежнее умение не тронуто.
+    if relearned:
+        state.sandbox.unmake(subject)
+        _forget(state, subject)
     made = state.sandbox.make(build(subject, flat, examples), state)
     if made is None:
         return ("Я нашла программу для «{}», но мои проверки на ней не "
