@@ -367,6 +367,52 @@ class CantDo:
         return items
 
 
+def _try_apply(phrase: str, subject: str,
+               state: "object") -> Optional[Tuple[str, str, str]]:
+    """Ответ ПРИМЕНЕНИЯ живого умения к повелительной просьбе / None.
+
+    ЭТАП 416 (гигиена: один маленький кирпичик — одно правило):
+    предмет просьбы сверяется с корнями слов ПРИНЯТЫХ предметов
+    (та же валюта, что synapply.subject_of), материал — хвост
+    просьбы за пределами темы и контейнеров (synapply.material_of
+    тем же правилом). Нашлась одна тема и программа применима —
+    честный ответ применения: умение есть, «не умею» было бы
+    ложью о себе. Ни темы, ни материала, ни результата — None:
+    прежний честный путь не-умения жив (спрос копится).
+    """
+    from . import morph, synapply, text
+
+    words = text.normalize(phrase).split()
+    if len(words) < 2:
+        return None
+    found = None
+    last_theme = 0
+    for index, word in enumerate(words):
+        if index == 0:
+            continue  # голова-повеление — не тема
+        root = morph.stem(word)
+        for one in state.sandbox.subjects():
+            if root in [morph.stem(piece)
+                        for piece in one.split()]:
+                if found is not None and one != found:
+                    return None  # две темы — не угадывать
+                found, last_theme = one, index
+                break
+    if found is None:
+        return None
+    material = synapply.material_of(words, last_theme)
+    if not material or len(material.split()) > synapply.MATERIAL_CAP:
+        return None
+    result = synapply.apply(state, found, material)
+    if result is None:
+        return None
+    return ("Мой кирпичик «{}» (найден поиском), применён "
+            "к «{}»: {}.".format(found, material, result),
+            "мой кирпичик «{}»: повелительная просьба применена "
+            "к «{}»".format(found, material),
+            "уверен")
+
+
 def reply(phrase: str, state: "object") -> Optional[Tuple[str, str, str]]:
     """Честное «не умею» на просьбу способности: (текст, причина, у) / None.
 
@@ -395,6 +441,19 @@ def reply(phrase: str, state: "object") -> Optional[Tuple[str, str, str]]:
 
     if numbers.expression(phrase) is not None:
         return None
+    # ЭТАП 416 (рана лжи о себе, замер — tools/probe415_before.py, сцена
+    # Б: «посчитай гласные в слове банан» при ПРИНЯТОЙ «сколько гласных
+    # в слове» отвечало «не умею — такой способности у меня нет» —
+    # честное «не умею» становилось ЛОЖЬЮ): просьба способности
+    # повелительной головой обязана ПРОВЕРИТЬ принятые умения прежде
+    # слова «нет» — применение живёт в synapply (та же векторная
+    # и корневая сверка тем, что свободные вопросы), здесь cantdo
+    # лишь пробует применить материал просьбы. Применилось — честный
+    # ответ применения (спрос не копится: умение есть). Молчание —
+    # прежняя честная не-способность.
+    applied = _try_apply(phrase, subject, state)
+    if applied is not None:
+        return applied
     asked = state.cantdo.note(subject)
     state.gaps.resolve(phrase)
     # Глагол просьбы остаётся глаголом в честном ответе о себе:
