@@ -62,8 +62,8 @@ from .synarith import (_NUMBERS_EXPR, _add_brick, _div_brick, _mod_brick,
 from .synword import (_average_brick, _capital_brick, _countupper_brick,
                        _even_brick, _letters_brick, _meanlen_brick,
                        _nodigits_brick, _onlydigits_brick, _onlyupper_brick,
-                       _sortwords_brick, _swapfirst_brick, _wordfirst_brick,
-                       _wordlast_brick, _wordlens_brick)
+                       _parity_brick, _sortwords_brick, _swapfirst_brick,
+                       _wordfirst_brick, _wordlast_brick, _wordlens_brick)
 
 # Гласные и согласные русского языка (кирпичи «гласные»/«согласные»).
 VOWELS = "аеёиоуыэюя"
@@ -392,6 +392,16 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
         _meanlen_brick,
         "lambda value: (lambda ws: str(sum(len(w) for w in ws) "
         "// len(ws)) if ws else None)({})".format(_WORDS_EXPR)),
+    # ЭТАП 411 (разведка probe411_before, молчания probe410/406;
+    # функция — agi/core/synword.py, прецедент этапов 400/405/407:
+    # строка данных здесь, функция в семействе). Чётность СЛОВОМ:
+    # «чётное или нечётное число букв: дом = нечёт, море = чёт»
+    # — валюта «да/нет» предиката 400 не переводится в «чёт/
+    # нечёт» ни одной композицией; словарь растёт строкой данных.
+    "чёт или нечёт": (
+        _parity_brick,
+        'lambda value: "чёт" if value and len(value) % 2 == 0 '
+        "else (\"нечёт\" if value else None)"),
     # Этап 157 — числа, списки, сравнения (зонт уровня 9).
     "сумма цифр": (
         _digitsum_brick,

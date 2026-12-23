@@ -264,37 +264,17 @@ def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
 
 
 def _noun_request(head: str, body: str) -> bool:
-    """Голова-существительное с парами — просьба? True / False (этап 406).
+    """Голова-существительное/вопросная с парами — просьба? True / False.
 
-    Три признака сразу (без единого — не просьба, parse молчит):
-    (1) двоеточие уже разделено вызывающим кодом (head/body здесь);
-    (2) в хвосте после двоеточия — МАТЕРИАЛ ПАР «=»: сырой знак
-        «=» есть (хотя бы одна пара — ФОРМА записи; полнота пар
-        меряется MIN_EXAMPLES у parse, здесь — только форма);
-    (3) предмет — НЕ повествование: спрягаемого глагола в теле
-        головы нет (requestform.narrated) И голова не вопрос
-        (вопросное слово или «или» в ЛЮБОМ месте предмета —
-        вопрос не учит, а спрашивает; «сколько раз встречается
-        буква о в слове: …» живёт спросом cantdo, её учёба —
-        с повелительной головой). Голова ЖИВОЙ ветви
-        (requestform.live_head) — тоже не просьба синтеза:
-        врождённые способности не притворяются пробелом.
+    Гигиена потолка 500 строк (ЭТАП 410; прецедент — synmake 158,
+    synparse 174): врата переехали в agi/core/synrequest.py
+    (существительная голова — этап 406, вопросная — этап 410);
+    переэкспорт держит старые вызовы живыми (проверки мастерской
+    зовут synparse._noun_request как раньше).
     """
-    if "=" not in body:
-        return False
-    words = text.normalize(head).split()
-    if not words:
-        return False
-    if requestform.narrated(words):
-        return False
-    if requestform.live_head(words[0]):
-        return False
-    from . import roleparse
+    from . import synrequest
 
-    if any(word in roleparse.QUESTION_WORDS or word == "или"
-           for word in words):
-        return False
-    return True
+    return synrequest.noun_request(head, body)
 
 
 def _clean_example(raw: str, answer: bool = False) -> str:
