@@ -101,6 +101,50 @@ def _uniq_brick(value: str) -> Optional[str]:
     return "".join(dict.fromkeys(value))
 
 
+def _tail_brick(value: str) -> Optional[str]:
+    """Кирпич хвоста: вход без первого символа («брат» -> «рат»).
+
+    ЭТАП 398 (задача «программа пишет программы», замер пробы 398,
+    сцена Б): «вторая буква» была недостижима — «первый»/«последний»
+    есть, входа без первого символа не было; теперь «вторая буква»
+    — композиция «первый после хвоста» (глубина 2). Вход короче
+    двух символов — None (хвоста нет).
+    """
+    return value[1:] if len(value) > 1 else None
+
+
+def _glue_brick(value: str) -> Optional[str]:
+    """Кирпич склейки: слова входа без пробелов («мама мыла» -> «мамамыла»).
+
+    ЭТАП 398: ДВЕ естественные просьбы были недостижимы ОДНИМ
+    отсутствием — «аббревиатура» (начала есть: «первые слова» дают
+    «м м р», склейки не было) и «убери пробелы» (замер пробы 398,
+    сцена Б). Пробелов нет — None (склеивать нечего).
+    """
+    if " " not in value:
+        return None
+    return "".join(value.split()) or None
+
+
+def _wordcount_brick(value: str) -> Optional[str]:
+    """Кирпич счёта слов: число слов входа («мама мыла раму» -> «3»).
+
+    ЭТАП 398: «посчитай слова» была недостижима — «длина» считает
+    только символы (замер пробы 398, сцена Б). Слов нет — None.
+    """
+    words = _words_of(value)
+    return str(len(words)) if words else None
+
+
+def _twice_brick(value: str) -> Optional[str]:
+    """Кирпич повтора: вход дважды подряд («кот» -> «коткот»).
+
+    ЭТАП 398: «повтори дважды» была недостижима — повтора строки
+    не было вовсе (замер пробы 398, сцена Б). Пустой вход — None.
+    """
+    return value + value if value else None
+
+
 def _digitsum_brick(value: str) -> Optional[str]:
     """Кирпич цифр: сумма цифр входа («12» -> «3», «45» -> «9»)."""
     digits = [int(ch) for ch in value if ch.isdigit()]
@@ -317,6 +361,22 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
     # вхождений (sorted(set(...)) менял порядок — проверка песочницы
     # честно краснела; находка отладки этапа 156).
     "без повторов": (_uniq_brick, 'lambda value: "".join(dict.fromkeys(value))'),
+    # ЭТАП 398 (задача «программа пишет программы», замер пробы 398):
+    # четыре примитива, закрывающие ПЯТЬ естественных просьб.
+    "хвост": (
+        _tail_brick,
+        "lambda value: value[1:] if len(value) > 1 else None"),
+    "склейка": (
+        _glue_brick,
+        'lambda value: "".join(value.split()) or None '
+        'if " " in value else None'),
+    "число слов": (
+        _wordcount_brick,
+        "lambda value: str(len(value.split())) "
+        "if value.split() else None"),
+    "повтор": (
+        _twice_brick,
+        "lambda value: value + value if value else None"),
     # Этап 157 — числа, списки, сравнения (зонт уровня 9).
     "сумма цифр": (
         _digitsum_brick,

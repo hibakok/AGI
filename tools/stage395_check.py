@@ -76,9 +76,17 @@ def _teach_state(cycles: int) -> AppState:
 
 
 def _prove_measure(state: AppState) -> None:
-    """Доказывает меру сверки живым протоколом note/check."""
+    """Доказывает меру сверки живым протоколом note/check.
+
+    ЭТАП 397 (правка proof-путей контролей, смысл сохранён): пол
+    одиночки связки состояния — мера СВОЕЙ двери (recur_floor,
+    вердикт 392), поэтому доказательство несёт ДВЕРЬ догадки
+    (embedguess.DOOR_STATE); до этапа примечания были общими.
+    """
+    from agi.core.embedguess import DOOR_STATE
+
     for question, truth, answer in PROVEN:
-        state.guess.note(question, [truth])
+        state.guess.note(question, [truth], door=DOOR_STATE)
         state.guess.check(question, answer)
 
 

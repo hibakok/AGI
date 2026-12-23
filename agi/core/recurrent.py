@@ -48,7 +48,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from ..system.files import PathLike
-from . import recutrain, text
+from . import morph, recutrain, text
 from .embedstop import STOP
 from .recustore import Storage
 
@@ -320,6 +320,32 @@ class Recurrent(Storage):
                 return []
         states = self._trainer.states(self, list(prefix))
         return self._rank(states[-1], prefix[-self.cand_window:])[:limit]
+
+    def resolve(self, word: str) -> Optional[str]:
+        """Слово субстрата для спрашиваемого: точное / по корню / None.
+
+        ЭТАП 396 (переворот обрезков 308/358 — хвост шага 7 задачи):
+        foresee требует ВСЕ слова хвоста в словаре, и одно
+        недосказанное слово («акул дышит чем» после урока «акула
+        дышит жабрами») глушило весь голос субстрата при живой
+        правде (замер пробы 396, сцена А: foresee(['акула','дышит'])
+        == ['жабрами'], а ['акул','дышит'] — пусто). Обрезок живой
+        речи — ФОРМА живого слова по корню (morph.alike: «акул»/
+        «акула» — один корень; «довольн»/«довольна» — тоже, замер
+        сцены Б) — и разрешается в слово словаря, как resolve
+        нейро-основы (embedwords.resolve: та же валюта — корень
+        слова, тот же порядок «точное, потом родня»). Точное
+        совпадение — само слово (известное слово не обязано
+        доказывать корень). Несколько разных кандидатов корня —
+        честное None (как form_lookup фактов: кто из них «тот
+        самый», неизвестно). Чужое слово — None: субстрат молчит
+        про то, чего не слышала (прецедент neurogen).
+        """
+        if word in self._vocab:
+            return word
+        matches = sorted(other for other in self._words
+                         if morph.alike(other, word))
+        return matches[0] if len(matches) == 1 else None
 
     # ---- честная мера ----
 

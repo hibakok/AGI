@@ -170,8 +170,11 @@ def check_generational() -> None:
     from agi.core.synbricks import BRICKS
 
     # Словарь прошлого этапа: 23 кирпича без семейства порядка слов.
+    # ЭТАП 398 добавил четыре примитива — не словарь этапа 165.
     past = {name: BRICKS[name] for name in BRICKS
-            if name not in ("слова с конца", "первые слова")}
+            if name not in ("слова с конца", "первые слова",
+                            "склейка", "число слов", "хвост",
+                            "повтор")}
     expect("генерация 165: словарь прошлого этапа — 23 кирпича",
            len(past) == 23, str(len(past)))
     reverse = synthesis.search(
@@ -253,8 +256,9 @@ def check_ceiling() -> None:
     from agi.core import synthesis
     from agi.core.synbricks import BRICKS
 
-    expect("потолок 165: словарь — 25 врождённых кирпичей",
-           len(BRICKS) == 25, str(len(BRICKS)))
+    expect("потолок 165: словарь — 29 врождённых кирпичей "
+           "(25 + четыре примитива ЭТАПА 398)",
+           len(BRICKS) == 29, str(len(BRICKS)))
     # Полный перебор уровня 3 без решения — худший случай:
     examples = [("аб", "ъъ"), ("вг", "фь")]  # нерешаемая
     start = time.monotonic()
@@ -263,7 +267,10 @@ def check_ceiling() -> None:
     expect("потолок 165: перебор уровня 3 из 25 — мгновенный",
            program is None and spent < 1.0,
            "{:.3f} с".format(spent))
-    # Покрытие потолком: 25 + 625 + 15625 = 16275 <= MAX_PROGRAMS.
+    # Покрытие потолком (ЭТАП 398: 29 кирпичей): 29 + 841 + 24389
+    # = 25269 <= MAX_PROGRAMS (потолок поднят 20000 -> 26000 тем
+    # же этапом — полный перебор уровня 3 остаётся мгновенным
+    # замером ниже, отказы остаются семантическими, не бюджетными).
     covered = sum(len(BRICKS) ** k for k in (1, 2, 3))
     expect("потолок 165: MAX_PROGRAMS покрывает уровень 3 целиком",
            covered <= synthesis.MAX_PROGRAMS,

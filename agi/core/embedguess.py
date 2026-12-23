@@ -75,7 +75,20 @@ pending.py: маленький склад фраз со своим файлом 
 - GuessModel.speak_cap() -> int — потолок длины догадки по мере;
 - GuessModel.speak_floor() -> int — минимум слов догадки по мере
   (ЭТАП 358: пол доказанной меры — одиночка живёт на меру);
+- embeddoor.DoorMeasure (примесь GuessModel, ЭТАП 397) — мера
+  ДВЕРИ «состояние»: recur_floor()/state_proven() — свой пол/
+  потолок связки состояния по СВОЕЙ свёрке (вердикт 392: чужие
+  догадки пол не открывают);
 - GuessModel.status_line() -> str — строка меры для «статуса».
+
+ЭТАП 397 (мера сверки субстрата — свой пол/потолок, вердикт 392):
+одиночка «жабрами» звучала на доказанности ЧУЖИХ догадок (замер
+сцены Г пробы 396) — теперь note несёт ДВЕРЬ догадки (door:
+DOOR_STATE у recurspeak.reply), свёрка растит счётчики СВОЕЙ
+двери, recur_floor()/state_proven() (примесь embeddoor.
+DoorMeasure — гигиена потолка 500, прецедент embedparts 208)
+читают только их; общая мера НЕ тронута (356–358 побитово),
+помеченная свёрка растит ОБЕ — свой порог, не изъятие из чужих.
 """
 from __future__ import annotations
 
@@ -85,71 +98,52 @@ from typing import Callable, Dict, List, Optional, Tuple
 from ..system import files
 from ..system.files import PathLike
 from . import morph, text
-
-# Базовый потолок догадки: догадка — не лекция, четыре слова видны сразу
-# и остаются речью (то же число, что SPEAK_CAP этапа 190).
-SPEAK_BASE = 4
-
-# Потолок выросшей меры: длинная догадка разрешена только доказанной
-# мерой (GROW_TRIED сверенных догадок с долей попаданий GROW_RATE).
-SPEAK_GROWN = 6
-
-# Сколько сверенных догадок открывают рост потолка: меньше — мера ещё
-# не доказана (прецедент MEANING_MEET: одна встреча — не закономерность;
-# GROW_TRIED = 5 — «около пяти честных проб»).
-GROW_TRIED = 5
-
-# Доля попаданий, при которой потолок растёт: ниже — догадки часто мимо,
-# длинная догадка была бы шумом (число названо, как у всех констант).
-GROW_RATE = 0.6
+from .embeddoor import (  # пороги и дверь — одно место (ЭТАП 397,
+    # вынесены в embeddoor.py — гигиена потолка 500, прецедент
+    # embedparts 208; реэкспорт держит прежние вызовы без правок
+    DOOR_STATE, FLOOR_BASE, FLOOR_GROWN, GROW_RATE, GROW_TRIED,
+    SPEAK_BASE, SPEAK_GROWN, DoorMeasure)
 
 # Потолок ожиданий сверки: невыполненные ожидания устаревают, старшие
 # вытесняются (прецедент MAX_PENDING у подтверждений цепного вывода).
 MAX_WAIT = 64
 
-# ЭТАП 358 (пол доказанной меры — зеркальные пороги потолку):
-# базовый минимум слов догадки. Молодая мера — одиночка НЕ звучит:
-# у одиночки есть свой мусор — чужой субъект с известным глаголом
-# (замер пробы 358: после «акула дышит жабрами» вопрос «дельфин
-# дышит чем» порождает «жабрами» — субъект холодный, подтверждение
-# держит только глагол); минимум 2 слов глушил эту ложь и честные
-# одиночки вместе. Число — то же, что SPEAK_MIN этапа 190 до правки.
-FLOOR_BASE = 2
-
-# ЭТАП 358: минимум доказанной меры — одиночка честна, когда свёрка
-# уже доказала, что догадки попадают в правду (те же GROW_TRIED/
-# GROW_RATE, что у потолка: мера решает и сколько ГОВОРИТЬ, и может
-# ли звучать ОДНО слово — одна мера на оба порога, как pair_cap
-# и связка _cap у символьной двери этапа 357).
-FLOOR_GROWN = 1
+# Потолок ожиданий сверки: невыполненные ожидания устаревают, старшие
+# вытесняются (прецедент MAX_PENDING у подтверждений цепного вывода).
+MAX_WAIT = 64
 
 
-def _parse_wait(entry) -> Optional[Tuple[List[str], set]]:
-    """Разбор ожидания из файла: (слова догадки, корни старого) / None.
+def _parse_wait(entry) -> Optional[Tuple[List[str], set, Optional[str]]]:
+    """Разбор ожидания из файла: (слова догадки, корни старого,
+    дверь) / None.
 
-    Новый формат (этап 200) — словарь {"g": [слова догадки],
-    "k": [корни старого знания]}; старый (этап 193) — список слов
-    догадки (старого знания нет — свёрка по старым ожиданиям честно
-    считает по всему ответу, мера не рвётся обновлением). Битые
-    записи (не строки внутри, не список, не словарь) — None: мера
-    не собирает мусор.
+    Новый формат (этап 200 + дверь этапа 397) — словарь {"g":
+    [слова догадки], "k": [корни старого знания], "d": дверь};
+    "d" нет — догадка без двери (общая мера, этапы 193–396).
+    Старый (этап 193) — список слов догадки (старого знания нет —
+    свёрка по старым ожиданиям честно считает по всему ответу,
+    мера не рвётся обновлением). Битые записи (не строки внутри,
+    не список, не словарь) — None: мера не собирает мусор.
     """
     if isinstance(entry, list) \
             and all(isinstance(word, str) for word in entry):
-        return [word for word in entry if word], set()
+        return [word for word in entry if word], set(), None
     if isinstance(entry, dict):
         guessed = entry.get("g")
         known = entry.get("k")
+        door = entry.get("d")
         if isinstance(guessed, list) \
                 and all(isinstance(word, str) for word in guessed) \
                 and isinstance(known, list) \
                 and all(isinstance(word, str) for word in known):
+            if door is not None and not isinstance(door, str):
+                door = None  # битая дверь — общая мера, не мусор
             return ([word for word in guessed if word],
-                    {word for word in known if word})
+                    {word for word in known if word}, door)
     return None
 
 
-class GuessModel:
+class GuessModel(DoorMeasure):
     """Ожидания сверки догадок и счётчики меры: data/guess.json.
 
     Ожидание — «этой фразе я ответила догадкой, жду правду»: нормализо-
@@ -158,16 +152,20 @@ class GuessModel:
     гигиена старта — мышление зовут все дороги) сверяет догадку:
     слово догадки по корню в СВЕЖИХ словах ответа (за вычетом старого
     знания) — попадание. Счётчики переживают перезапуск; path=None —
-    только ОЗУ.
+    только ОЗУ. ЭТАП 397: наследует примесь DoorMeasure — счётчики
+    и пороги СВОЕЙ двери «состояние» (recur_floor/state_proven).
     """
 
     def __init__(self, path: Optional[PathLike] = None):
         """path=None — только ОЗУ (проверки); иначе — долговременная."""
         self._path = path
-        # Ожидание: фраза -> (слова догадки, корни старого знания).
-        self._wait: Dict[str, Tuple[List[str], set]] = {}
+        # Ожидание: фраза -> (слова догадки, корни старого, дверь).
+        self._wait: Dict[str, Tuple[List[str], set, Optional[str]]] = {}
         self._hits = 0
         self._tried = 0
+        # ЭТАП 397: счётчики двери «состояние» — примесью
+        # (embeddoor.DoorMeasure: свой пол/потолок субстрата).
+        self._door_init()
         # ЭТАП 359 (промах — не тишина): провод ПРИГОВОРА. Мера
         # владеет решением «догадка промахнулась», но не знает моделей
         # (изоляция слоёв: мера — над ветвями, не внутрь их). Провод
@@ -217,9 +215,10 @@ class GuessModel:
     def _load(self) -> None:
         """Чтение файла меры: тихая ошибка = пустая мера.
 
-        Формат ожидания этапа 200 — {"g": слова догадки, "k": корни
-        старого знания}; старый формат этапа 193 — список слов догадки
-        (старого знания нет, чтение честно): одна мера живёт дальше.
+        Формат ожидания этапа 200 + дверь этапа 397 — {"g": слова
+        догадки, "k": корни старого, "d": дверь}; старый формат
+        этапа 193 — список слов догадки (старого знания и двери
+        нет, чтение честно): одна мера живёт дальше.
         """
         raw = files.read_text(self._path)
         if not raw:
@@ -230,7 +229,7 @@ class GuessModel:
             return
         if not isinstance(data, dict):
             return
-        for name in ("hits", "tried"):
+        for name in ("hits", "tried", "state_hits", "state_tried"):
             value = data.get(name)
             if isinstance(value, int) and not isinstance(value, bool) \
                     and value >= 0:
@@ -238,9 +237,9 @@ class GuessModel:
         raw_wait = data.get("wait")
         if isinstance(raw_wait, dict) and len(raw_wait) <= MAX_WAIT:
             for phrase, entry in raw_wait.items():
-                guessed, known = _parse_wait(entry)
+                guessed, known, door = _parse_wait(entry)
                 if guessed is not None:
-                    self._wait[phrase] = (guessed, known)
+                    self._wait[phrase] = (guessed, known, door)
 
     def _save(self) -> None:
         """Сохранение меры; тихая ошибка не роняет ожидания."""
@@ -249,13 +248,16 @@ class GuessModel:
         files.write_text(
             self._path,
             json.dumps({"hits": self._hits, "tried": self._tried,
-                       "wait": {phrase: {"g": guessed, "k": sorted(known)}
-                                for phrase, (guessed, known)
+                       "state_hits": self._state_hits,
+                       "state_tried": self._state_tried,
+                       "wait": {phrase: {"g": guessed, "k": sorted(known),
+                                         "d": door}
+                                for phrase, (guessed, known, door)
                                 in self._wait.items()}},
                       ensure_ascii=False, sort_keys=True))
 
     def note(self, phrase: str, guessed: List[str],
-             known: str = "") -> None:
+             known: str = "", door: Optional[str] = None) -> None:
         """Звучит догадка: запомнить ожидание сверки этой фразы.
 
         Ключ — нормализованная фраза (такой же ключ у слепых зон:
@@ -269,7 +271,11 @@ class GuessModel:
         старое знание живёт корнями (morph.stem), как и вся свёрка.
         Этап 209: корни И СТВОЛЫ (morph.base) — вычесть надо обе
         стороны одного слова, иначе «тунца» догадки вычитался бы
-        стволом, но не вычитался корнем (и наоборот).
+        стволом, но не вычитался бы корнем (и наоборот).
+        ЭТАП 397: door — ДВЕРЬ догадки (DOOR_STATE у связки
+        состояния): правда, сверив её, растит счётчики СВОЕЙ двери
+        (recur_floor) — чужие догадки двери не кредитуют. Без
+        двери — общая мера (путь этапов 193–396 побитово).
         """
         if not guessed:
             return
@@ -280,7 +286,7 @@ class GuessModel:
                        for word in text.normalize(known).split() if word}
         known_stems |= {morph.base(word)
                          for word in text.normalize(known).split() if word}
-        self._wait[key] = (list(guessed), known_stems)
+        self._wait[key] = (list(guessed), known_stems, door)
         while len(self._wait) > MAX_WAIT:
             oldest = next(iter(self._wait))
             del self._wait[oldest]
@@ -320,8 +326,12 @@ class GuessModel:
             return
         if ready is not None and key not in ready:
             return  # догадка этого же оборота — сверься завтра
-        guessed, known_stems = self._wait.pop(key)
+        guessed, known_stems, door = self._wait.pop(key)
         self._tried += 1
+        # ЭТАП 397: помеченная догадка кредитует и ДВЕРЬ (свой
+        # пол/потолок — примесь DoorMeasure), и общую меру — дверь
+        # дополнительный порог своей двери, не изъятие из чужих.
+        self._door_tried(door)
         # Этап 209 (беглые гласные): догадка «тунца» и правда «тунец»
         # — одно слово живой речи, корни их НЕ сводят («тунц» против
         # «тунец»); свёрка сверяет и СТВОЛ (morph.base) — та же валюта
@@ -338,6 +348,7 @@ class GuessModel:
                   for word in guessed)
         if hit:
             self._hits += 1
+            self._door_hit(door, hit)
         else:
             self._fail(key, guessed, known_stems, stems)
         self._save()
@@ -366,11 +377,11 @@ class GuessModel:
         return embedlesson.taught(phrase, self, version, awaited)
 
     def check_entry(self, key: str, answer: str,
-                    entry: Tuple[List[str], set]) -> None:
+                    entry: Tuple[List[str], set, Optional[str]]) -> None:
         """Сверить ожидание, взятое СНИМКОМ до оборота (этап 235).
 
         Свёрка урока (embedlesson): entry — (слова догадки, корни
-        старого знания) из СНИМКА ожиданий ДО оборота урока —
+        старого знания, дверь) из СНИМКА ожиданий ДО оборота урока —
         живой словарь за оборот мог измениться (закрытие зон зовёт
         мышление, достройка перезаписывает ожидание с known=хвостом
         урока). Арифметика та же, что у check: попадание, если корень
@@ -379,13 +390,15 @@ class GuessModel:
         свёрку — мера честна и промахом. Живое ожидание снимается
         (двойного счёта нет: closing дорога больше не найдёт ключ).
 
-        ЭТАП 359: ПРОМАХ передаётся проводу fail — та же дорога,
+        ЭТАП 392+397: ПРОМАХ передаётся проводу fail — та же дорога,
         что у check (одна точка приговора на обе свёрки; попадание
-        позитивной учёбы не трогает).
+        позитивной учёбы не трогает). ЭТАП 397: дверь догадки
+        (третий элемент) кредитуется как в check.
         """
-        guessed, known_stems = entry
+        guessed, known_stems, door = entry
         self._wait.pop(key, None)
         self._tried += 1
+        self._door_tried(door)
         stems = {morph.stem(word)
                  for word in text.normalize(answer).split() if word}
         stems |= {morph.base(word)
@@ -395,6 +408,7 @@ class GuessModel:
                   for word in guessed)
         if hit:
             self._hits += 1
+            self._door_hit(door, hit)
         else:
             self._fail(key, guessed, known_stems, stems)
         self._save()
@@ -452,8 +466,9 @@ class GuessModel:
         """Сколько ожиданий сверки живёт (для «статуса» и проверок)."""
         return len(self._wait)
 
-    def waiting_keys(self) -> Dict[str, Tuple[List[str], set]]:
-        """Ждущие ожидания копией: {фраза: (слова догадки, корни старого)}.
+    def waiting_keys(self) -> Dict[str, Tuple[List[str], set, Optional[str]]]:
+        """Ждущие ожидания копией: {фраза: (слова, корни старого,
+        дверь)}.
 
         Этап 235 (сверка урока): embedlesson ищет ждущую догадку
         по корням ПРЕПОДАННОЙ фразы. Копия, не оригинал: чужая ветвь
@@ -468,12 +483,17 @@ class GuessModel:
         Доля не печатается как «качество» (как у всех мер — без
         процентов-выдумок); ожидания названы своим числом: догадки,
         ещё не дождавшиеся правды. Сверок не было — пустая строка:
-        статус не шумит.
+        статус не шумит. ЭТАП 397: мера двери состояния — своей
+        строкой рядом (связка состояния живёт СВОЕЙ мерой —
+        вердикт 392; без сверок двери строка не печатается).
         """
         if not self._tried:
             return ""
         line = ("{} из {} догадок назвали слова настоящего ответа"
                 .format(self._hits, self._tried))
+        if self._state_tried:
+            line += ("; состояние: {} из {}".format(
+                self._state_hits, self._state_tried))
         if self._wait:
             line += "; ждут правды: {}".format(len(self._wait))
         return line
