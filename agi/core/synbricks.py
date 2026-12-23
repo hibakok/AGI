@@ -59,9 +59,11 @@ from .synparam import ParamDict  # этап 309: выученные кирпич
 # словарь BRICKS держит их строками данных здесь.
 from .synarith import (_NUMBERS_EXPR, _add_brick, _div_brick, _mod_brick,
                        _mul_brick, _sub_brick)
-from .synword import (_average_brick, _capital_brick, _even_brick,
-                       _nodigits_brick, _onlydigits_brick, _sortwords_brick,
-                       _wordfirst_brick, _wordlast_brick, _wordlens_brick)
+from .synword import (_average_brick, _capital_brick, _countupper_brick,
+                       _even_brick, _letters_brick, _meanlen_brick,
+                       _nodigits_brick, _onlydigits_brick, _onlyupper_brick,
+                       _sortwords_brick, _swapfirst_brick, _wordfirst_brick,
+                       _wordlast_brick, _wordlens_brick)
 
 # Гласные и согласные русского языка (кирпичи «гласные»/«согласные»).
 VOWELS = "аеёиоуыэюя"
@@ -363,6 +365,33 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
         _sortwords_brick,
         'lambda value: (lambda ws: " ".join("".join(sorted(w)) '
         "for w in ws) if ws else None)({})".format(_WORDS_EXPR)),
+    # ЭТАП 407 (разведка probe406_before, сцена В; функции —
+    # agi/core/synword.py, прецедент этапов 400/405: строка данных
+    # здесь, функция в семействе). Пять кирпичей по списку молчаний:
+    # разложение, счёт и отбор заглавных, обмен голов слов,
+    # средняя длина слов.
+    "буквы через пробел": (
+        _letters_brick,
+        'lambda value: (lambda bs: " ".join(bs) if bs else None)'
+        "([ch for ch in value if ch.isalpha()])"),
+    "число заглавных": (
+        _countupper_brick,
+        "lambda value: str(sum(1 for ch in value if ch.isupper()))"),
+    "только заглавные": (
+        _onlyupper_brick,
+        'lambda value: "".join(ch for ch in value if ch.isupper()) '
+        "or None"),
+    "первые буквы местами": (
+        _swapfirst_brick,
+        'lambda value: (lambda ws: " ".join(([ws[-1][0]] '
+        "+ [w[0] for w in ws[:-1]])[i] + w[1:] "
+        "for i, w in enumerate(ws)) "
+        "if len(ws) >= 2 and all(ws) else None)"
+        "({})".format(_WORDS_EXPR)),
+    "средняя длина слов": (
+        _meanlen_brick,
+        "lambda value: (lambda ws: str(sum(len(w) for w in ws) "
+        "// len(ws)) if ws else None)({})".format(_WORDS_EXPR)),
     # Этап 157 — числа, списки, сравнения (зонт уровня 9).
     "сумма цифр": (
         _digitsum_brick,
