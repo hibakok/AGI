@@ -79,7 +79,8 @@
 - vocabulary(state) -> словарь поиска: врождённые кирпичи
   (synbricks.BRICKS) + найденные способности (программы песочницы);
 - search(examples, vocab) -> программа (кортеж имён) / None:
-  композиция, воспроизводящая все примеры;
+  композиция, воспроизводящая все примеры (живёт в synsearch.py —
+  гигиена сессии 218; переэкспорт держит вызов живым);
 - flatten(program, vocab) -> базовый кортеж имён / None: найденный
   кирпень разворачивается своей программой;
 - build(subject, program, examples) -> Blueprint (synmake): чертёж
@@ -127,61 +128,19 @@ from . import synregistry  # noqa: F401
 from .synparse import (  # noqa: F401 — переэкспорт для старого кода
     EXAMPLE_SPLIT, MAX_INPUT, MIN_EXAMPLES, PAIR_SPLIT,
     _clean_example, parse)
-# Потолки поиска (честные числа): глубина композиции и сколько
-# программ перебрать. Этап 157 поднял 400 → 4000, этап 158 —
-# до 20000 (бутстрап растит словарь; потолок держит перебор
-# мгновенным и честно отказывается за границей), этап 165: 25
-# кирпичей уровня 3 целиком (16275)) — с запасом; ЭТАП 398 (29
-# кирпичей): уровень 3 = 25269 — потолок поднят до 26000; ЭТАП 400
-# (37 кирпичей): уровень 3 = 50653, полный перебор 52059 — потолок
-# поднят до 52000 + хвост запаса (замер: молчание полного уровня —
-# ~0.5 с на среднем ПК, честно мгновенно). ЭТАП 407 (43 кирпича):
-# 43³ = 79507, потолок 82000; ЭТАП 411 (44 кирпича): 44³ = 85184 —
-# потолок поднят до 86000. ЭТАП 415 (застарелая рана): полный
-# уровень — не 44³, а 44+44²+44³ = 87164 — потолок 88000.
-# ЭТАП 419 (45 кирпичей): 45+45²+45³ = 93195 — потолок 94000.
-# ЭТАП 421 (47 кирпичей: «заглавные или строчные», «буквы без
-# пробелов»): полный уровень 47+47²+47³ = 106079 — потолок 107000
-# с запасом (урок сессии 206: сессия, поднимающая словарь,
-# поднимает потолок — иначе хвост уровня 3 режется; замер —
-# в проверках этапа).
-MAX_DEPTH = 3
-MAX_PROGRAMS = 107000
-
-# Сколько примеров смотрит ПОИСК (потолок перебора). Финальная
-# честная сверка на ВСЕХ примерах — в reply (не только потолок).
-SEARCH_EXAMPLES = 8
-
-# Врождённое тождество — единственная программа, принимаемая
-# поиском на примерах-тождествах (этап 338; контракт 319/320).
-IDENTITY = "без повторов"
+# Потолки поиска и линейный поиск — СВОЙ МОДУЛЬ (гигиена сессии 218:
+# synthesis.py упёрся в потолок 500 строк; прецеденты — synmake 158,
+# synparse 174, synvocab 331). Переэкспорт держит все старые вызовы
+# живыми: synbranch, syndoors, synmapfit, synreply, syngate, signs,
+# syndeep и проверки мастерской зовут synthesis.search / synthesis.
+# _apply / synthesis.MAX_DEPTH как раньше.
+from .synsearch import (  # noqa: F401 — переэкспорт для старого кода
+    IDENTITY, MAX_DEPTH, MAX_PROGRAMS, SEARCH_EXAMPLES, _apply, search)
 
 
 # ---- поиск: композиции кирпичей над словарём ----
-
-def _apply(program, value: str,
-           vocab: Optional[Dict[str, tuple]] = None) -> Optional[str]:
-    """Применяет композицию кирпичей к входу: результат / None.
-
-    Кирпичи применяются по порядку; любой None — композиция
-    неприменима к этому входу (не выдумываем результат). Словарь
-    по умолчанию — врождённые кирпичи; поиск передаёт расширенный
-    (врождённые + найденные способности — бутстрап этапа 158:
-    у обеих форм записи [0] — функция над строкой). Этап 164:
-    программа может быть ДЕРЕВОМ выбора — исполнение уходит
-    в synbranch.apply, здесь — линейный случай.
-    """
-    from . import synbranch
-
-    if synbranch.is_branching(program):
-        return synbranch.apply(program, value, vocab)
-    bricks = vocab if vocab is not None else BRICKS
-    current = value
-    for name in program:
-        current = bricks[name][0](current)
-        if current is None:
-            return None
-    return current
+# _apply и search — agi/core/synsearch.py (гигиена сессии 218:
+# потолок 500 строк; переэкспорт выше держит старые вызовы живыми).
 
 
 def vocabulary(state: AppState) -> Dict[str, tuple]:
@@ -226,67 +185,6 @@ def flatten(program,
         else:
             return None
     return tuple(flat)
-
-
-def search(examples: List[Tuple[str, str]],
-           vocab: Optional[Dict[str, tuple]] = None) -> Optional[Tuple[str, ...]]:
-    """Ищет композицию кирпичей, воспроизводящую все примеры: программа / None.
-
-    Перебор в ширину до MAX_DEPTH кирпичей, порядок расширения —
-    алфавит имён (детерминизм: одна просьба — одна программа).
-    Первая композиция, воспроизводящая примеры точно, — ответ;
-    потолок MAX_PROGRAMS защищает от взрыва перебора (не нашлось —
-    честный None). Пустая программа не ищется: способность обязана
-    что-то делать. Словарь по умолчанию — врождённые кирпичи;
-    бутстрап 158 передаёт расширенный. Поиск смотрит первые
-    SEARCH_EXAMPLES примеров; финальная сверка — в reply.
-
-    ЭТАП 338: ТОЖДЕСТВО НА ПРИМЕРАХ — НЕ РАБОТА, КРОМЕ ТОЖДЕСТВА
-    IDENTITY (чужая работа под тождеством — мусор; валюта 324/320).
-    """
-    if not examples:
-        return None
-    bricks = vocab if vocab is not None else BRICKS
-    names = sorted(bricks)
-    tried = 0
-
-    def _ok(program: Tuple[str, ...]) -> bool:
-        nonlocal tried
-        tried += 1
-        if tried > MAX_PROGRAMS:
-            raise _NotFound()
-        # Одна проходка: точность (промах — не программа) и РАБОТА
-        # (тождество — не способность, этап 338), КРОМЕ IDENTITY
-        # (контракт 319/320: не плодить правил, где уже умеет).
-        made_work = False
-        for given, expected in examples[:SEARCH_EXAMPLES]:
-            outcome = _apply(program, given, bricks)
-            if outcome is None or outcome != expected:
-                return False
-            if outcome != given:
-                made_work = True
-        return made_work or program == (IDENTITY,)
-
-    # Очередь перебора — deque: pop(0) списка копировал хвост на
-    # каждом шаге (квадрат при тысячах программ — замер этапа 158:
-    # уровень 3 из 20 имён — 9 тысяч программ), popleft — O(1).
-    from collections import deque
-
-    try:
-        stack = deque([()])
-        while stack:
-            program = stack.popleft()
-            if program and _ok(program):
-                return program
-            if len(program) < MAX_DEPTH:
-                stack.extend(program + (name,) for name in names)
-        return None
-    except _NotFound:
-        return None
-
-
-class _NotFound(Exception):
-    """Внутренний сигнал: потолок перебора достигнут (не ошибка)."""
 
 
 # Разбор просьбы (parse, _clean_example) — synparse.py (гигиена

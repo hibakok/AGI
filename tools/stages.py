@@ -317,20 +317,37 @@ def pick_stages(spec: str) -> List[str]:
     самих отчётов этапов («контроли 345–348 побитово прежние»),
     поэтому окно задаётся той же записью. Порядок сохраняется
     как в строке; пустая строка и пустой диапазон — ошибка.
+
+    Сессия 218 (рана окна): у ряда этапов НЕТ своего модуля
+    (проверки живут в соседнем — например, 352 в 353, 417 в 416),
+    и диапазон «403-422» честным был лишь в отчётах: на деле —
+    ОТКАЗ «модуля этапа 403 нет». Диапазон теперь ПРОПУСКАЕТ
+    отсутствующие номера (и честно называет их одной строкой);
+    одиночное «--stage 403» по-прежнему отказ громко — там нет
+    диапазона, значит назван конкретный этап, и его отсутствие
+    обязано звучать ошибкой, а не тишиной.
     """
     names: List[str] = []
+    skipped: List[int] = []
     for part in spec.split(","):
         part = part.strip()
         if not part:
             continue
         if "-" in part:
             first, last = part.split("-", 1)
-            numbers = range(int(first), int(last) + 1)
+            for number in range(int(first), int(last) + 1):
+                if ("stage{}_check".format(number) in STAGE_MODULES):
+                    names.append("stage{}_check".format(number))
+                else:
+                    skipped.append(number)
         else:
-            numbers = [int(part)]
-        names.extend(stage_module(number) for number in numbers)
+            names.append(stage_module(int(part)))
     if not names:
         raise ValueError("пустое окно контроля: {}".format(spec))
+    if skipped:
+        print("Диапазон {} пропустил этапы без модулей: {} "
+              "(их проверки живут в соседних модулях).".format(
+                  spec, ", ".join(str(one) for one in skipped)))
     return names
 
 

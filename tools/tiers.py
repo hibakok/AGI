@@ -41,6 +41,7 @@ from stages import STAGE_MODULES, pick_stages, run_stage_checks, stage_module
 import doclimit  # гигиена этапа 141: потолок 500 строк для документации
 import e2e
 import limitcheck  # гигиена этапа 268: потолок 500 строк для кода
+import parallel  # параллельный прогон модулей (сессия 218: лечение долгих тестов)
 import selfcheck  # кирпичики модульных проверок (без них цикла импорта нет)
 import stage14_check
 import stage_check
@@ -50,6 +51,12 @@ import structure  # гигиена этапа 112: структурная про
 # секундами — дорос до потолка, значит база обросла и её пора резать
 # (страховка этапа 352 против повторения истории роста полного прогона).
 EXPRESS_BUDGET = 60.0
+
+# С какого размера окно контроля гоняется параллельно (сессия 218):
+# меньше — накладные расходы процесса дороже выигрыша; больше —
+# модули независимы (страховка этапа 235), гонять их параллельно
+# честно. --jobs 1 запирает параллельность в любой ярус.
+PARALLEL_WINDOW = 4
 
 
 def check_quick_fuzz() -> None:
@@ -165,6 +172,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--stages", metavar="СПЕЦ",
                         help="окно контроля: «351» / «345,350» / «345-351» "
                              "(язык отчётов этапов: «контроли 345-348»)")
+    parser.add_argument("--jobs", type=int, metavar="N", default=None,
+                        help="сколько процессов на модули этапов (по умолчанию "
+                             "— число ядер, потолок 8; 1 — прежний "
+                             "последовательный прогон)")
     parser.add_argument("--list", action="store_true",
                         help="показать модули этапов (сколько и какие) и выйти")
     return parser.parse_args(argv)
@@ -178,8 +189,33 @@ def chosen_modules(args: argparse.Namespace) -> list:
     return modules
 
 
+def jobs_of(args: argparse.Namespace) -> int:
+    """Число процессов прогона модулей: аргумент --jobs или авто (ядра)."""
+    if args.jobs is not None:
+        return max(1, args.jobs)
+    return parallel.auto_jobs()
+
+
+def run_stage_tier(modules: list, jobs: int) -> str:
+    """Прогоняет модули этапов выбранным способом; вердикт для отчёта.
+
+    Сессия 218 (лечение долгих тестов): полный ярус и большие окна
+    контроля идут ПАРАЛЛЕЛЬНО (tools/parallel.py — по процессу на
+    ядро, свежая папка данных на модуль, потолок времени от
+    зависаний); --jobs 1 и малые окна — прежний последовательный
+    прогон в этом же процессе (окна «контроли NNN побитово прежние»
+    гоняются той же машиной, что до сессии 218).
+    """
+    if jobs > 1 and len(modules) >= PARALLEL_WINDOW:
+        parallel.run_parallel(modules, jobs)
+        return "параллельно ({} процессов)".format(jobs)
+    run_stage_checks(modules)
+    return "последовательно (один процесс)"
+
+
 def report_tier(args: argparse.Namespace, modules: list,
-                express_spent: float, total_spent: float) -> str:
+                express_spent: float, total_spent: float,
+                verdict: str) -> str:
     """Честный отчёт о ярусе: что гонялось, что осталось CI (этап 352).
 
     express_spent — время самой базы (без окна контроля): потолок
@@ -187,9 +223,9 @@ def report_tier(args: argparse.Namespace, modules: list,
     долгое, предупреждалась бы только обросшая база.
     """
     if args.full:
-        return ("Ярус: ПОЛНЫЙ — экспресс + все {} модулей этапов "
+        return ("Ярус: ПОЛНЫЙ — экспресс + все {} модулей этапов, {} "
                 "(экспресс {:.1f} с, всего {:.1f} с) — CI.".format(
-                    len(STAGE_MODULES), express_spent, total_spent))
+                    len(STAGE_MODULES), verdict, express_spent, total_spent))
     names = ", ".join(modules) if modules else "ни одного"
     left = len(STAGE_MODULES) - len(modules)
     tier = ("ЭКСПРЕСС + ОКНО КОНТРОЛЯ ({})".format(names)
@@ -253,16 +289,20 @@ def main(argv=None) -> int:
     started = time.monotonic()
     print("Проверка репозитория: " + str(ROOT) + "\n")
     data_folder = isolated_data_dir()
+    verdict = "последовательно (один процесс)"
     try:
         run_express()
         express_spent = time.monotonic() - started
         if args.full:
             # Все модули этапов из STAGE_MODULES (tools/stages.py):
             # каждый открывается своей run_all() (гигиена этапа 67+ —
-            # список в своём модуле). Ярус CI (этап 352).
-            run_stage_checks()
+            # список в своём модуле). Ярус CI (этап 352). Сессия 218:
+            # по умолчанию — ПАРАЛЛЕЛЬНО (по процессу на ядро, свежая
+            # папка данных на модуль, потолок времени от зависаний;
+            # --jobs 1 — прежний последовательный прогон).
+            verdict = run_stage_tier(list(STAGE_MODULES), jobs_of(args))
         elif modules:
-            run_stage_checks(modules)  # окно контроля затронутых этапов
+            verdict = run_stage_tier(modules, jobs_of(args))
     finally:
         shutil.rmtree(data_folder, ignore_errors=True)
     spent = time.monotonic() - started
@@ -270,7 +310,7 @@ def main(argv=None) -> int:
     print("\nИтог: {}/{} проверок пройдено.".format(len(PASS), total))
     if FAIL:
         print("Проблемы: " + ", ".join(FAIL))
-    print(report_tier(args, modules, express_spent, spent))
+    print(report_tier(args, modules, express_spent, spent, verdict))
     return 1 if FAIL else 0
 
 
