@@ -61,9 +61,20 @@ from .synarith import (_NUMBERS_EXPR, _add_brick, _div_brick, _mod_brick,
                        _mul_brick, _sub_brick)
 from .synword import (_average_brick, _capital_brick, _countupper_brick,
                        _even_brick, _letters_brick, _meanlen_brick,
-                       _nodigits_brick, _onlydigits_brick, _onlyupper_brick,
-                       _parity_brick, _sortwords_brick, _swapfirst_brick,
-                       _wordfirst_brick, _wordlast_brick, _wordlens_brick)
+                       _nodigits_brick, _numparity_brick, _onlydigits_brick,
+                       _onlyupper_brick, _parity_brick, _sortwords_brick,
+                       _swapfirst_brick, _wordfirst_brick, _wordlast_brick,
+                       _wordlens_brick)
+# ЭТАП 419 (гигиена потолка 500, прецедент этапа 400): семейство
+# предикатов (162) и порядка слов (165) — agi/core/synpreds.py;
+# строки данных остались здесь (словарь один).
+from .synpreds import (_WORDS_EXPR, _same_brick, _samelast_brick,
+                       _samefirst_brick, _wordfirsts_brick,
+                       _wordrev_brick, _words_of)
+
+# Переэкспорт для мастерской (прецедент этапа 410 — synrequest в
+# synparse): проверки зовут имена прежним путём synbricks._same_brick;
+# функции переехали в synpreds, имена живут здесь.
 
 # Гласные и согласные русского языка (кирпичи «гласные»/«согласные»).
 VOWELS = "аеёиоуыэюя"
@@ -198,103 +209,6 @@ def _min_brick(value: str) -> Optional[str]:
     return str(min(numbers)) if numbers else None
 
 
-# ---- семейство предикатов (этап 162: суждение об входе, ----
-# ---- «вход = да/нет»; первый кирпич-условие для ветвления) ----
-
-# Общий кирпичик разбора: слова входа одним выражением (паритет кода
-# и живых функций — как _NUMBERS_EXPR у арифметики).
-_WORDS_EXPR = "value.split()"
-
-
-def _words_of(value: str) -> List[str]:
-    """Слова входа как список: [«кот», «кот»] / None (этап 162).
-
-    Общий кирпичик семейства предикатов: «кот кот» -> [«кот», «кот»],
-    «мир» -> [«мир»] (одно слово — тоже список), «» -> None. Слова —
-    целые алфавитно-цифровые куски по пробелам (как _numbers_of
-    у арифметики: та же валюта, один разбор на всё).
-    """
-    words = value.split()
-    return words or None
-
-
-# ---- семейство порядка слов (этап 165: слова как СТРУКТУРА, ----
-# ---- а не только строка; вход-кортеж по смыслу, не по протоколу) ----
-
-def _wordrev_brick(value: str) -> Optional[str]:
-    """Кирпич порядка: слова входа с конца («мама мыла раму» -> «раму мыла мама»).
-
-    Этап 165 (зонт уровня 9, разрыв 4 разбора): до этапа порядок слов
-    был НЕВЫРАЗИМ ни одной композицией — живая проба сессии: «обращение
-    слов» находило только ЛОЖНУЮ сцепку «переворот → слова по алфавиту
-    → переворот» (та сортирует, а не разворачивает: на двух словах
-    сходится, на трёх ломается). Кирпич честен на любом числе слов;
-    одно слово — честный возврат как есть (порядок один), пустой вход —
-    None (неприменимость, не выдумка).
-    """
-    words = _words_of(value)
-    if not words:
-        return None
-    return " ".join(words[::-1])
-
-
-def _wordfirsts_brick(value: str) -> Optional[str]:
-    """Кирпич начал: первые буквы слов через пробел («мама мыла раму» -> «м м р»).
-
-    Этап 165: класс задач «первые буквы слов» был второй живой
-    нерешаемой пробой сессии — ни одна композиция не выражала «по одной
-    букве от каждого слова». Пустой вход — None; буква берётся
-    по нормали юникода (срез [:1], как у «первый»).
-    """
-    words = _words_of(value)
-    if not words:
-        return None
-    return " ".join(word[:1] for word in words)
-
-
-def _same_brick(value: str) -> Optional[str]:
-    """Кирпич равенства: все слова входа одинаковы («кот кот» -> «да»).
-
-    Предикат-суждение (этап 162): вход «кот кот» -> «да», «кот пес» ->
-    «нет». Одно слово — честное «да» (себе оно равно; пустой вход —
-    None: неприменимость, не «да» о пустоте). Ответы «да»/«нет» —
-    та же строковая валюта, что у примеров: поиск сверяет их точно.
-    """
-    words = _words_of(value)
-    if not words:
-        return None
-    return "да" if all(word == words[0] for word in words) else "нет"
-
-
-def _samefirst_brick(value: str) -> Optional[str]:
-    """Кирпич первых букв: слова входа начинаются одинаково («мама мыла» -> «да»)."""
-    words = _words_of(value)
-    if not words:
-        return None
-    first = words[0][:1]
-    return "да" if all(word[:1] == first for word in words) else "нет"
-
-
-def _samelast_brick(value: str) -> Optional[str]:
-    """Кирпич последних букв: слова входа кончаются одинаково («труд бегемот» -> «да»)."""
-    words = _words_of(value)
-    if not words:
-        return None
-    last = words[0][-1:]
-    return "да" if all(word[-1:] == last for word in words) else "нет"
-
-
-# Словарь кирпичей: имя -> (живая функция, код лямбды для сборки).
-# Новый кирпень — одна строка здесь (данные, не логика). Код и живая
-# функция обязаны совпадать до буквы (паритет проверяет мастерская;
-# находка отладки этапа 156: код «без повторов» sorted(set(...))
-# менял порядок — «ммии» давал «им», а не «ми»).
-# ЭТАП 309 (столп «Самоулучшение структуры»): словарь — ParamDict
-# (словарь с резолвером параметрических имён): обращение по имени
-# выученного кирпича («сколько букв о») решается семьёй synparam —
-# применение, бутстрап, сборка модуля и деревья видят выученные
-# кирпичи без правки своих мест; «in» семью не спрашивает (врождённое
-# имя — врождённое: словари поиска добавляют выученное явно).
 BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
     "длина": (_len_brick, "lambda value: str(len(value))"),
     "переворот": (_rev_brick, "lambda value: value[::-1]"),
@@ -402,6 +316,19 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
         _parity_brick,
         'lambda value: "чёт" if value and len(value) % 2 == 0 '
         "else (\"нечёт\" if value else None)"),
+    # ЭТАП 419 (рана 411-слова, замер probe419_before, сцена Д;
+    # функция — agi/core/synword.py, прецедент этапа 411: строка
+    # данных здесь, функция в семействе). Чётность ЧИСЛА-строки:
+    # «чёт или нечёт» меряет ДЛИНУ, а живая речь про единицы
+    # («число слов: дом кот = чёт») просит чётность числа;
+    # цепочка «число слов → чёт или нечёт» рвалась на последнем
+    # звене («2» -> «нечёт»). НЕ число — None (чётность букв —
+    # кирпич 411 «чёт или нечёт»).
+    "чёт или нечёт числа": (
+        _numparity_brick,
+        'lambda value: "чёт" if value.strip().isdigit() '
+        "and int(value.strip()) % 2 == 0 "
+        "else (\"нечёт\" if value.strip().isdigit() else None)"),
     # Этап 157 — числа, списки, сравнения (зонт уровня 9).
     "сумма цифр": (
         _digitsum_brick,
