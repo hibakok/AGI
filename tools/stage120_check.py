@@ -112,8 +112,19 @@ def check_scan_real() -> None:
     """Настоящий скан: связи собственного кода — факты, не догадки."""
     links = codelinks.scan(codelinks._package_root(),
                            codelinks._entry_files())
-    expect("скан свой: selfask импортирует opinion (настоящий код)",
-           "agi/core/selfask.py" in links.get("opinion", []),
+    # Проверка идёт за фактом кода (урок 206): ЭТАП 379 увёз вопрос
+    # о мнении из selfask в СВОЮ ветвь opinionbranch — selfask больше
+    # НЕ импортирует opinion напрямую; импортёр по настоящему коду
+    # теперь opinionbranch.py (слышание opinion.heard и вопрос
+    # opinion.reply одним домом). Материал проверки обновлён за
+    # фактом, как у этапа 114 (мост мнений к свойствам).
+    expect("скан свой: opinionbranch импортирует opinion "
+           "(настоящий код, этап 379)",
+           "agi/core/opinionbranch.py" in links.get("opinion", []),
+           str(links.get("opinion", [])[:3]))
+    expect("скан свой: selfask больше не импортирует opinion "
+           "(вопрос уехал в opinionbranch — этап 379)",
+           "agi/core/selfask.py" not in links.get("opinion", []),
            str(links.get("opinion", [])[:3]))
     expect("скан свой: точка входа start.py импортирует main",
            "start.py" in links.get("main", []))
