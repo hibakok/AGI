@@ -390,9 +390,21 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         from . import syngate
 
         two_truths = syngate.clash(subject, examples, program,
-                                   state, phrase)
+                                   state, phrase, vocab)
         if two_truths is not None:
             return two_truths
+        # ЭТАП 420 — ГЕЙТ СЕМЕЙНОЙ ОДИНОЧКИ (рана 420-А; замер —
+        # tools/probe420_before.py, хвост, и probe420b_before.py):
+        # программа — семейная точка (или несёт семейный кирпич),
+        # а семейная подгонка на этой батарее МНОГОЗНАЧНА («сколько
+        # букв д» и «сколько букв к» проходят батарею раны) —
+        # гейты 399/409 её не видят (врождённых ноль, программа —
+        # сама семейная точка). Гейт честно просит пару-различитель;
+        # семейная правда одна — молчит, монтаж прежний.
+        family_gate = syngate.family_clash(subject, examples, program,
+                                           state, phrase)
+        if family_gate is not None:
+            return family_gate
     if program is not None:
         # Финальная честная сверка: поиск мог смотреть только потолок
         # примеров (SEARCH_EXAMPLES) — программа обязана воспроизвести

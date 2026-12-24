@@ -121,14 +121,30 @@ def fit(examples: List[Tuple[str, str]]) -> Optional[str]:
     Подходит буква, чей счёт воспроизводит ВСЕ примеры точно; первая
     по алфавиту — детерминизм (одни примеры — один параметр).
     """
+    fitted = fit_all(examples)
+    return fitted[0] if fitted else None
+
+
+def fit_all(examples: List[Tuple[str, str]]) -> List[str]:
+    """ВСЕ подходящие буквы: [«сколько букв {буква}»] (этап 420).
+
+    Гейт семейной одиночки (рана 420-А; замер — tools/
+    probe420_before.py): подгонка параметра МНОГОЗНАЧНА — батарею
+    «дом кот бегемот = 1, а бб = 0, еж далеко = 1» проходят ДВЕ
+    буквы («д» и «к»), fit брал первую по алфавиту, применение
+    врало живым оборотом. Полный список — материал гейту: две
+    и больше подходящих букв — правда не одна, гейт честно просит
+    пару-различитель (дух гейта 399, замер вырожденности).
+    """
+    found: List[str] = []
     candidates = sorted({
         char for given, _ in examples for char in given
         if char.isalpha()})
     for letter in candidates:
         count = _make(letter)[0]
         if all(count(given) == expected for given, expected in examples):
-            return _PREFIX + letter
-    return None
+            found.append(_PREFIX + letter)
+    return found
 
 
 def contains(program) -> bool:

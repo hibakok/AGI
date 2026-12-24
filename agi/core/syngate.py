@@ -64,6 +64,18 @@ from typing import Dict, List, Optional, Tuple
 
 from agi.core.state import AppState
 
+# ЭТАП 420 (гигиена потолка 500, прецедент этапа 419 — synpreds
+# в synbricks): двойник бутстрапа (_boot_twin, класс Б раны
+# 420-Б) и семейный гейт одиночки (family_candidates/
+# family_clash, рана 420-А) — agi/core/synfamilygate.py;
+# переэкспорт держит прежние имена живыми (проверки мастерской
+# зовут их путём syngate.*, стык synthesis.reply — тоже).
+from .synfamilygate import (  # noqa: F401 — переэкспорт
+    _boot_twin,
+    family_candidates,
+    family_clash,
+)
+
 # Сколько кандидатов делает батарею вырожденной (замер пробы 399б:
 # три смысла одной пары «8 3 = 2, 12 5 = 2»; правда честных батарей —
 # один кандидат: «длина», «переворот», «гласные»).
@@ -118,18 +130,31 @@ def candidates(examples: List[Tuple[str, str]],
     потолка честности дороже держать нечем).
     """
     from agi.core.synbricks import BRICKS
+    from .synthesis import IDENTITY  # константа, цикла импортов нет
 
     bricks = vocab if vocab is not None else BRICKS
     found: List[str] = []
     level_one: List[str] = []
     for name in sorted(bricks):
         ok = True
+        # ЭТАП 420 (рана 420-Б, класс тождеств; замер — sweep 309–324
+        # на коммитах 399–419: батарея «повтори раз: дом = дом,
+        # кот = кот» давала СЕМЬ кандидатов, из которых работает
+        # один — «без повторов»; остальные — тождества на этих
+        # входах, и по правилу 338 («тождество — не работа, кроме
+        # IDENTITY») поиск их не принял бы НИКОГДА. Гейт обязан
+        # мерить ту же правду, что поиск: атом-тождество — не
+        # кандидат, иначе гейт просит различитель между правдами,
+        # которых у поиска нет (ложная вырожденность).
+        works = name == IDENTITY  # тождество-атом — единственное исключение
         for given, expected in examples:
             made = bricks[name][0](given)
             if made is None or made != expected:
                 ok = False
                 break
-        if ok:
+            if made != given:
+                works = True
+        if ok and works:
             found.append(name)
     level_one = list(found)
     # ЭТАП 415 — КАНДИДАТЫ ГЛУБИНЫ 2 (рана лжи глубины, замер —
@@ -165,9 +190,15 @@ def candidates(examples: List[Tuple[str, str]],
 
 
 def distinct(subject: str, examples: List[Tuple[str, str]],
-             program: Optional[Tuple[str, ...]]) -> bool:
+             program: Optional[Tuple[str, ...]],
+             vocab: Optional[Dict[str, tuple]] = None) -> bool:
     """Правда ли СЕМЕЙНАЯ подгонка расходится с найденной программой
     на батарее примеров: у батареи ДВЕ правды (этап 409).
+
+    ЭТАП 420: vocab — словарь развёртки бутстрапа (врождённые +
+    найденные способности, vocabulary состояния): бутстрап-имя
+    разворачивается своей программой только в нём; None — словарь
+    врождённых (программа без бутстрап-имён).
 
     ЭТАП 409 (рана лжи композиции; живая проба ДО кода — tools/
     probe409_before.py, сцены А–Б): порядок дверей 401 поднял
@@ -235,10 +266,35 @@ def distinct(subject: str, examples: List[Tuple[str, str]],
     if not all(work(given) == expected for given, expected in examples):
         return False  # семья батарею не проходит — второй правды нет
     if synbranch.is_branching(program) or len(names) > 1:
+        # ЭТАП 420 (рана 420-Б, класс бутстрапа; замер — sweep 309–324:
+        # «произнеси трижды: дом = дом дом дом» — двери нашли
+        # БУТСТРАП «повтори трижды» (найденная способность, та же
+        # работа, что семья «повтор 3»), clash сравнил ИМЕНА
+        # («повтори трижды» != «повтор 3») и ложно просил пару
+        # на единственной правде). Составная программа с бутстрап-
+        # именем — не вторая правда, если её РАБОТА совпадает
+        # с семьёй на зонде PROBE (сравнение по развёртке flatten,
+        # как у фильтра (5) «двойник атома» этапа 418): бутстрап-
+        # кирпич развёрнут во врождённые имена — одна работа.
+        # Равны на всём зонде и не спорят — запись одна, гейт
+        # молчит (бутстрап главнее атомарной семьи: он найден
+        # живым опытом, атом-двойник — лишь запись той же работы).
+        # Спор на зонде — честные две правды, гейт прежний (рана 409).
+        if _boot_twin(program, work, vocab):
+            return False
         return True  # составная правда против атомарной семьи (рана 409)
     from .synbricks import BRICKS
 
     if names[0] not in BRICKS:
+        # ЭТАП 420 (продолжение класса бутстрапа): ОДИНОЧНЫЙ
+        # бутстрап против семьи — та же проверка работы зоной
+        # PROBE, что и у составной программы (замер sweep: двери
+        # находят бутстрап «повтори трижды», семья «повтор 3» —
+        # одна работа, имена разные). Двойник по работе — гейт
+        # молчит (бутстрап главнее: найден живым опытом);
+        # расхождение — честные две правды, гейт прежний.
+        if _boot_twin(program, work, vocab):
+            return False
         return True  # бутстрап-имя — составная валюта (развёртка глубока)
     atom = BRICKS[names[0]][0]
     for given, expected in examples:
@@ -293,7 +349,8 @@ def reply(subject: str, examples: List[Tuple[str, str]],
 
 def clash(subject: str, examples: List[Tuple[str, str]],
           program: Optional[Tuple[str, ...]],
-          state: AppState, phrase: str
+          state: AppState, phrase: str,
+          vocab: Optional[Dict[str, tuple]] = None
           ) -> Optional[Tuple[str, str, str]]:
     """Гейт двух правд: найденная программа И семейная правда / None
     (ЭТАП 409 — ложь композиции под семейной правдой).
@@ -321,7 +378,7 @@ def clash(subject: str, examples: List[Tuple[str, str]],
     ли эта правда; семейная правда не выражается (fit_subject
     с материалом уже молчит) — гейт молчит, монтаж прежний.
     """
-    if not distinct(subject, examples, program):
+    if not distinct(subject, examples, program, vocab):
         return None
     from agi.core import cantdo
 
