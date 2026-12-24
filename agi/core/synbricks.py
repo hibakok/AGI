@@ -59,8 +59,9 @@ from .synparam import ParamDict  # этап 309: выученные кирпич
 # словарь BRICKS держит их строками данных здесь.
 from .synarith import (_NUMBERS_EXPR, _add_brick, _div_brick, _mod_brick,
                        _mul_brick, _sub_brick)
-from .synword import (_average_brick, _capital_brick, _countupper_brick,
-                       _even_brick, _letters_brick, _meanlen_brick,
+from .synword import (_average_brick, _capital_brick, _case_brick,
+                       _countupper_brick, _even_brick, _letters_brick,
+                       _letters_nospace_brick, _meanlen_brick,
                        _nodigits_brick, _numparity_brick, _onlydigits_brick,
                        _onlyupper_brick, _parity_brick, _sortwords_brick,
                        _swapfirst_brick, _wordfirst_brick, _wordlast_brick,
@@ -329,6 +330,23 @@ BRICKS: Dict[str, Tuple[Callable[[str], Optional[str]], str]] = ParamDict({
         'lambda value: "чёт" if value.strip().isdigit() '
         "and int(value.strip()) % 2 == 0 "
         "else (\"нечёт\" if value.strip().isdigit() else None)"),
+    # ЭТАП 421 (разведка probe421_before, сцены А/Г; функции —
+    # agi/core/synword.py, прецедент этапов 400/405/407/411/419:
+    # строка данных здесь, функция в семействе). ДВА молчания
+    # разведки: валюта суждения о регистре («заглавные»/
+    # «строчные» словом — ни один кирпич не давал) и ось единицы
+    # («число букв без пробелов»: «длина» считает пробел,
+    # «склейка» молчит на однословных батареях).
+    "заглавные или строчные": (
+        _case_brick,
+        'lambda value: (lambda ls: "заглавные" '
+        "if any(ch.isupper() for ch in ls) "
+        'else ("строчные" if ls else None))'
+        "([ch for ch in value if ch.isalpha()])"),
+    "буквы без пробелов": (
+        _letters_nospace_brick,
+        "lambda value: str(sum(1 for ch in value "
+        "if ch.isalpha()))"),
     # Этап 157 — числа, списки, сравнения (зонт уровня 9).
     "сумма цифр": (
         _digitsum_brick,

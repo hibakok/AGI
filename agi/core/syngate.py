@@ -397,5 +397,14 @@ def clash(subject: str, examples: List[Tuple[str, str]],
 
 
 def _described(program) -> str:
-    """Программа для текста ответа: имена через «→» (детерминизм)."""
-    return " → ".join(program) if program else "пустая"
+    """Программа для текста ответа гейта: имена через «→» / дерево.
+
+    ЭТАП 421 (мина, пойманная живым прогоном пробы 421, сцена В:
+    словарь 47 кирпичей впервые отдал гейту двух правд ДЕРЕВО
+    выбора — « → ».join падал TypeError на узлах-кортежах):
+    текст программы — synbranch.describe, один текстовик на все
+    формы (линейная, дерево, смешанная), детерминизм прежний.
+    """
+    from . import synbranch
+
+    return synbranch.describe(program) if program else "пустая"

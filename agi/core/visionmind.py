@@ -308,11 +308,25 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     ни оборота — None: фраза не про зрение, мышление продолжает
     обычный порядок источников. Фраза с именем без маркера вопроса
     («кот1 красивая») — не вопрос: зрение молчит, это дело речи.
+
+    ЭТАП 423 (рана красного CI, замер — батарея этапа 74): фраза-
+    ОПРЕДЕЛЕНИЕ («собака2.bmp это собака» — имя картинки, «это»
+    из FILLERS попало в маркеры) — НЕ вопрос зрения: выслушивание
+    обязано услышать её именем, а роутер (этап 254) честно топит
+    ветвь выслушивания после ROUTE_MIN ответов «скорее уверен»
+    (факты разговора никогда не «уверен») — и зрение ЗАБИРАЛО
+    определение классификацией (близость 99% к первой картинки
+    класса). Ворота — ПРЕДИКАТОМ stated.statement (прецедент —
+    составной вопрос этапа 106: «сказанное определение
+    выслушивается целиком»): определение — не вопрос о картинке.
     """
+    from . import stated  # лениво: ворота определения (этап 423)
+
     words = text.normalize(phrase).split()
     name = _referenced(words, state)
     if name is not None and any(roleparse.is_marker(word)
-                                 for word in words):
+                                 for word in words) \
+            and stated.statement(phrase) is None:
         kind = image_class(state, name)
         if kind is not None:
             return _named_reply(name, kind, state)
