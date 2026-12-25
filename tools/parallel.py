@@ -92,8 +92,17 @@ def _worker(name: str) -> Dict:
     from checklib import FAIL, PASS  # счётчик ЭТОГО процесса
 
     saved_data = os.environ.get("AGI_DATA")
+    saved_parallel = os.environ.get("AGI_PARALLEL_JOBS")
     folder = tempfile.mkdtemp(prefix="agi_parallel_")
     started = time.monotonic()
+    # ЧЕСТНОСТЬ ТАЙМИНГОВ (сессия 222): реплика «поиграй» стоит
+    # ~480 мс на холостом ядре и ~1280 мс, когда четыре воркера
+    # делят процессор; тайминговые проверки модуля читают
+    # AGI_PARALLEL_JOBS и расширяют лимит на свою долю ядра —
+    # абсолютный лимит держит одиночный прогон (--jobs 1 / CI
+    # без параллельности не ставит переменную вовсе).
+    os.environ["AGI_PARALLEL_JOBS"] = str(
+        getattr(_worker, "jobs_hint", 0) or 0)
     passed_before = len(PASS)
     failed_before = len(FAIL)
     output = io.StringIO()
@@ -112,6 +121,10 @@ def _worker(name: str) -> Dict:
             os.environ.pop("AGI_DATA", None)
         else:
             os.environ["AGI_DATA"] = saved_data
+        if saved_parallel is None:
+            os.environ.pop("AGI_PARALLEL_JOBS", None)
+        else:
+            os.environ["AGI_PARALLEL_JOBS"] = saved_parallel
         shutil.rmtree(folder, ignore_errors=True)
     return {
         "name": name,
@@ -194,6 +207,7 @@ def run_parallel(names: List[str], jobs: int) -> bool:
     # spawn-контекст честен на всех платформах (Windows в том числе):
     # воркер — обычная функция модуля, данные результата — словарь.
     ctx = multiprocessing.get_context("spawn")
+    _worker.jobs_hint = max(1, min(jobs, len(names)))
     with ctx.Pool(processes=min(jobs, len(names))) as pool:
         incoming = pool.imap_unordered(_worker, names)
         pending = set(names)

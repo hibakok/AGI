@@ -54,7 +54,7 @@ def doors(subject: str, examples: List[Tuple[str, str]],
     такому дереву свой (synreply.refuse_tree: просьба ещё пары),
     не общий «не нашлось».
     """
-    program = _linear(examples, vocab)
+    program = _linear(examples, vocab, subject)
     if program is None:
         program, cut = _tree(examples, vocab)
         if program is None:
@@ -68,11 +68,11 @@ def doors(subject: str, examples: List[Tuple[str, str]],
     return program, vocab, False
 
 
-def _linear(examples, vocab) -> Optional[tuple]:
+def _linear(examples, vocab, subject: str = "") -> Optional[tuple]:
     """Дверь 1: линейный поиск по словарю (врождённые + бутстрап)."""
     from . import synthesis
 
-    return synthesis.search(examples, vocab)
+    return synthesis.search(examples, vocab, subject)
 
 
 def _tree(examples, vocab) -> Tuple[Optional[tuple], bool]:

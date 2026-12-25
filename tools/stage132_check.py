@@ -96,8 +96,19 @@ def check_quick_fuzz() -> None:
         result.failures[0][2].splitlines()[-1] if result.failures else "")
     expect("фаззинг: все реплик отвечены строкой",
            result.phrases == fuzz.FUZZ_QUICK, str(result.phrases))
-    expect("фаззинг: самый долгий ответ быстрее секунды",
-           result.slowest < 1.0,
+    # ЧЕСТНОСТЬ ТАЙМИНГА ПОД ПАРАЛЛЕЛЬНОСТЬЮ (сессия 222): четыре
+    # воркера полного яруса делят процессор — реплика «поиграй»
+    # стоит ~480 мс на холостом ядре и до ~1280 мс под пулом;
+    # лимит расширяется на долю ядра (AGI_PARALLEL_JOBS ставит
+    # tools/parallel.py); одиночный прогон держит абсолютный
+    # предел в одну секунду.
+    import os as _os
+
+    share = max(1, int(_os.environ.get("AGI_PARALLEL_JOBS", "0") or 0))
+    limit = 1.0 * share
+    expect("фаззинг: самый долгий ответ быстрее секунды "
+           "(лимит x{} {})".format(share, "— пул" if share > 1 else ""),
+           result.slowest < limit,
            "{:.0f} мс — «{}»".format(result.slowest * 1000,
                                      result.slowest_phrase[:60]))
 

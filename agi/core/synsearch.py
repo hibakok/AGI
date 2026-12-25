@@ -95,7 +95,8 @@ def _apply(program, value: str,
 
 
 def search(examples: List[Tuple[str, str]],
-           vocab: Optional[Dict[str, tuple]] = None) -> Optional[Tuple[str, ...]]:
+           vocab: Optional[Dict[str, tuple]] = None,
+           subject: str = "") -> Optional[Tuple[str, ...]]:
     """Ищет композицию кирпичей, воспроизводящую все примеры: программа / None.
 
     Перебор в ширину до MAX_DEPTH кирпичей, порядок расширения —
@@ -160,6 +161,8 @@ def search(examples: List[Tuple[str, str]],
                         if (any(_apply(program, given, bricks) != given
                                 for given, _ in head)
                                 or program == (IDENTITY,)):
+                            if _phantom(program, examples, subject, bricks):
+                                continue  # фантом — не способность
                             return program
             if len(program) < MAX_DEPTH:
                 for name in names:
@@ -174,3 +177,50 @@ def search(examples: List[Tuple[str, str]],
 
 class _NotFound(Exception):
     """Внутренний сигнал: потолок перебора достигнут (не ошибка)."""
+
+
+def _phantom(program, examples, subject: str, bricks) -> bool:
+    """Фантомная композиция: совпадение, не смысл (ЭТАП 424).
+
+    Два рода фантомов (замер — tools/probe424_before.py, сцены
+    А/В; фильтры гейта 399, распространённые на САМ ПОИСК —
+    иначе найденный фантом монтируется, когда гейт 409 молчит):
+
+    - ЧУЖАЯ ВАЛЮТА (synphantom.digit_head; гигиена 500 сессии
+      221 — прежде syndeep._digit_head): цифро-голова с тексто-
+      хвостом-срезом — «номер буквы → первые слова» («ошибка» →
+      16 → 1) режет цифру текстовым родом; применение врало бы
+      («банан» → «2» при правде «1»);
+    - ДВОЙНИК СЕМЬИ (synphantom.family_twin — та же гигиена):
+      композиция равна семейной подгонке на всём зонде PROBE —
+      запись одной работы («хвост → первый» == «буква на месте
+      2»), семья главнее (дверь 3 находит её честным именем).
+
+    ЛЮБАЯ ГЛУБИНА >= 2 (долечивание сцены А сессии 219: поиск
+    нашёл фантом ГЛУБИНЫ 3 «без повторов → номер буквы →
+    первые слова» — фильтр на глубине 2 его пропускал). Чужая
+    валюта видна по СОСЕДНЕЙ ПАРЕ кирпичей где-то ВНУТРИ
+    программы (голова порождает чистые числа на СВОЁМ материале
+    цепочки, хвост режет образ текстовым родом — synphantom.
+    chain_phantom), бы остальной конвейер ни делал: префикс
+    «без повторов» — переупаковщик, суть та же (замер: «банан»
+    → «2» при правде «1»). Двойник семьи живёт только у ПОЛНОЙ
+    программы (равенство работ на зонде меряет вся программа),
+    глубина любая.
+
+    Деревья судит свой гейт (413), бутстрап-имена — своя сверка
+    (420): только врождённые атомы, все имена программы обязаны
+    жить в словаре.
+    """
+    from . import synphantom
+
+    if len(program) < 2:
+        return False
+    for name in program:
+        if name not in bricks:
+            return False
+    if synphantom.chain_phantom(program, examples, bricks):
+        return True
+    if subject and synphantom.family_twin(program, examples, subject):
+        return True
+    return False

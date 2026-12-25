@@ -116,6 +116,59 @@ def _passes_alone(name: str, examples: List[Tuple[str, str]],
     return True
 
 
+def _digit_head(first: str, second: str,
+                examples: List[Tuple[str, str]],
+                bricks: Dict[str, tuple]) -> bool:
+    """Правда ли пара — ЦИФРО-ГОЛОВА с тексто-хвостом-срезом (6).
+
+    ЭТАП 424 (рана А красного хвоста; замер ДО кода — tools/
+    probe424_before.py, сцены А/Б): атомы-счётчики («номер
+    буквы», «длина», «число слов») порождают ЧИСЛА, а текстовые
+    атомы («первые слова», «первый», «последний») отрезают от
+    числа ПЕРВУЮ/ПОСЛЕДНЮЮ ЦИФРУ — композиция «номер буквы →
+    первые слова» проходит батарею «ошибка = 1, барабан = 2»
+    ЧИСТЫМ СОВПАДЕНИЕМ (номер «о» = 16 -> «1», номер «б» = 2 ->
+    «2») и спорит с семейной правдой «сколько букв б» ВЕЧНО:
+    различителя не существует, монтаж недостижим. КОРЕНЬ:
+    текстовый срез на чистой цифровой строке — работа ЧУЖОЙ
+    ВАЛЮТЫ (слова не бывают цифрами): «первые слова» на «16»
+    берёт цифру за букву.
+
+    Гигиена потолка 500 (сессия 221): тело фильтра переехало
+    в agi/core/synphantom.py (кирпичик digit_head) БЕЗ изменения
+    смысла — критерий СЧЕТА ПРОТИВ СРЕЗА (рана перегона 399):
+    «длина»('дом') = «3» короче «дом», но «3» — НЕ подстрока —
+    это счёт, не срез; числовые хвосты честны, «произведение
+    чисел → длина» на «8 3 = 2» — честная вторая правда гейта.
+    """
+    from . import synphantom
+
+    return synphantom.digit_head(first, second, examples, bricks,
+                                 PROBE[0])
+
+
+def chain_phantom(program, examples, bricks) -> bool:
+    """Фантом чужой валюты ПО ЦЕПОЧКЕ программы любой глубины (424).
+
+    Долечивание сцены А сессии 219 (замер пробы probe424_before,
+    живой прогон после фильтра глубины 2): поиск нашёл фантом
+    ГЛУБИНЫ 3 «без повторов → номер буквы → первые слова» — пара
+    «номер буквы → первые слова» сидит НЕ на входе батареи, её
+    голова питается выходом «без повторов» («барабан» → «барн» →
+    «2» → «2»), и фильтр (6) на паре (вход → голова) её не видел.
+
+    Гигиена потолка 500 (сессия 221): тело переехало в
+    agi/core/synphantom.py (кирпичик chain_phantom) БЕЗ изменения
+    смысла — каждая соседняя пара (i-1, i) программы меряется на
+    СВОЁМ материале (образ примеров, прокачанный кирпичами
+    0..i-2); многозначные зонды — PROBE_DIGITS там же.
+    """
+    from . import synphantom
+
+    return synphantom.chain_phantom(program, examples, bricks,
+                                    PROBE_DIGITS)
+
+
 def _idle_tail(first: str, second: str,
                examples: List[Tuple[str, str]],
                bricks: Dict[str, tuple]) -> bool:
@@ -166,7 +219,8 @@ def _synonym_tail(first: str, second: str, taken: List[str],
 
 
 def deep_candidates(examples: List[Tuple[str, str]],
-                    bricks: Dict[str, tuple]) -> List[str]:
+                    bricks: Dict[str, tuple],
+                    subject: str = "") -> List[str]:
     """Композиции двух атомов — настоящие вторые правды: [«а → б»].
 
     Перебор упорядоченных пар атомов (а → б и б → а — разные
@@ -205,7 +259,7 @@ def deep_candidates(examples: List[Tuple[str, str]],
     буквы → первые слова» на «яма» даёт 3 против 2) — живёт
     прежним порядком гейта 399.
     """
-    from . import synthesis
+    from . import synthesis, synphantom as _synphantom
 
     reals: List[str] = []
     if not examples or verdict_battery(examples):
@@ -228,6 +282,22 @@ def deep_candidates(examples: List[Tuple[str, str]],
             if not ok or not made_work:
                 continue
             if _idle_tail(first, second, examples, bricks):
+                continue
+            # ЭТАП 424 — ФИЛЬТР (6) «ЧУЖАЯ ВАЛЮТА» (рана А красного
+            # хвоста, замер — probe424_before сцены А/Б): цифро-голова
+            # с тексто-хвостом-срезом — фантом совпадения, различителя
+            # не существует; спорить им с семейной правдой — вечная пара.
+            # Гигиена 500 (сессия 221): тело — synphantom.digit_head.
+            if _synphantom.digit_head(first, second, examples, bricks,
+                                      PROBE[0]):
+                continue
+            # ЭТАП 424 — ФИЛЬТР (7) «ДВОЙНИК СЕМЬИ» (рана Б; класс
+            # вечной пары 418, распространённый на семейные точки):
+            # композиция, равная семейной подгонке НА ВСЁМ зонде, —
+            # запись одной работы; семья главнее (дверь 3 находит
+            # её сама), кандидат — фантом записи.
+            if subject and _synphantom.family_twin(program, examples,
+                                                   subject):
                 continue
             if _passes_alone(first, examples, bricks) \
                     or _passes_alone(second, examples, bricks):
@@ -257,6 +327,14 @@ PROBE = (
     "2", "2 4", "1 2 3", "20 30", "12 5", "3 3",
     "а1б2", "Мама", "МИР", "Мам дом", "молоко море",
 )
+
+# ЭТАП 424 — ЗОНД МНОГОЗНАЧНЫХ ОБРАЗОВ (долечивание сцены А,
+# сессия 219): срез цифры текстовым родом виден только на
+# МНОГОЗНАЧНОМ числе («первые слова»('16') = '1' — режет;
+# ('5') = '5' — не режет). Слова с двузначными номерами первых
+# букв («река» → '18', «утка» → '21') — та же валюта батарей
+# этапов, никаких выдуманных входов.
+PROBE_DIGITS = ("река", "утка")
 
 
 def _atom_twin(program: Tuple[str, str],
@@ -317,4 +395,3 @@ def _atom_twin(program: Tuple[str, str],
         if alive:
             return True
     return False
-

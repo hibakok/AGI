@@ -321,6 +321,19 @@ def _search(examples: List[Tuple[str, str]], sep_words,
             for _word, joiner in sep_words:
                 if op is None and joiner == synpipe._natural_of(selector):
                     continue  # тождество — не работа
+                if op is None and selector == "слово" \
+                        and joiner == "":
+                    # ЭТАП 424 (сессия 221, рана 421-«убери пробелы»):
+                    # «конвейер слово слитно» — слова, склеенные БЕЗ
+                    # пробела, — работа «склейка», занятая ВРОЖДЁННЫМ
+                    # атомом («мама мыла» -> «мамамыла»; замер: на
+                    # многословной зоне батареи работы равны — записи
+                    # одной работы, гейт «их 2 (склейка, конвейер
+                    # слово слитно)» просил пару вечно). Род занят
+                    # врождённым — конвейер его не дублирует (тот же
+                    # прецедент, что «слово»+голова 1 против «первого
+                    # слова» и «символ»+голова 1 против «первого»).
+                    continue
                 work = synpipe.make(selector, op, joiner)[0]
                 if all(work(given) == expected
                        for given, expected in examples) \
@@ -355,17 +368,21 @@ def fit(examples: List[Tuple[str, str]],
     """
     if not examples:
         return None
+    from . import synpocheck
+
     known = _search(examples, SEP_WORDS, subject=subject)
     if known is not None:
-        return known
+        return synpocheck.po_checked(known, examples, subject)
     by_joiner = _search(examples, _derived_joiners(examples),
                         subject=subject)
     if by_joiner is not None:
-        return by_joiner
+        return synpocheck.po_checked(by_joiner, examples, subject)
     joiners = SEP_WORDS + _derived_joiners(examples)
-    return _search(examples, joiners,
-                   selectors=_derived_selectors(examples),
-                   subject=subject)
+    return synpocheck.po_checked(
+        _search(examples, joiners,
+                selectors=_derived_selectors(examples),
+                subject=subject),
+        examples, subject)
 
 
 def fit_subject(subject: str,
@@ -389,12 +406,20 @@ def fit_subject(subject: str,
     материала: «замени дом на лес» живёт парой в предмете,
     перебор читает её (subject_pair), а примеры ДОКАЗЫВАЮТ.
     """
-    from . import synpipe
+    from . import synpipe, synpocheck
 
     fitted = fit(examples, subject)
     if fitted is None:
         return None
-    selector, op, _joiner = synpipe._parse(fitted)
+    parsed = synpipe._parse(fitted)
+    if parsed is None:
+        # ЭТАП 424 (сессия 221): «конвейер слово голова 1 …»
+        # больше не имя (род занят врождённым «первое слово»),
+        # а fit мог дать его ДО правки словаря точек — честный
+        # отказ, не падение (прецедент «чужое имя» у потребителей
+        # синтеза).
+        return None
+    selector, op, _joiner = parsed
     for mark, marked in synpipe.UNIT_MARKS:
         if mark in subject and marked != selector:
             return None
@@ -413,4 +438,31 @@ def fit_subject(subject: str,
     named = numbers.named(subject)
     if any(one not in op_numbers for one in named):
         return None
+    # ЭТАП 424 — ЗОНА 3 (рана 338-«по 3» красного хвоста; замер —
+    # tools/probe424_before.py, сцена Г): «голова N» (захват первых
+    # N единиц ОДНОЙ группой) ложно сходилась с «по N» (ГРУППЫ по N
+    # единиц) в сверке чисел — на коротком входе «дом» (3 буквы)
+    # захват N = 3 равен всей строке, и монтаж ложно проживал.
+    # СЕМАНТИКА ЧИСЛА РАЗЛИЧНА: «по N» в предмете растяжки задаёт
+    # РАЗМЕР ГРУППЫ — в ответе каждая группа, кроме последней,
+    # обязана нести N единиц; «голова N» собирает ОДНУ группу из
+    # N первых единиц. Проверка — ПО ПРИМЕРАМ (материал человека,
+    # не имя): названо «по N», а какая-то полная группа ответа
+    # короче N — работа противоречит материалу, честный отказ.
+    # Группы читает разбор ответа тем же знаком склейки (запятая
+    # «д,о,м» -> [«д», «о», «м»]; пустых групп нет — не выдумывать).
+    if " по " in " " + subject + " " and examples:
+        # «по» БЕЗ ЧИСЛА («по алфавиту», «по-твоему») — размер групп
+        # не назван, сверять нечего (рана stage350 сессии 221: max()
+        # пустого — падение; «по алфавиту» — НЕ просьба размера).
+        if not named:
+            return fitted
+        for _given, expected in examples:
+            if not expected:
+                continue
+            groups = expected.split(synpocheck.joiner_of_name(fitted)) \
+                if synpocheck.joiner_of_name(fitted) else [expected]
+            full = [g for g in groups if g]
+            if full and any(len(g) < max(named) for g in full[:-1]):
+                return None  # группа короче названного размера — подмена
     return fitted

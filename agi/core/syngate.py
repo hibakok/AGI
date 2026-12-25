@@ -83,7 +83,8 @@ AMBIGUOUS_AT = 2
 
 
 def candidates(examples: List[Tuple[str, str]],
-              vocab: Optional[Dict[str, tuple]] = None) -> List[str]:
+              vocab: Optional[Dict[str, tuple]] = None,
+              subject: str = "") -> List[str]:
     """Имена кандидатов, проходящих ВСЮ батарею (алфавит).
 
     Замер вырожденности из пробы 399б: «8 3 = 2, 12 5 = 2» ->
@@ -175,7 +176,7 @@ def candidates(examples: List[Tuple[str, str]],
     if examples:
         from . import syndeep
 
-        found.extend(syndeep.deep_candidates(examples, bricks))
+        found.extend(syndeep.deep_candidates(examples, bricks, subject))
     if len(level_one) >= AMBIGUOUS_AT:
         # ЭТАП 402: семьи считаются, только когда врождённая
         # правда уже вырожденна — иначе гейт пал бы замером 399
@@ -186,6 +187,22 @@ def candidates(examples: List[Tuple[str, str]],
             fitted = synfamilies._family(family).fit(examples)
             if fitted is not None and fitted not in found:
                 found.append(fitted)
+    # ЭТАП 424 — ЗОНА 2 (рана Б красного хвоста; замер —
+    # probe424_before, сцена В): семьи считаются ВСЕГДА — и в
+    # САМОМ candidates(), не только в reply(): гейт обязан видеть
+    # всю правду батареи одним взглядом (урок ревизии 184), а
+    # candidates зовут и проба, и проверки, и будущие потребители.
+    # Батарея «молоко = о, дорога = о» имеет НОЛЬ врождённых,
+    # ДВЕ композиции и ОДНУ семейную правду «буква на месте 2»:
+    # без семей гейт просил бы пару между фантомами. fit_subject
+    # с материалом предмета — честная валюта двери 3; двойники
+    # одной работы склеены зоной батареи (family_candidates, 420).
+    if subject:
+        from . import synfamilygate
+
+        for family in synfamilygate.family_candidates(subject, examples):
+            if family not in found:
+                found.append(family)
     return found
 
 
@@ -333,7 +350,9 @@ def reply(subject: str, examples: List[Tuple[str, str]],
     """
     if not examples:
         return None
-    found = candidates(examples, vocab)
+    # ЭТАП 424 — ЗОНА 2: семьи уже ВНУТРИ candidates() (гейт видит
+    # всю правду батареи одним взглядом — там же комментарий раны).
+    found = candidates(examples, vocab, subject)
     if len(found) < AMBIGUOUS_AT:
         return None
     return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "

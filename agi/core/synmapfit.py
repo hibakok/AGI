@@ -298,6 +298,21 @@ def _mixed_body(pairs: List[Tuple[str, str]]) -> Optional[Tuple[str, ...]]:
             continue  # None на единице / тождество — не материал
         family = synfamilies.fit(moved, skip="synmap")
         if family is not None:
+            # ТОЖДЕСТВО ИТОГА — НЕ МАТЕРИАЛ (правило 412, сессия
+            # 220, рана 337-«тождественные пары»): смесь
+            # («буквы через пробел», «конвейер слово слитно»)
+            # на парах («дом»,«дом»), («кот»,«кот») — каждый шаг
+            # работает (Q(дом) = «д о м» — не тождество), но
+            # КОМПОЗИЦИЯ целиком возвращает вход (склейка
+            # снимает разбиение). Работа смеси обязана ОТЛИЧАТЬСЯ
+            # хоть на одной паре — иначе дверь пишет тождество
+            # под видом закономерности.
+            from . import synmap as _synmap
+
+            body_work = _synmap.make("слово", (front, family), "")[0]
+            if all(body_work(given) == given
+                   for given, _expected in pairs):
+                continue  # итог — тождество: материал без работы
             return (front, family)
     # ДВЕРЬ ПОСЛЕ: инволюция Q на ответе — примеры (единица, Q(кусок)).
     for back in INVOLUTIONS:
@@ -432,4 +447,15 @@ def fit_subject(subject: str,
     carried = {int(one) for one in re.findall(r"\d+", fitted)}
     if any(one not in carried for one in numbers.named(subject)):
         return None  # числа предмета не нашлись в имени — подмена
-    return fitted
+    # ЭТАП 424 — ЗОНА 3 (рана 338-«по 3» красного хвоста; замер —
+    # tools/probe424_before.py, сцена Г): карта через дверь ПЕРЕД
+    # («повтор» удваивает вход) несла ложный конвейер «голова 3»
+    # внутри имени — числа имени сходились (3 = 3), а СМЫСЛ «по 3»
+    # (группы по 3 единицы) противоречил примерам («д,о,м» —
+    # группы по 1). Сверка групп «по N» по материалу примеров —
+    # общий кирпичик synpocheck.po_checked (гигиена 500 сессии
+    # 221, прежде synpipefit._po_checked): одно правило на все
+    # двери, конвейер и карта зовут его одинаково.
+    from . import synpocheck
+
+    return synpocheck.po_checked(fitted, examples, subject)
