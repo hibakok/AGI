@@ -81,6 +81,14 @@ def _subject_reply(subject: str, phrase: str,
     Обёртка sanstext (те же тексты, что у ветви «песочница» сегодня):
     монтированный модуль узнаёт свою фразу — ветвь отвечает; не
     узнаёт — честное None (не угадывать, чья фраза).
+
+    ЭТАП 425 (мост к ветвям реестра; проба — сцена В): причина
+    ветви опыта начинается «мой ветвь опыта «предмет», проверен…»
+    — вид (answerkind) «кирпичик: предмет» называет СПОСОБНОСТЬ,
+    методстат и склад поглощения копят её раздельно. Тексты
+    sanstext (ответ, число проверок) прежние побитово — меняется
+    только строка причины (врождённая ветвь «песочница» отвечает
+    прежним «мой новый кирпичик» — чертёжные кирпичи прежней кучей).
     """
     from . import sanstext  # лениво: sanstext — тексты, не данные
 
@@ -92,7 +100,8 @@ def _subject_reply(subject: str, phrase: str,
         return None
     green = state.sandbox.checks_of(subject)
     return (sanstext.answer(mounted, subject, green, found),
-            sanstext.reason(subject, green), "уверен")
+            "мой ветвь опыта «{}», {}".format(
+                subject, sanstext.reason(subject, green)), "уверен")
 
 
 def _branch_of(subject: str) -> Branch:
