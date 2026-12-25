@@ -360,10 +360,10 @@ def reply(subject: str, examples: List[Tuple[str, str]],
     # из памяти, не перебором кандидатов заново — та же валюта,
     # что молчания кузницы). Запись — в точке ответа гейта (гейт
     # сработал = поиск не дошёл: материал не различает правд).
-    from . import forge_memory
+    from . import forge_grow, forge_memory
 
     memory = forge_memory.load(state.sandbox)
-    fingerprint = forge_memory._fingerprint()
+    fingerprint = forge_grow.fingerprint(state.sandbox)
     memory.note(subject, "пара", examples, fingerprint,
                 truths=tuple(found))
     return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "

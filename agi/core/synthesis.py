@@ -267,9 +267,9 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # память честно минуют; «уже есть» и переучивание — выше
     # (принятая способность главнее памяти молчаний).
     if not relearned:
-        from . import forge_memory
+        from . import forge_grow, forge_memory
 
-        fingerprint = forge_memory._fingerprint()
+        fingerprint = forge_grow.fingerprint(state.sandbox)
         memory = forge_memory.load(state.sandbox)
         remembered = memory.get(subject, fingerprint)
         # Пользователь ответил на просьбу пары (материал богаче

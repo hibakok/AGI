@@ -72,6 +72,8 @@ import time
 
 from checklib import expect, isolated_data_dir, repl_turn
 
+from agi.core import forge_grow  # этап 430: живой отпечаток
+
 X_TEACH = ("перевёрнутые слова без коротких слитно: "
            "а кот дом = модток, и ты мы = ымыт, о сын = ныс, "
            "о кот мы = токым")
@@ -127,7 +129,7 @@ def check_silences_data() -> None:
     _say(X_TEACH, state)
     memory = forge_memory.load(state.sandbox)
     subject = X_TEACH.split(":")[0]
-    entry = memory.get(subject, forge_memory._fingerprint())
+    entry = memory.get(subject, forge_grow.fingerprint(state.sandbox))
     expect("429-рана-2: молчание копится (спрос 2)",
            entry is not None and entry.get("asks") == 2,
            str(entry and entry.get("asks")))
@@ -182,7 +184,7 @@ def check_mount_clears() -> None:
         forge_make.build(subject, program, parsed[1]), state)
     expect("429-монтаж: способность смонтирована", made is not None)
     answer = _say(X_TEACH, state)  # «уже есть»
-    entry = memory.get(subject, forge_memory._fingerprint())
+    entry = memory.get(subject, forge_grow.fingerprint(state.sandbox))
     expect("429-монтаж: «уже есть» отвечает",
            "уже есть" in answer, answer[:80])
     expect("429-монтаж: молчание стёрто",
@@ -222,7 +224,7 @@ def check_pair_memory() -> None:
            "не перебираю заново" in second, second[:90])
     memory = forge_memory.load(state.sandbox)
     subject = pair_teach.split(":")[0]
-    entry = memory.get(subject, forge_memory._fingerprint())
+    entry = memory.get(subject, forge_grow.fingerprint(state.sandbox))
     expect("429-пара: имена правд записаны",
            entry is not None and entry.get("truths"),
            str(entry and entry.get("truths"))[:80])

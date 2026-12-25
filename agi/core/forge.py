@@ -254,11 +254,17 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     сцены C: рост языка опорой жив, диагностика diag429_scene_c).
     """
     # Память поиска (этап 429): try_subject ЗАПИСЫВАЕТ молчания после
-    # провала поиска и снимает запись при монтаже; быстрый путь чтения
-    # живёт выше — в synthesis.reply, ДО дверей синтеза (единый шов).
-    from . import forge_memory
+    # провала поиска и снимает при монтаже. ЭТАП 430 (рана-1 замера
+    # probe430_before): быстрый путь ЧТЕНИЯ — единая точка в контуре
+    # роста (forge_grow.fast_path): живёт ДО перебора и на прямой
+    # дороге кузницы (этап 429 держал его только в synthesis.reply),
+    # и на синтезной (synthesis.reply зовёт ту же точку).
+    from . import forge_grow, forge_memory
 
-    fingerprint = forge_memory._fingerprint()
+    fast = forge_grow.fast_path(subject, examples, state)
+    if fast is not None:
+        return fast
+    fingerprint = forge_grow.fingerprint(state.sandbox)
     memory = forge_memory.load(state.sandbox)
     if subject in state.sandbox.subjects():
         if _already(subject, examples, state):
@@ -325,11 +331,44 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     memory.clear(subject)  # монтаж стирает молчание — предмет говорящий
     _module, green, _fresh = made
     remember(state, subject, program, examples)
-    from . import embedskill  # слова способности кормят нейро-основу
+    from . import embedskill  # слова способности кормят нейро-основа
     embedskill.hear_skill(state, subject, examples)
-    if relearned:
-        return _relearn_text(subject, program, examples, green)
-    return _mount_text(subject, program, examples, green)
+    # ЭТАП 430 (контур «язык растёт сам» — рана-3 замера): монтаж —
+    # событие роста ЯЗЫКА (новая опора в луче поиска): живые молчания
+    # прежнего отпечатка слепнут, выросший язык может их раскрыть.
+    # grew возвращает их поиск (нашлась — монтаж честным текстом,
+    # не нашлась — запись новым отпечатком); строки возврата
+    # дописываются к ответу монтажа — человек видит работу контура.
+    from . import forge_grow
+
+    revisits = forge_grow.revisits(subject, state)
+    grown_answers = forge_grow.grew(subject, examples, state)
+    mount = _relearn_text(subject, program, examples, green) \
+        if relearned else _mount_text(subject, program, examples, green)
+    return _with_grown(mount, revisits, grown_answers)
+
+
+def _with_grown(mount: Tuple[str, str, str], revisits,
+                grown: List[Tuple[str, str, str]]
+                ) -> Tuple[str, str, str]:
+    """Ответ монтажа + строки возврата молчаний (этап 430).
+
+    Монтаж — не только предмет способности, но и возврат выросшего
+    языка к прежним молчаниям (grew): строка меры («вернулась к N
+    прежним молчаниям») и строки каждого возврата дописываются к
+    тексту ответа. Причины и уверенность — монтажа (возврат —
+    работа того же контура, его линии несут свои «почему» в тексте).
+    Пустой возврат — ответ монтажа побитово прежний.
+    """
+    if revisits is None and not grown:
+        return mount
+    lines = []
+    if revisits is not None:
+        lines.append("Язык моих опор вырос — я вернулась к {} прежним "
+                     "молчаниям.".format(revisits))
+    for text, _reason, _confidence in grown:
+        lines.append(text)
+    return (mount[0] + "\n" + "\n".join(lines), mount[1], mount[2])
 
 
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
