@@ -7,3 +7,6 @@ data/
 
 # Служебное
 .DS_Store
+
+# Отчёты мастерской (замеры времени — tools/timing.py)
+tools/timing_report.txt
