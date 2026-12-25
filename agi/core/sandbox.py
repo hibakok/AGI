@@ -391,6 +391,12 @@ class Sandbox:
                 if green == len(blueprint.checks):
                     self._mounted[blueprint.subject] = (module, green)
         self.restore_synthesized()
+        # ЭТАП 426 (кузница): реестр data/forge.json восстанавливается
+        # той же точкой скана (лениво: forge знает песочницу только
+        # аргументом — цикла импортов нет).
+        from . import forge
+
+        forge.restore(self)
 
     def restore_synthesized(self) -> None:
         """Монтирует синтезированные способности из реестра (этап 156).

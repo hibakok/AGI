@@ -228,7 +228,19 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # обычный путь мышления живёт дальше.
         from . import synteach  # лениво: цикл импортов синтеза
 
-        return synteach.reply(phrase, state)
+        taught = synteach.reply(phrase, state)
+        if taught is not None:
+            return taught
+        # ЭТАП 426 (кузница — общий язык программ): разбор синтеза
+        # фразу не взял (батареи чисел и списков его воротами не
+        # проходили вовсе — глухота запасного ответа, замер пробы
+        # ДО кода tools/probe426_before.py) — кузница пробует СВОЙ
+        # разбор (предмет + двоеточие + пары «вход = ответ») и поиск
+        # на общем языке: нашла программу — монтаж той же петлёй
+        # песочницы, не нашла — None, мышление идёт прежним порядком.
+        from . import forge  # лениво: цикл импортов синтеза невозможен
+
+        return forge.reply(phrase, state)
     subject, examples = parsed
     # Этап 160 — переучивание поправкой: принятая способность
     # проверяется на НОВЫХ примерах ДО ответа «уже есть»; ЭТАП 414
@@ -338,6 +350,17 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
             from . import synreply
 
             return synreply.refuse_tree(state, subject, examples, phrase)
+        # ЭТАП 426 (кузница): перебор кирпичей синтеза правды не нашёл —
+        # ДО записи спроса кузница пробует поиск на ОБЩЕМ языке
+        # (строки/числа/списки: фильтры, карты, свёртки замкнутым
+        # словарём кирпичей не выражаются — рана пробы 426). Нашла —
+        # монтаж и честный ответ; нет — прежний отказ побитово.
+        from . import forge  # лениво: шов один, импорт лёгок
+
+        forged = forge.try_subject(subject, examples, state, phrase,
+                                   relearned)
+        if forged is not None:
+            return forged
         asked = state.cantdo.note(cantdo.ask_subject(subject) or subject)
         state.gaps.resolve(phrase)
         # ЭТАП 414: опровергнутая прежняя программа НЕ снята (снятие

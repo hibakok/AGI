@@ -1,0 +1,341 @@
+# -*- coding: utf-8 -*-
+"""Кузница: вся петля способности на общем языке (этап 426).
+
+КОРЕННОЕ ИСПРАВЛЕНИЕ (задача «программа пишет программы», уровень 10
+«Глобальных планов»): единственный орган само-программирования —
+синтез — был замкнутым миром строк (47 готовых кирпичей; фильтры,
+карты и свёртки над списками и числами невыразимы — живая проба ДО
+кода, tools/probe426_before.py: отказы и глухота). Кузница — ОТКРЫТАЯ
+основа: маленькие ортогональные примитивы над типами (строка/число/
+список, forge_lang), поиск композиции по примерам с ЧЕТЫРЬМЯ
+универсальными гейтами честности (forge_search — вместо десятков
+предметных гейтов), сборка НАСТОЯЩЕГО Python-модуля (forge_make)
+и принятие той же петлёй песочницы (sandbox.make): монтаж ветвью
+опыта, летопись роста, снятие не-умений, методстат и поглощение —
+БЕЗ новых механизмов (мост этапа 425 работает для кузницы даром).
+
+ДВА ШВА интеграции (оба — только в точке, где прежний путь молчит;
+ответы синтеза и его гейтов побитово прежние):
+
+- synthesis.reply, разбор не удался (parse None): после честного
+  «мало примеров» synteach — forge.reply пробует свой разбор
+  (предмет + двоеточие + пары «вход = ответ»; материал чисел
+  и списков прежним разбором не брался вовсе);
+- synthesis.reply, поиск не нашёл: ДО записи спроса — forge.
+  try_subject: нашла — монтаж и ответ; не нашла — прежний отказ.
+
+Кузница пишет программы НАСТОЯЩИМ Python-кодом: ответ монтажа
+показывает solve-строку программы (требование 9 цели — всемогущество
+через программирование: код — артефакт, видимый человеку).
+
+Реестр data/forge.json (переживает перезапуск, восстанавливается
+песочницей при первом скане — та же валюта, что data/synthesis.json):
+предмет -> шаги программы + примеры; чертёж пересобирается
+детерминированно, файлы кирпичиков перепроверяются заново (иммунная
+система жива: битый файл не монтируется).
+
+Кирпичики модуля (по методике: вход, выход, функция):
+
+- parse(phrase) -> (предмет, примеры) / None: просьба с примерами
+  кузницы (свой разбор — шире чисел и списков, та же чистка сторон,
+  что у synparse._clean_example);
+- reply(phrase, state) -> (текст, причина, уверенность) / None —
+  шов «разбор не удался»;
+- try_subject(subject, examples, state, phrase, relearned) ->
+  (текст, причина, уверенность) / None — шов «поиск не нашёл»;
+- remember / forget / restore — реестр data/forge.json.
+
+Модуль — ветвь мышления над песочницей (как synthesis над поиском):
+знает состояние, реестр не-умений и нейро-основу умений; ни про
+консоль, ни про хранение путей он не знает.
+"""
+from __future__ import annotations
+
+import json
+from typing import List, Optional, Tuple
+
+from ..system import files
+from . import cantdo, forge_make, forge_search
+from .state import AppState
+
+# Ворота собственного разбора (шире синтезного: числовые батареи
+# прежним разбором не брались). Потолки — та же валюта, что synparse.
+MAX_SUBJECT_WORDS = 6   # слов в предмете просьбы
+MIN_EXAMPLES = 2        # пар для попытки
+MAX_INPUT = 4           # слов во входе примера
+MAX_OUTPUT = 6          # слов в ответе примера
+
+_Example = Tuple[str, str]
+
+
+def parse(phrase: str) -> Optional[Tuple[str, List[_Example]]]:
+    """Разбор просьбы с примерами: (предмет, примеры) / None.
+
+    Форма та же, какой учат синтез: «предмет: вход = ответ, вход =
+    ответ» (разделители пар — «;» или «,», стороны — «=»); чистка
+    сторон — та же валюта, что у синтеза (synparse._clean_example:
+    дефис, точка и плюс — материал человека). Отличие — НЕ ворота
+    глаголов: батареи чисел и списков («числа больше двух: 1 2 3 4
+    = 3 4») прежним разбором не брались вовсе (глухота запасного
+    ответа — замер пробы ДО кода). Вопрос («?») просьбой не считается.
+    """
+    from .synparse import _clean_example  # та же валюта чистки
+
+    parts = phrase.split(":", 1)
+    if len(parts) != 2 or "：" in phrase:
+        parts = phrase.split("：", 1)
+    if len(parts) != 2:
+        return None
+    subject = " ".join(parts[0].split())
+    if not subject or len(subject.split()) > MAX_SUBJECT_WORDS:
+        return None
+    if "?" in phrase:
+        return None
+    pairs: List[_Example] = []
+    for chunk in parts[1].replace(";", ",").split(","):
+        sides = chunk.split("=")
+        if len(sides) != 2:
+            continue
+        given = _clean_example(sides[0])
+        expected = _clean_example(sides[1])
+        if not given or not expected:
+            continue
+        if len(given.split()) > MAX_INPUT:
+            continue
+        if len(expected.split()) > MAX_OUTPUT:
+            continue
+        pairs.append((given, expected))
+    if len(pairs) < MIN_EXAMPLES:
+        return None
+    return subject, pairs
+
+
+def _already(subject: str, examples: List[_Example], state) -> bool:
+    """Принятая способность воспроизводит новые примеры?"""
+    module = state.sandbox.mounted_module(subject)
+    if module is None:
+        return False
+    try:
+        return all(module.render(given) == expected
+                   for given, expected in examples)
+    except Exception:  # чужой битый модуль — не «уже есть»
+        return False
+
+
+def _note_demand(subject: str, state, phrase: str) -> int:
+    """Спрос реестра не-умений темой просьбы (та же валюта, что
+    отказы синтеза); возвращает живой номер спроса."""
+    asked = state.cantdo.note(cantdo.ask_subject(subject) or subject)
+    if phrase:
+        state.gaps.resolve(phrase)
+    return asked
+
+
+def _pair_text(subject: str, count: int, names: List[str],
+               asked: int) -> Tuple[str, str, str]:
+    """Честная просьба различительной пары (валюта гейта 399)."""
+    return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "
+            "Одна из них — совпадение, не смысл. Дайте ещё одну пару "
+            "«вход = ответ» в ту же просьбу — где догадки расходятся. "
+            "Записала в не-умения (спрос: {}).".format(
+                count, "; ".join(names), asked),
+            "кузница: правды расходятся на пробах ({})".format(subject),
+            "не уверен")
+
+
+def _thin_text(subject: str, asked: int) -> Tuple[str, str, str]:
+    """Честная просьба новой пары: материал не различает правду."""
+    return ("Ваши примеры сводятся к одной правде — так совпадение "
+            "не отличить от смысла. Дайте ещё одну пару «вход = ответ» "
+            "в ту же просьбу — с другим входом и другим ответом. "
+            "Записала в не-умения (спрос: {}).".format(asked),
+            "кузница: материал тонок, правда одна ({})".format(subject),
+            "не уверен")
+
+
+def _mount_text(subject: str, steps, examples: List[_Example],
+                green: int) -> Tuple[str, str, str]:
+    """Ответ о найденной программе: путь, код, честные числа."""
+    shown = forge_search.describe(steps)
+    solve_line = "def solve(x): return {}".format(
+        forge_make._expression(steps))
+    fresh = ", свежая пара тоже" if len(examples) >= 4 else ""
+    return ("Такой способности у меня не было — и я НАШЛА её сама "
+            "поиском на своём ОБЩЕМ языке (строки, числа, списки): "
+            "«{}» = {} ({} из {} примеров сошлись{}). Программа — "
+            "настоящий Python: {}. Программа сохранена — переживёт "
+            "перезапуск. Теперь спросите «{}: {}» — вычислю.".format(
+                subject, shown, green, len(examples), fresh,
+                solve_line, subject, examples[0][0]),
+            "мой ветвь опыта «{}», найден поиском кузницы: программа "
+            "{}".format(subject, shown),
+            "уверен")
+
+
+def _relearn_text(subject: str, steps, examples: List[_Example],
+                  green: int) -> Tuple[str, str, str]:
+    """Ответ о переученной программе: было/стало — откат не молчалив."""
+    text, reason, confidence = _mount_text(subject, steps, examples, green)
+    return ("Моя прежняя программа «{}» не воспроизводила новые "
+            "примеры — я сняла её и {}".format(subject)
+            + text[len("Такой способности у меня не было — и "):],
+            reason.replace("найден поиском кузницы",
+                           "перепринят поиском кузницы"),
+            confidence)
+
+
+def try_subject(subject: str, examples: List[_Example], state: AppState,
+                phrase: str = "",
+                relearned: bool = False
+                ) -> Optional[Tuple[str, str, str]]:
+    """Петля кузницы для разобранной просьбы: ответ / None.
+
+    None — кузница бессильна (поиск не нашёл): прежний путь ответит
+    своим отказом, поведение не меняется. Иначе — честные ответы:
+    материал тонок / правды расходятся (просьба пары, та же валюта,
+    что гейты синтеза) / НАШЛА — монтаж через песочницу (реестр,
+    нейро-основа умений, летопись — та же петля, что у чертежей).
+    Принятая способность, воспроизводящая новые примеры, — честное
+    «уже есть»; опровергнутая — снятие ТОЛЬКО в точке смены найденным
+    (правило этапа 414).
+    """
+    if subject in state.sandbox.subjects():
+        if _already(subject, examples, state):
+            return ("Способность «{}» у меня уже есть — я нашла её "
+                    "раньше поиском на общем языке. Спросите «{}: {}» — "
+                    "вычислю программой.".format(
+                        subject, subject, examples[0][0]),
+                    "кузница: способность уже принята ({})".format(subject),
+                    "уверен")
+        relearned = True  # опровергнута — смена только найденным (414)
+    status, payload = forge_search.find(subject, examples)
+    if status == "мало":
+        asked = _note_demand(subject, state, phrase)
+        return _thin_text(subject, asked)
+    if status == "пара":
+        count, names = payload
+        asked = _note_demand(subject, state, phrase)
+        return _pair_text(subject, count, names, asked)
+    if status != "ок":
+        return None
+    steps = payload
+    if relearned:
+        state.sandbox.unmake(subject)
+        forget(state, subject)
+        from . import synregistry  # опровергнутая запись синтеза тоже
+        synregistry.forget(state, subject)
+    made = state.sandbox.make(forge_make.build(subject, steps, examples),
+                              state)
+    if made is None:
+        return ("Я нашла программу для «{}» на общем языке, но мои "
+                "проверки на ней не стали зелёными — не принимаю её "
+                "в себя: способность с красными проверками была бы "
+                "выдумкой о себе.".format(subject),
+                "кузница: найденная программа не прошла проверки",
+                "не уверен")
+    _module, green, _fresh = made
+    remember(state, subject, steps, examples)
+    from . import embedskill  # слова способности кормят нейро-основу
+    embedskill.hear_skill(state, subject, examples)
+    if relearned:
+        return _relearn_text(subject, steps, examples, green)
+    return _mount_text(subject, steps, examples, green)
+
+
+def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
+    """Шов «разбор синтеза не удался»: ответ / None.
+
+    Фраза — не просьба с примерами кузницы (нет двоеточия с парами) —
+    None, мышление идёт прежним порядком. Прежде такие батареи
+    (числа, списки) умирали запасным ответом — замер пробы ДО кода.
+    """
+    parsed = parse(phrase)
+    if parsed is None:
+        return None
+    subject, examples = parsed
+    return try_subject(subject, examples, state, phrase)
+
+
+# ---- реестр data/forge.json (память кузницы, та же валюта,
+# что data/synthesis.json синтеза) ----
+
+def _registry_path(sandbox):
+    """Путь реестра кузницы: data/forge.json / None (ОЗУ-песочница)."""
+    path = sandbox.registry_path()
+    return None if path is None else path.parent / "forge.json"
+
+
+def _read(path) -> dict:
+    """Читает реестр словарём (пустой — если нет/битый)."""
+    try:
+        raw = files.read_text(path)
+        data = json.loads(raw) if raw else {}
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(path, data: dict) -> None:
+    """Пишет реестр целиком (тихая неудача — память, не механизм)."""
+    try:
+        files.write_text(path,
+                         json.dumps(data, ensure_ascii=False, indent=1))
+    except Exception:  # реестр — память, не механизм: тихо живём дальше
+        pass
+
+
+def remember(state: AppState, subject: str, steps, examples) -> None:
+    """Сохраняет программу в реестр (переживает перезапуск)."""
+    path = _registry_path(state.sandbox)
+    if path is None:
+        return  # ОЗУ-песочница — способность жива встречей
+    data = _read(path)
+    data[subject] = {
+        "steps": [[name, list(consts)] for name, consts in steps],
+        "examples": [[given, expected] for given, expected in examples],
+    }
+    _write(path, data)
+
+
+def forget(state: AppState, subject: str) -> None:
+    """Убирает запись способности из реестра (снятая программа
+    не воскрешается перезапуском — правило этапа 160)."""
+    path = _registry_path(state.sandbox)
+    if path is None:
+        return
+    data = _read(path)
+    if subject in data:
+        del data[subject]
+        _write(path, data)
+
+
+def restore(sandbox) -> None:
+    """Восстанавливает способности кузницы из реестра при старте.
+
+    Зовётся песочницей состояния при первом скане (та же точка, что
+    restore синтеза): чертёж пересобирается детерминированно (build),
+    монтаж — тем же make без state (восстановление не событие роста).
+    Битая запись пропускается честно; имена шагов обязаны жить
+    в словаре языка (самодостаточность записи).
+    """
+    from . import forge_lang
+
+    path = _registry_path(sandbox)
+    if path is None:
+        return
+    data = _read(path)
+    for subject in sorted(data):
+        entry = data[subject]
+        try:
+            steps = tuple((name, tuple(consts))
+                          for name, consts in entry["steps"])
+            examples = [(given, expected)
+                        for given, expected in entry["examples"]]
+            if not steps or len(examples) < MIN_EXAMPLES:
+                continue
+            if any(name not in forge_lang.PRIMITIVES
+                   for name, _consts in steps):
+                continue  # язык менялся — честно мимо
+            sandbox.make(forge_make.build(subject, steps, examples))
+        except Exception:  # битая запись не роняет восстановление
+            continue

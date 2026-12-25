@@ -213,17 +213,23 @@ def apply(state: AppState, subject: str, material: str) -> Optional[str]:
 
     Синтезированная способность разворачивается своей PROGRAM
     (кортеж врождённых имён — та же программа, что отвечает форматом
-    учения); врождённые чертежи в свободный вопрос не входят
+    учения); врожденные чертежи в свободный вопрос не входят
     (их форматы — «сколько будет», родная арифметика отвечает
     раньше). Непригодный вход — честный None.
+    ЭТАП 426 (кузница): кузнечные способности несут программу
+    в СВОЁМ модуле (FORGE; PROGRAM синтеза их не описывает) — та же
+    дверь применяет solve к материалу, None — честное молчание.
     """
     program = state.sandbox.program_of(subject)
-    if program is None:
-        return None
-    from . import synthesis
+    if program is not None:
+        from . import synthesis
 
-    result = synthesis._apply(program, material)
-    return result
+        result = synthesis._apply(program, material)
+        return result
+    module = state.sandbox.mounted_module(subject)
+    if module is not None and getattr(module, "FORGE", False):
+        return module.forge_apply(material)
+    return None
 
 
 # ЭТАП 417 (рана глухоты пролога, замер — tools/probe415_before.py, сцена Г:
