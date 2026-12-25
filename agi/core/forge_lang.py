@@ -316,12 +316,48 @@ _SOURCE = {
         "        return None\n"
         "    return x[i - 1]\n"
     ),
-    # --- с двумя константами: срез ---
+    # --- с константой: срез ---
     "часть": (
         "def часть(x, i, j):\n"
         "    if not isinstance(x, (str, list)) or i < 1 or j < i:\n"
         "        return None\n"
         "    return x[i - 1:j] or None\n"
+    ),
+    # --- ПРЕДИКАТЫ (этап 428): вопрос о входе — «да»/«нет» ---
+    # Предикат — обычный примитив языка: плоский поиск находит его
+    # композицией, батарея «вход = да/нет» становится выразимой
+    # (прежде ответ «да» не выводим никакой цепочкой — рана пробы
+    # 428: предикатные батареи умирали запасным отказом). Род
+    # входа — как у обычных шагов; выход — строка «да»/«нет».
+    "число_ли": (
+        "def число_ли(x):\n"
+        "    if isinstance(x, int) and not isinstance(x, bool):\n"
+        "        return 'да'\n"
+        "    if not isinstance(x, str) or not x:\n"
+        "        return None\n"
+        "    words = x.split()\n"
+        "    if not words:\n"
+        "        return None\n"
+        "    ok = all(w.isdigit() for w in words)\n"
+        "    return 'да' if ok else 'нет'\n"
+    ),
+    "слова_равные": (
+        "def слова_равные(x):\n"
+        "    if not isinstance(x, str) or not x:\n"
+        "        return None\n"
+        "    words = x.split()\n"
+        "    if not words:\n"
+        "        return None\n"
+        "    return 'да' if all(w == words[0] for w in words) else 'нет'\n"
+    ),
+    "одно_слово": (
+        "def одно_слово(x):\n"
+        "    if not isinstance(x, str) or not x:\n"
+        "        return None\n"
+        "    words = x.split()\n"
+        "    if not words:\n"
+        "        return None\n"
+        "    return 'да' if len(words) == 1 else 'нет'\n"
     ),
 }
 
@@ -348,6 +384,7 @@ ARITY: Dict[str, int] = {
     "умножить": 1, "прибавить": 1, "длиннее": 1, "короче": 1,
     "больше": 1, "меньше": 1, "взять": 1, "с_конца": 1, "номер": 1,
     "часть": 2,
+    "число_ли": 0, "слова_равные": 0, "одно_слово": 0,
 }
 
 # Род входа примитива (для отсечения неприменимых шагов поиска):
@@ -368,90 +405,21 @@ KIND: Dict[str, str] = {
     "обрат": "любой", "сортировка": "любой", "уникальные": "любой",
     "хвост": "любой", "длина": "любой", "к_строке": "любой",
     "часть": "любой",
+    "число_ли": "любой", "слова_равные": "строка", "одно_слово": "строка",
 }
 
 # Живой кирпичик значения-в-текст (общий с преамбулой модулей).
 to_text = _NS["_текст"]
 
-# ---- БУТСТРАП КУЗНИЦЫ (этап 427) ----
-# Принятая способность становится ШАГОМ языка: имя предмета -> его
-# базовые шаги. Живой словарь (не в реестре): на время поиска умения
-# привязываются bind-ом, после — снимаются unbind-ом. Словарь пуст
-# в момент импорта: язык без опыта — прежние 38 примитивов; с опытом
-# язык РАСТЁТ (R20: поиск опирается на принятое им же самим).
-COMPOSITE: Dict[str, tuple] = {}
+# ---- БУТСТРАП КУЗНИЦЫ (этап 427; словарь опор — forge_composite,
+# вынесен гигиеной потолка 500 — этап 428) ----
+from .forge_composite import (COMPOSITE, bind, flatten,  # noqa: E402
+                              step_arity, step_kind, unbind)
 
-
-def bind(name: str, steps) -> bool:
-    """Привязывает умение как шаг языка: имя -> базовые шаги.
-
-    Возвращает True, если привязка ЖИВА (имя не пустое, шаги —
-    кортеж пар (примитив, константы) из словаря PRIMITIVES —
-    самодостаточность опоры: составной шаг разворачивается только
-    в базовые примитивы, рекурсии умений в умениях нет).
-    """
-    cleaned = " ".join(name.split()) if isinstance(name, str) else ""
-    if not cleaned:
-        return False
-    frozen = tuple((step_name, tuple(consts))
-                   for step_name, consts in steps)
-    if not frozen or any(step_name not in PRIMITIVES
-                         for step_name, _consts in frozen):
-        return False
-    COMPOSITE[cleaned] = frozen
-    return True
-
-
-def unbind(name: str) -> None:
-    """Снимает привязку умения (поиск кончился — язык прежний)."""
-    COMPOSITE.pop(" ".join(name.split()) if isinstance(name, str)
-                   else "", None)
-
-
-def flatten(steps):
-    """Программа в базовых шагах: составные шаги развёрнуты.
-
-    Инвариант самодостаточности (прецедент — flatten синтеза, этап
-    158): в реестр и модуль пишется ТОЛЬКО развёрнутая программа —
-    запись переживает перезапуск без живого словаря, модуль не зовёт
-    чужие умения. Составной шаг без привязки — ошибка вызова:
-    разворачивать нечего, возвращаем None.
-    """
-    out = []
-    for name, consts in steps:
-        if name in COMPOSITE:
-            if consts:
-                return None  # составной шаг констант не берёт
-            out.extend(COMPOSITE[name])
-        elif name in PRIMITIVES:
-            out.append((name, tuple(consts)))
-        else:
-            return None  # имя не языка — разворачивать нечего
-    return tuple(out)
-
-
-def step_kind(name: str) -> Optional[str]:
-    """Род входа шага: базового — KIND, составного — «любой».
-
-    Род составного шага честно не сужается: его базовая программа
-    может принимать любой род (сверять роды по всем путям — ложная
-    точность; отсечение честно пропускает широкий шаг).
-    """
-    if name in KIND:
-        return KIND[name]
-    if name in COMPOSITE:
-        return "любой"
-    return None
-
-
-def step_arity(name: str) -> Optional[int]:
-    """Арность шага: базового — ARITY, составного — 0 (констант
-    не берёт: его константы уже проверены гейтами при принятии)."""
-    if name in ARITY:
-        return ARITY[name]
-    if name in COMPOSITE:
-        return 0
-    return None
+# ---- ФОРМЫ ПРОГРАММ (этап 428; развилка и единая дверь исполнения
+# — forge_program, вынесен гигиеной потолка 500) ----
+from .forge_program import (apply_branch, apply_program,  # noqa: E402
+                            is_branch)
 
 
 def apply_step(name: str, consts: Tuple[int, ...], value: Any) -> Any:

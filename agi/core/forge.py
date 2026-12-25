@@ -56,6 +56,7 @@ from typing import List, Optional, Tuple
 
 from ..system import files
 from . import cantdo, forge_make, forge_search
+from .forge_lang import is_branch  # развилка — форма программы (428)
 from .state import AppState
 
 # Ворота собственного разбора (шире синтезного: числовые батареи
@@ -156,10 +157,21 @@ def _thin_text(subject: str, asked: int) -> Tuple[str, str, str]:
 
 def _mount_text(subject: str, steps, examples: List[_Example],
                 green: int) -> Tuple[str, str, str]:
-    """Ответ о найденной программе: путь, код, честные числа."""
-    shown = forge_search.describe(steps)
+    """Ответ о найденной программе: путь, код, честные числа.
+
+    ЭТАП 428: развилка показывается своим именем — «если
+    одно_слово: обрат, иначе: слова -> перевёрнутые -> слитно»
+    (forge_branch.branch_name; плоская программа — прежним
+    describe, побитово)."""
+    if is_branch(steps):
+        from .forge_branch import branch_name
+
+        shown = branch_name(steps)
+    else:
+        shown = forge_search.describe(steps)
     solve_line = "def solve(x): return {}".format(
-        forge_make._expression(steps))
+        forge_make._expression(steps) if not is_branch(steps)
+        else forge_make._branch_expression(steps))
     fresh = ", свежая пара тоже" if len(examples) >= 4 else ""
     return ("Такой способности у меня не было — и я НАШЛА её сама "
             "поиском на своём ОБЩЕМ языке (строки, числа, списки): "
@@ -223,7 +235,11 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     Принятая способность, воспроизводящая новые примеры, — честное
     «уже есть»; опровергнутая — снятие ТОЛЬКО в точке смены найденным
     (правило этапа 414). ЭТАП 427: поиск опирается на ПРИНЯТЫЕ
-    кузничные умения (бутстрап — язык растёт из опыта).
+    кузничные умения (бутстрап — язык растёт из опыта). ЭТАП 428:
+    после провала плоского поиска — ВТОРАЯ попытка развилкой
+    (forge_branch: условное исполнение; развилка — не подмена
+    плоской правды, а её расширение: цепочка, найденная плоским
+    поиском, была бы найдена им и раньше развилки).
     """
     if subject in state.sandbox.subjects():
         if _already(subject, examples, state):
@@ -243,16 +259,36 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         count, names = payload
         asked = _note_demand(subject, state, phrase)
         return _pair_text(subject, count, names, asked)
-    if status != "ок":
+    program = None
+    if status == "ок":
+        program = payload
+    else:
+        # ЭТАП 428: плоский поиск молчит — развилка (условное
+        # исполнение). Гейты те же (свежая пара, различитель,
+        # одиночная сторона — прецедент 413); отказ развилки не
+        # подменяет прежний отказ синтеза (шов 426 жив).
+        from . import forge_branch
+
+        status, payload = forge_branch.find(
+            subject, examples, skills=_pillars(state, subject))
+        if status == "пара":
+            count, names = payload
+            asked = _note_demand(subject, state, phrase)
+            return _pair_text(subject, count, names, asked)
+        if status == "ок":
+            program = payload
+    if program is None:
         return None
-    steps = payload
     if relearned:
         state.sandbox.unmake(subject)
         forget(state, subject)
         from . import synregistry  # опровергнутая запись синтеза тоже
         synregistry.forget(state, subject)
-    made = state.sandbox.make(forge_make.build(subject, steps, examples),
-                              state)
+    from . import forge_lang  # форма программы: цепочка или развилка
+    built = (forge_make.build_branch(subject, program, examples)
+             if forge_lang.is_branch(program)
+             else forge_make.build(subject, program, examples))
+    made = state.sandbox.make(built, state)
     if made is None:
         return ("Я нашла программу для «{}» на общем языке, но мои "
                 "проверки на ней не стали зелёными — не принимаю её "
@@ -261,12 +297,12 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                 "кузница: найденная программа не прошла проверки",
                 "не уверен")
     _module, green, _fresh = made
-    remember(state, subject, steps, examples)
+    remember(state, subject, program, examples)
     from . import embedskill  # слова способности кормят нейро-основу
     embedskill.hear_skill(state, subject, examples)
     if relearned:
-        return _relearn_text(subject, steps, examples, green)
-    return _mount_text(subject, steps, examples, green)
+        return _relearn_text(subject, program, examples, green)
+    return _mount_text(subject, program, examples, green)
 
 
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
@@ -312,15 +348,26 @@ def _write(path, data: dict) -> None:
 
 
 def remember(state: AppState, subject: str, steps, examples) -> None:
-    """Сохраняет программу в реестр (переживает перезапуск)."""
+    """Сохраняет программу в реестр (переживает перезапуск).
+
+    ЭТАП 428: развилка пишется своей формой (forge_branch.to_json —
+    кортежи JSON не держит); плоская программа — прежними шагами."""
     path = _registry_path(state.sandbox)
     if path is None:
         return  # ОЗУ-песочница — способность жива встречей
+    from .forge_branch import to_json
+
     data = _read(path)
-    data[subject] = {
-        "steps": [[name, list(consts)] for name, consts in steps],
-        "examples": [[given, expected] for given, expected in examples],
-    }
+    if is_branch(steps):
+        data[subject] = {
+            "branch": to_json(steps),
+            "examples": [[given, expected] for given, expected in examples],
+        }
+    else:
+        data[subject] = {
+            "steps": [[name, list(consts)] for name, consts in steps],
+            "examples": [[given, expected] for given, expected in examples],
+        }
     _write(path, data)
 
 
@@ -343,9 +390,10 @@ def restore(sandbox) -> None:
     restore синтеза): чертёж пересобирается детерминированно (build),
     монтаж — тем же make без state (восстановление не событие роста).
     Битая запись пропускается честно; имена шагов обязаны жить
-    в словаре языка (самодостаточность записи).
+    в словаре языка (самодостаточность записи). ЭТАП 428: запись
+    развилки ("branch") собирается build_branch-ом.
     """
-    from . import forge_lang
+    from . import forge_lang, forge_make
 
     path = _registry_path(sandbox)
     if path is None:
@@ -354,14 +402,23 @@ def restore(sandbox) -> None:
     for subject in sorted(data):
         entry = data[subject]
         try:
-            steps = tuple((name, tuple(consts))
-                          for name, consts in entry["steps"])
             examples = [(given, expected)
                         for given, expected in entry["examples"]]
-            if not steps or len(examples) < MIN_EXAMPLES:
+            if len(examples) < MIN_EXAMPLES:
                 continue
-            if any(name not in forge_lang.PRIMITIVES
-                   for name, _consts in steps):
+            if "branch" in entry:
+                from .forge_branch import from_json
+
+                branch = from_json(entry["branch"])
+                if branch is None:
+                    continue  # битая/устаревшая развилка — честно мимо
+                sandbox.make(forge_make.build_branch(
+                    subject, branch, examples))
+                continue
+            steps = tuple((name, tuple(consts))
+                          for name, consts in entry["steps"])
+            if not steps or any(name not in forge_lang.PRIMITIVES
+                                for name, _consts in steps):
                 continue  # язык менялся — честно мимо
             sandbox.make(forge_make.build(subject, steps, examples))
         except Exception:  # битая запись не роняет восстановление
