@@ -240,9 +240,29 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     (forge_branch: условное исполнение; развилка — не подмена
     плоской правды, а её расширение: цепочка, найденная плоским
     поиском, была бы найдена им и раньше развилки).
+
+    ЭТАП 429 (память поиска — tools/probe429_before.py, сцены A/D):
+    быстрый путь молчания живёт В synthesis.reply ДО дверей синтеза
+    (единый шов: прежняя точка после пустого syndoors делала вторую
+    встречу СТОЛЬКО ЖЕ дорогой, сколько первую); try_subject только
+    ЗАПИСЫВАЕТ молчания после провала поиска (не нашлось / пара /
+    мало — материал копится для контура «язык растёт сам»,
+    forge_memory.Store.silences) и снимает запись при монтаже
+    (успех стирает молчание). Живая запись «ок» в памяти не бывает;
+    запись слепа (язык вырос — отпечаток не тот) — поиск заново,
+    прежнее «не нашлось» честно может найтись (граница-позитив
+    сцены C: рост языка опорой жив, диагностика diag429_scene_c).
     """
+    # Память поиска (этап 429): try_subject ЗАПИСЫВАЕТ молчания после
+    # провала поиска и снимает запись при монтаже; быстрый путь чтения
+    # живёт выше — в synthesis.reply, ДО дверей синтеза (единый шов).
+    from . import forge_memory
+
+    fingerprint = forge_memory._fingerprint()
+    memory = forge_memory.load(state.sandbox)
     if subject in state.sandbox.subjects():
         if _already(subject, examples, state):
+            memory.clear(subject)  # говорящий предмет молчания не несёт
             return ("Способность «{}» у меня уже есть — я нашла её "
                     "раньше поиском на общем языке. Спросите «{}: {}» — "
                     "вычислю программой.".format(
@@ -254,10 +274,13 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                                         skills=_pillars(state, subject))
     if status == "мало":
         asked = _note_demand(subject, state, phrase)
+        memory.note(subject, "мало", examples, fingerprint)
         return _thin_text(subject, asked)
     if status == "пара":
         count, names = payload
         asked = _note_demand(subject, state, phrase)
+        memory.note(subject, "пара", examples, fingerprint,
+                    truths=tuple(names))
         return _pair_text(subject, count, names, asked)
     program = None
     if status == "ок":
@@ -274,10 +297,13 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         if status == "пара":
             count, names = payload
             asked = _note_demand(subject, state, phrase)
+            memory.note(subject, "пара", examples, fingerprint,
+                        truths=tuple(names))
             return _pair_text(subject, count, names, asked)
         if status == "ок":
             program = payload
     if program is None:
+        memory.note(subject, "не нашлось", examples, fingerprint)
         return None
     if relearned:
         state.sandbox.unmake(subject)
@@ -296,6 +322,7 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                 "выдумкой о себе.".format(subject),
                 "кузница: найденная программа не прошла проверки",
                 "не уверен")
+    memory.clear(subject)  # монтаж стирает молчание — предмет говорящий
     _module, green, _fresh = made
     remember(state, subject, program, examples)
     from . import embedskill  # слова способности кормят нейро-основу

@@ -355,6 +355,17 @@ def reply(subject: str, examples: List[Tuple[str, str]],
     found = candidates(examples, vocab, subject)
     if len(found) < AMBIGUOUS_AT:
         return None
+    # ЭТАП 429 (память поиска): гейт пары — ТОЖЕ молчание поиска
+    # (батарея не различена; повторная встреча просит ту же пару
+    # из памяти, не перебором кандидатов заново — та же валюта,
+    # что молчания кузницы). Запись — в точке ответа гейта (гейт
+    # сработал = поиск не дошёл: материал не различает правд).
+    from . import forge_memory
+
+    memory = forge_memory.load(state.sandbox)
+    fingerprint = forge_memory._fingerprint()
+    memory.note(subject, "пара", examples, fingerprint,
+                truths=tuple(found))
     return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "
             "Одна из них — совпадение, не смысл. Дайте ещё одну пару "
             "«вход = ответ» в ту же просьбу — где догадки расходятся "

@@ -211,7 +211,23 @@ def _enumerate(tracks: tuple, expected: List[str],
     и каноном «короче — честнее» (найденные свёрнутые не длиннее
     найденных развёрнутых — та же честность, что итеративное
     углубление этапа 426).
+
+    ЭТАП 429 (мягкие пробы; замер ДО кода — tools/probe429_before.py,
+    сцена C, диагностика tools/diag429_scene_c.py): None на ПРОБЕ —
+    НАБЛЮДАЕМОЕ ПОВЕДЕНИЕ, не смерть программы. Прежде неприменимость
+    шага к ПРОБЕ (обрезок «а» из «а кот»: фильтр «длиннее 1» от
+    одно-короткого слова пуст -> None) убивала программу ЦЕЛИКОМ —
+    честная батарея «слова длиннее одной буквы» не монтировалась,
+    а с ней и рост языка опорой (сцена C: Y-опора не собиралась).
+    Замысел проб («ими меряют РАСХОЖДЕНИЕ выживших», docstring
+    _probes) не требовал их исполнимости — докстринг и код
+    разошлись, верит замеру код. Теперь None на пробе живёт
+    в состоянии (значение дорожки; различитель честно видит его
+    поведением, дальше от None шаги дают None — дорожка замерла),
+    а None на ПРИМЕРЕ остаётся фатальной прежним порядком:
+    _matches сверки примера с ответом None не переживает.
     """
+    n_examples = len(expected)
     level = {_key(tracks): (tracks, ())}
     seen = {_key(tracks)}
     found: List[Tuple[tuple, tuple]] = []
@@ -226,8 +242,9 @@ def _enumerate(tracks: tuple, expected: List[str],
             for name, const in _variants(kind, consts):
                 new_state = tuple(apply_step(name, const, value)
                                   for value in state)
-                if any(value is None for value in new_state):
-                    continue
+                if any(value is None
+                       for value in new_state[:n_examples]):
+                    continue  # пример неприменим — программа не та
                 new_key = _key(new_state)
                 if new_key in seen:
                     continue

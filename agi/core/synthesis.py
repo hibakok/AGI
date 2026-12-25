@@ -255,6 +255,42 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         state, subject, examples)
     if already is not None:
         return already
+    # ЭТАП 429 (память поиска кузницы — быстрый путь ДО переборов;
+    # замер ДО кода — tools/probe429_before.py, сцены A/D): та же
+    # батарея уже молчала и ЯЗЫК НЕ МЕНЯЛСЯ (отпечаток жив) — синтез
+    # и кузница уже честно отвергли её перебором; повторный перебор
+    # тех же композиций — та же работа заново (секунды на среднее ПК).
+    # Память отвечает ДО дверей синтеза: прежний порядок (forge
+    # звался ПОСЛЕ пустого syndoors) делал вторую встречу СТОЛЬКО
+    # ЖЕ дорогой, сколько первую (рана-1 скорости пробы). Монтаж
+    # («ок» в памяти невозможен) и смена языка (отпечаток не тот)
+    # память честно минуют; «уже есть» и переучивание — выше
+    # (принятая способность главнее памяти молчаний).
+    if not relearned:
+        from . import forge_memory
+
+        fingerprint = forge_memory._fingerprint()
+        memory = forge_memory.load(state.sandbox)
+        remembered = memory.get(subject, fingerprint)
+        # Пользователь ответил на просьбу пары (материал богаче
+        # записанного) — спор мог разрешиться: поиск заново, память
+        # молчит (рана перегона окна 419: слепая к материалу память
+        # просила пару на уже разрешённой батарее).
+        if remembered is not None \
+                and not memory.answered(subject, examples) \
+                and subject not in state.sandbox.subjects():
+            status = remembered.get("status")
+            if status == "не нашлось":
+                asked = memory.asked(subject)
+                memory.note(subject, "не нашлось", examples, fingerprint)
+                return forge_memory.refusal_text(subject, asked + 1)
+            if status in ("пара", "мало"):
+                memory.note(subject, status, examples, fingerprint,
+                            truths=tuple(remembered.get("truths") or ()))
+                asked = memory.asked(subject)
+                if status == "мало":
+                    return forge_memory.thin_text(subject, asked)
+                return forge_memory.pair_text(subject, remembered, asked)
     # ЭТАП 399 — ГЕЙТ РАЗНООБРАЗИЯ ПРИМЕРОВ (рана 4 замера пробы 398
     # из задачи «программа пишет программы»; живые пробы ДО кода —
     # tools/probe399_before.py / probe399b_before.py): батарея,
