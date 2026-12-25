@@ -48,11 +48,16 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 from .forge_lang import (ARITY, KIND, PRIMITIVES, apply_step,
-                          apply_steps, to_text)
+                          apply_steps, bind, flatten, step_arity,
+                          step_kind, to_text, unbind)
 
 # Потолки поиска (честные числа, та же валюта, что у синтеза).
 MAX_DEPTH = 4          # шагов в программе
 BEAM = 120             # состояний на уровень (луч, круговой по родам)
+PILLAR_BEAM = 30       # мест для опорных состояний (этап 427)
+PILLAR_BONUS = 5       # бонус ранга за опорный шаг (этап 427)
+LOOKAHEAD_BONUS = 40   # бонус «шаг до правды» в круге опор (427)
+PILLAR_SLACK = 3       # запас развёрнутой цены для опорных программ
 SEARCH_EXAMPLES = 4    # примеров в поиске (проверка — все)
 MAX_CONSTS = 8         # констант шага
 PROBE_CAP = 4          # автоматических проб различителя
@@ -132,13 +137,20 @@ def _variants(kind: str, consts: Tuple[int, ...]):
     """Шаги, применимые к роду состояния: ((имя, константы), ...).
 
     Порядок детерминирован (имена и константы по алфавиту/возрасту) —
-    тот же инвариант, что у перебора синтеза.
+    тот же инвариант, что у перебора синтеза. ЭТАП 427: составные
+    шаги (принятые умения) живут в том же переборе наравне с
+    примитивами — род и арность через step_kind/step_arity (живой
+    словарь COMPOSITE).
     """
-    for name in sorted(PRIMITIVES):
-        need = KIND[name]
+    for name in sorted(set(PRIMITIVES) | set(_composite_names())):
+        need = step_kind(name)
+        if need is None:
+            continue  # имя не живого языка (устаревшая привязка)
         if need != "любой" and kind != "любой" and need != kind:
             continue
-        arity = ARITY[name]
+        arity = step_arity(name)
+        if arity is None:
+            continue
         if arity == 0:
             yield name, ()
         elif arity == 1:
@@ -150,27 +162,11 @@ def _variants(kind: str, consts: Tuple[int, ...]):
                     yield name, (left, right)
 
 
-def _score(state: tuple, expected: List[str]) -> int:
-    """Ранг состояния луча: сверки с ответом + род значения.
+def _composite_names() -> tuple:
+    """Живые составные шаги поиска (имена привязанных умений)."""
+    from . import forge_lang
 
-    Род меряется ПО ОТВЕТУ (не глобально): «3 3» — список, «20» —
-    число, «мод» — строка; состояние того же рода — ближе к правде
-    (ранжирование честно при смешанных ответах батареи). Пробные
-    позиции состояния в ранге не участвуют — пробы не примеры.
-    """
-    score = 0
-    for value, answer in zip(state, expected):
-        if to_text(value) == answer:
-            score += 100
-        elif " " in answer and isinstance(value, list):
-            score += 10
-        elif " " not in answer and answer.isdigit() \
-                and isinstance(value, int):
-            score += 10
-        elif " " not in answer and not answer.isdigit() \
-                and isinstance(value, str):
-            score += 10
-    return score
+    return tuple(forge_lang.COMPOSITE)
 
 
 def _matches(state: tuple, expected: List[str]) -> bool:
@@ -193,43 +189,10 @@ def _key(state: tuple) -> tuple:
     return tuple(_freeze(value) for value in state)
 
 
-def _beam(grown: List[Tuple[tuple, tuple, tuple]],
-          expected: List[str]) -> dict:
-    """Луч уровня: круговой отбор по РОДАМ значений (детерминизм).
-
-    Ранг внутри рода — свера с ответом (детерминированно: ранг,
-    потом порядок появления); ПОРОДНОМ круге каждый род держит
-    представительство в луче — промежуточный список не топится
-    числовыми состояниями, когда ответ — число (урок живого замера:
-    цепочка «фильтр -> произведение» терялась в луче из int-шума).
-    """
-    by_kind: dict = {}
-    for state_key, state, steps in grown:
-        by_kind.setdefault(_kind_of_state(state), []).append(
-            (-_score(state, expected), state_key, state, steps))
-    for pool in by_kind.values():
-        pool.sort(key=lambda one: (one[0],))
-    picked: List[Tuple[tuple, tuple, tuple]] = []
-    while len(picked) < BEAM:
-        took = False
-        for kind in sorted(by_kind):
-            pool = by_kind[kind]
-            if not pool:
-                continue
-            rank, state_key, state, steps = pool.pop(0)
-            picked.append((state_key, state, steps))
-            took = True
-            if len(picked) >= BEAM:
-                break
-        if not took:
-            break
-    return {one[0]: (one[1], one[2]) for one in picked}
-
-
 def _enumerate(tracks: tuple, expected: List[str],
                consts: Tuple[int, ...],
                depth: int) -> List[Tuple[tuple, tuple]]:
-    """Программы РОВНО заданной глубины, сходящиеся на примерах.
+    """Программы РАЗВЁРНУТОЙ цены ДО заданной, сходящиеся на примерах.
 
     Состояние несёт значения на ВСЕХ дорожках (примеры + пробы):
     две программы, сходящиеся на примерах, но расходящиеся на пробах,
@@ -237,13 +200,26 @@ def _enumerate(tracks: tuple, expected: List[str],
     различитель умирал бы до своего часа). Луч каждого уровня —
     _beam (круговой по родам). Пустая цепочка (тождество) честно
     участвует — гейт тождества решит её судьбу после перебора.
+
+    ЭТАП 427: цена программы — развёрнутая (опора стоит свои базовые
+    шаги, _step_cost); перебор — ОДИН проход до бюджета depth: чисто
+    примитивные программы доходят до прежних 4 шагов, опорные —
+    до 4 + PILLAR_SLACK развёрнутых (7) — потолок назван числом,
+    перебор не взрывается. Формы вызова прежние: find зовёт
+    _enumerate с depth = MAX_DEPTH (+slack внутри для опорных);
+    программы РОВНО длины и ДО длины различаются гейтом тождества
+    и каноном «короче — честнее» (найденные свёрнутые не длиннее
+    найденных развёрнутых — та же честность, что итеративное
+    углубление этапа 426).
     """
     level = {_key(tracks): (tracks, ())}
     seen = {_key(tracks)}
     found: List[Tuple[tuple, tuple]] = []
     if depth == 0 and _matches(tracks, expected):
         found.append((tracks, ()))
-    for _step_index in range(depth):
+    budget = depth + (PILLAR_SLACK if _composite_names() else 0)
+    spent = 0
+    while spent < budget:
         grown: List[Tuple[tuple, tuple, tuple]] = []
         for state_key, (state, steps) in level.items():
             kind = _kind_of_state(state)
@@ -258,12 +234,14 @@ def _enumerate(tracks: tuple, expected: List[str],
                 seen.add(new_key)
                 chained = steps + ((name, const),)
                 grown.append((new_key, new_state, chained))
-                if _step_index == depth - 1 \
-                        and _matches(new_state, expected):
+                if _matches(new_state, expected):
                     found.append((new_state, chained))
         if not grown:
             break
-        level = _beam(grown, expected)
+        from . import forge_rank
+
+        level = forge_rank.beam(grown, expected)
+        spent += 1
     return found
 
 
@@ -350,7 +328,8 @@ def _prefer_subject(steps, subject_numbers: set,
     return best
 
 
-def find(subject: str, examples: List[_Example]
+def find(subject: str, examples: List[_Example],
+         skills: Optional[Tuple[Tuple[str, tuple], ...]] = None
          ) -> Tuple[str, Optional[tuple]]:
     """Поиск программы: («ок», шаги) / («пара», None) /
     («не нашлось», None).
@@ -364,7 +343,32 @@ def find(subject: str, examples: List[_Example]
     различитель на пробах — выжившие с расходящимся поведением
     просят новую пару; единственная правда — каноническая программа
     (константы из слов просьбы, короче — честнее).
+
+    ЭТАП 427 (бутстрап): skills — принятые умения ((предмет, шаги),
+    ...), на время поиска привязываются как составные шаги языка
+    (bind), после — снимаются (unbind, честный finally: язык живёт
+    только внутри поиска). Опровергаемый предмет (сам искомый) —
+    НЕ опора (сам-не-опора). Возвращённая программа может нести
+    составные шаги; развёрнутая версия (flatten) доступна звоном —
+    запись в реестр и модуль идёт развёрнутой (инвариант
+    самодостаточности, прецедент — flatten синтеза этапа 158).
     """
+    bound: List[str] = []
+    try:
+        for name, steps in (skills or ()):
+            if name == subject:
+                continue  # сам искомый — не опора себе
+            if bind(name, steps):
+                bound.append(" ".join(name.split()))
+        return _find_locked(subject, examples)
+    finally:
+        for name in bound:
+            unbind(name)
+
+
+def _find_locked(subject: str, examples: List[_Example]
+                 ) -> Tuple[str, Optional[tuple]]:
+    """Сам поиск (живой словарь составных шагов уже привязан)."""
     if len(examples) < MIN_EXAMPLES:
         return "мало", None
     if len(set(given for given, _ in examples)) < MIN_EXAMPLES:
@@ -376,21 +380,28 @@ def find(subject: str, examples: List[_Example]
     probes = _probes(train)
     tracks = tuple(given for given, _ in train) + tuple(probes)
     expected = [answer for _, answer in train]
-    # Итеративное углубление: сначала короткие программы — честнее
-    # (меньше шагов, меньше выдумки; та же философия, что «уровень 1»
-    # гейта 399 синтеза). Различитель судится среди программ
-    # МИНИМАЛЬНОЙ глубины: длинные вариации той же правды — шум
-    # хвоста, не спор правд (урок отладки: «взять 2» после «больше 2»
-    # расходится на пробах, хотя правда одна).
-    for depth in range(1, MAX_DEPTH + 1):
-        survivors = [
-            steps for _state, steps in _enumerate(
-                tracks, expected, consts, depth)
-            if _verify_all(steps, examples)]
+    # Один проход до развёрнутого бюджета (этап 427): программы ДО
+    # глубины, не РОВНО глубины — короткая честнее длинной той же
+    # фильтрацией выживших по минимальной развёрнутой цене (прежде —
+    # итеративным углублением; результат побитово прежний для батарей
+    # без опор, различитель судится среди программ минимальной цены —
+    # длинные вариации той же правды — шум хвоста, не спор правд).
+    survivors = [
+        steps for _state, steps in _enumerate(
+            tracks, expected, consts, MAX_DEPTH)
+        if _verify_all(steps, examples)]
+    survivors = [one for one in survivors
+                 if not _is_identity(one, examples)]
+    if survivors:
+        # Гейт минимальной цены: спор правд честен только среди
+        # программ минимальной развёрнутой цены (та же философия,
+        # что «уровень 1» гейта 399 синтеза).
+        from . import forge_rank
+
+        min_cost = min(forge_rank.cost(one) for one in survivors)
         survivors = [one for one in survivors
-                     if not _is_identity(one, examples)]
-        if not survivors:
-            continue
+                     if forge_rank.cost(one) == min_cost]
+    if survivors:
         groups: dict = {}
         for steps in survivors:
             groups.setdefault(_behavior(steps, probes), []).append(steps)
@@ -401,7 +412,19 @@ def find(subject: str, examples: List[_Example]
         subject_numbers = _subject_numbers(subject)
         candidates = [tuple((name, tuple(const)) for name, const in one)
                       for one in groups[next(iter(groups))]]
-        canonical = min(candidates,
+        # ЭТАП 427: канон — РАЗВЁРНУТАЯ программа (только базовые
+        # шаги): запись в реестр и модуль самодостаточны, переживают
+        # перезапуск без живого словаря. Развёртка — честная мера
+        # длины (составной шаг короче, но РАБОТЫ в нём больше):
+        # короче — честнее — меряется числом базовых шагов.
+        flattened = []
+        for one in candidates:
+            flat = flatten(one)
+            if flat is not None and all(
+                    name in PRIMITIVES for name, _const in flat):
+                flattened.append(flat)
+        pool = flattened or candidates
+        canonical = min(pool,
                         key=lambda one: (len(one), repr(one)))
         canonical = _prefer_subject(canonical, subject_numbers,
                                     examples, probes)
@@ -410,11 +433,23 @@ def find(subject: str, examples: List[_Example]
 
 
 def describe(steps) -> str:
-    """Программа глазами человека: «слова -> длиннее 2 -> склей»."""
-    return " -> ".join(
-        name if not const else
-        "{} {}".format(name, " ".join(str(one) for one in const))
-        for name, const in steps)
+    """Программа глазами человека: «слова -> длиннее 2 -> склей».
+
+    ЭТАП 427: составной шаг показывается скобками развёртки —
+    «умение «слова длиннее двух букв»» не скрывает своей работы.
+    """
+    from . import forge_lang
+
+    parts = []
+    for name, const in steps:
+        if name in forge_lang.COMPOSITE:
+            inner = describe(forge_lang.COMPOSITE[name])
+            parts.append("умение «{}» [{}]".format(name, inner))
+            continue
+        parts.append(name if not const else
+                     "{} {}".format(name,
+                                    " ".join(str(one) for one in const)))
+    return " -> ".join(parts)
 
 
 def apply(steps, value):

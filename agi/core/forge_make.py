@@ -37,18 +37,20 @@ from .forge_lang import _PREAMBLE
 
 
 def _const_literal(consts: Tuple[int, ...]) -> str:
-    """Константы шага литералом: (2,) -> '2', () -> ''."""
-    return ", ".join(str(one) for one in consts)
+    """Константы шага литералом кортежа: (2,) -> '(2,)', () -> '()'."""
+    if not consts:
+        return "()"
+    return "({},)".format(", ".join(str(one) for one in consts))
 
 
 def _steps_literal(steps) -> str:
     """Литерал STEPS: (("слова", ()), ("длиннее", (2,))) — форма
-    шагов сохранена для интроспекции и реестра."""
+    шагов сохранена для интроспекции и реестра. ЭТАП 427: константы —
+    ВСЕГДА кортеж (прежде одиночная писалась скаляром — STEPS в
+    модуле был невалиден как данные, бутстрап не мог его прочесть)."""
     parts = []
     for name, consts in steps:
-        parts.append('("{}", {})'.format(
-            name, "({})".format(_const_literal(consts))
-            if consts else "()"))
+        parts.append('("{}", {})'.format(name, _const_literal(consts)))
     return "({},)".format(", ".join(parts)) if len(parts) == 1 \
         else "({})".format(", ".join(parts))
 
@@ -58,13 +60,17 @@ def _expression(steps) -> str:
     «длиннее(слова(x), 2)» — solve одной строкой настоящего Python.
 
     Имена примитивов в модуле совпадают с именами языка (код шага —
-    единый источник forge_lang.CODE: функция называется как шаг)."""
+    единый источник forge_lang.CODE: функция называется как шаг).
+    Константы распаковываются в аргументы вызова (2,) -> 2 —
+    единый источник формы с _const_literal не делится: литерал
+    STEPS — кортеж (данные интроспекции), вызов — аргументы."""
     expression = "x"
     for name, consts in steps:
         call = "{}({})".format(name, expression)
         if consts:
-            call = "{}({}, {})".format(name, expression,
-                                       _const_literal(consts))
+            call = "{}({}, {})".format(
+                name, expression,
+                ", ".join(str(one) for one in consts))
         expression = call
     return expression
 

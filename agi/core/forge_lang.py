@@ -373,14 +373,100 @@ KIND: Dict[str, str] = {
 # Живой кирпичик значения-в-текст (общий с преамбулой модулей).
 to_text = _NS["_текст"]
 
+# ---- БУТСТРАП КУЗНИЦЫ (этап 427) ----
+# Принятая способность становится ШАГОМ языка: имя предмета -> его
+# базовые шаги. Живой словарь (не в реестре): на время поиска умения
+# привязываются bind-ом, после — снимаются unbind-ом. Словарь пуст
+# в момент импорта: язык без опыта — прежние 38 примитивов; с опытом
+# язык РАСТЁТ (R20: поиск опирается на принятое им же самим).
+COMPOSITE: Dict[str, tuple] = {}
+
+
+def bind(name: str, steps) -> bool:
+    """Привязывает умение как шаг языка: имя -> базовые шаги.
+
+    Возвращает True, если привязка ЖИВА (имя не пустое, шаги —
+    кортеж пар (примитив, константы) из словаря PRIMITIVES —
+    самодостаточность опоры: составной шаг разворачивается только
+    в базовые примитивы, рекурсии умений в умениях нет).
+    """
+    cleaned = " ".join(name.split()) if isinstance(name, str) else ""
+    if not cleaned:
+        return False
+    frozen = tuple((step_name, tuple(consts))
+                   for step_name, consts in steps)
+    if not frozen or any(step_name not in PRIMITIVES
+                         for step_name, _consts in frozen):
+        return False
+    COMPOSITE[cleaned] = frozen
+    return True
+
+
+def unbind(name: str) -> None:
+    """Снимает привязку умения (поиск кончился — язык прежний)."""
+    COMPOSITE.pop(" ".join(name.split()) if isinstance(name, str)
+                   else "", None)
+
+
+def flatten(steps):
+    """Программа в базовых шагах: составные шаги развёрнуты.
+
+    Инвариант самодостаточности (прецедент — flatten синтеза, этап
+    158): в реестр и модуль пишется ТОЛЬКО развёрнутая программа —
+    запись переживает перезапуск без живого словаря, модуль не зовёт
+    чужие умения. Составной шаг без привязки — ошибка вызова:
+    разворачивать нечего, возвращаем None.
+    """
+    out = []
+    for name, consts in steps:
+        if name in COMPOSITE:
+            if consts:
+                return None  # составной шаг констант не берёт
+            out.extend(COMPOSITE[name])
+        elif name in PRIMITIVES:
+            out.append((name, tuple(consts)))
+        else:
+            return None  # имя не языка — разворачивать нечего
+    return tuple(out)
+
+
+def step_kind(name: str) -> Optional[str]:
+    """Род входа шага: базового — KIND, составного — «любой».
+
+    Род составного шага честно не сужается: его базовая программа
+    может принимать любой род (сверять роды по всем путям — ложная
+    точность; отсечение честно пропускает широкий шаг).
+    """
+    if name in KIND:
+        return KIND[name]
+    if name in COMPOSITE:
+        return "любой"
+    return None
+
+
+def step_arity(name: str) -> Optional[int]:
+    """Арность шага: базового — ARITY, составного — 0 (констант
+    не берёт: его константы уже проверены гейтами при принятии)."""
+    if name in ARITY:
+        return ARITY[name]
+    if name in COMPOSITE:
+        return 0
+    return None
+
 
 def apply_step(name: str, consts: Tuple[int, ...], value: Any) -> Any:
     """Один шаг языка: (имя, константы, значение) -> значение / None.
 
-    Неприменимый шаг (не тот род входа, пустой результат) — None:
-    программа с None внутри не складывается дальше и не выдумывает
-    результат — та же валюта честности, что у кирпичей синтеза.
+    Базовый примитив ИЛИ составной шаг (этап 427: разворачивается
+    в свои базовые шаги — констант не берёт). Неприменимый шаг
+    (не тот род входа, пустой результат) — None: программа с None
+    внутри не складывается дальше и не выдумывает результат — та же
+    валюта честности, что у кирпичей синтеза.
     """
+    if name in COMPOSITE:
+        if consts:
+            return None  # составной шаг констант не берёт
+        return apply_steps(COMPOSITE[name], value)
     if name not in PRIMITIVES:
         return None
     try:

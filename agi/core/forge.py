@@ -64,6 +64,7 @@ MAX_SUBJECT_WORDS = 6   # слов в предмете просьбы
 MIN_EXAMPLES = 2        # пар для попытки
 MAX_INPUT = 4           # слов во входе примера
 MAX_OUTPUT = 6          # слов в ответе примера
+MAX_PILLARS = 8         # опор поиска (этап 427: потолок назван)
 
 _Example = Tuple[str, str]
 
@@ -184,6 +185,30 @@ def _relearn_text(subject: str, steps, examples: List[_Example],
             confidence)
 
 
+def _pillars(state: AppState, exclude: str) -> tuple:
+    """Опоры поиска: принятые КУЗНИЧНЫЕ умения ((предмет, шаги), ...).
+
+    ЭТАП 427 (бутстрап): песочница знает принятые способности; у
+    кузничных модулей есть живые FORGE и STEPS (шаги общего языка).
+    Опровергаемый предмет исключён (сам-не-опора); чужие (синтезные)
+    модули честно пропускаются — их программа не шаги языка. Число
+    опор — потолком MAX_PILLARS: каждая раздувает перебор, потолок
+    назван числом (та же валюта, что BEAM).
+    """
+    pillars = []
+    for name in state.sandbox.subjects():
+        if name == exclude:
+            continue
+        module = state.sandbox.mounted_module(name)
+        steps = getattr(module, "STEPS", None)
+        if not getattr(module, "FORGE", False) or not steps:
+            continue  # синтезная способность — не опора языка
+        pillars.append((name, tuple(steps)))
+        if len(pillars) >= MAX_PILLARS:
+            break
+    return tuple(pillars)
+
+
 def try_subject(subject: str, examples: List[_Example], state: AppState,
                 phrase: str = "",
                 relearned: bool = False
@@ -197,7 +222,8 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     нейро-основа умений, летопись — та же петля, что у чертежей).
     Принятая способность, воспроизводящая новые примеры, — честное
     «уже есть»; опровергнутая — снятие ТОЛЬКО в точке смены найденным
-    (правило этапа 414).
+    (правило этапа 414). ЭТАП 427: поиск опирается на ПРИНЯТЫЕ
+    кузничные умения (бутстрап — язык растёт из опыта).
     """
     if subject in state.sandbox.subjects():
         if _already(subject, examples, state):
@@ -208,7 +234,8 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                     "кузница: способность уже принята ({})".format(subject),
                     "уверен")
         relearned = True  # опровергнута — смена только найденным (414)
-    status, payload = forge_search.find(subject, examples)
+    status, payload = forge_search.find(subject, examples,
+                                        skills=_pillars(state, subject))
     if status == "мало":
         asked = _note_demand(subject, state, phrase)
         return _thin_text(subject, asked)
