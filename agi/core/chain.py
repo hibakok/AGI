@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import factindex, text
+from . import text, triples
 from .memory import Memory
 
 # Как глубоко идти по ссылкам: 1 = только прямые продолжения,
@@ -85,11 +85,24 @@ def _lookup_normalized(memory: Memory, key: str) -> Optional[str]:
     каждого значения, и на выросшей памяти скан был главной тяжестью
     ответов (находка собственных часов этапа 135 — ветвь «закрытие
     зон», внутри неё — этот поиск).
+
+    ЭТАП 439 (экзамен ума, красный предмет «цепочка» — рана «двух
+    валют знаний»): факты-тройки («кот это зверь» хранится под
+    ключом «кот это зверь», не «кот») были для цепочек НЕВИДИМЫ —
+    точный поиск плоских ключей не находит субъекта тройки, и ответ
+    про «мурзик» обрывался на первом факте без продолжения вниз.
+    Лечение — единый взгляд этапа 62 (triples.word_fact): факт
+    о слове виден и парой, и тройкой — ОДИН существующий кирпичик,
+    никаких новых словарей. Прямая пара по-прежнему главнее (внутри
+    word_fact), тройка — структурная запись того же знания;
+    порядок и тексты ответов плоских цепочек не меняются вовсе
+    (word_fact на плоских фактах даёт то же значение, что exact_
+    lookup). Спорящие субъекты — как у subject_lookup: первая
+    тройка по алфавиту, спор показывает dispute_reply.
     """
     if not key:
         return None
-    found = factindex.exact_lookup(memory, key)
-    return found[1] if found is not None else None
+    return triples.word_fact(memory, key)
 
 
 def _walk(memory: Memory, key: str, path: List[str], on_path: List[str],

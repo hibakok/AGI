@@ -209,6 +209,161 @@ def _prims_of_each(program) -> str:
     return "\n\n".join(_PRIM_CODE[one] for one in seen)
 
 
+def filter_expression(program) -> str:
+    """Выражение формы «фильтр»: настоящий Python генератором списка.
+
+    «фильтр: слова -> [согласные -> счёт] -> меньше 3 -> склей» ->
+    «склей([w for w in слова(x) if счёт(согласные(w)) < 3])» —
+    программа читается человеком (требование 9: код — артефакт).
+    Оператор — структурная операция формы над числом (не примитив
+    языка: примитив «меньше» — фильтр списков, не предикат).
+    """
+    from .forge_filter import split_prim
+
+    splitter, inner, (op, op_consts), joiner = split_prim(program)
+    chain = "w"
+    for name, consts in inner:
+        if consts:
+            chain = "{}({}, {})".format(
+                name, chain, ", ".join(str(one) for one in consts))
+        else:
+            chain = "{}({})".format(name, chain)
+    head = "{}(x)".format(splitter[0])
+    if splitter[1]:
+        head = "{}(x, {})".format(
+            splitter[0], ", ".join(str(one) for one in splitter[1]))
+    k = op_consts[0] if op_consts else 0
+    if op == "меньше":
+        condition = "{} < {}".format(chain, k)
+    elif op == "больше":
+        condition = "{} > {}".format(chain, k)
+    elif op == "не_больше":
+        condition = "{} <= {}".format(chain, k)
+    else:
+        condition = "{} >= {}".format(chain, k)
+    return "склей([w for w in {} if {}])".format(head, condition)
+
+
+def _prims_of_filter(program) -> str:
+    """Код примитивов формы «фильтр»: разбить + внутренние + оператор
+    + собрать (только они — модуль лёгок)."""
+    from .forge_filter import split_prim
+
+    splitter, inner, (op, _consts), joiner = split_prim(program)
+    seen = [splitter[0], joiner[0]]  # оператор — не примитив языка
+    for name, _consts in inner:
+        if name not in seen:
+            seen.append(name)
+    return "\n\n".join(_PRIM_CODE[one] for one in seen)
+
+
+# ЭТАП 441: шаблон формы «фильтр» — ПРОИЗВОДНЫЙ от EACH_TEMPLATE
+# (мастер-копия протокола ask/render/чисток одна на все формы:
+# меняется только заголовок докстринга и цикл solve — решение
+# этапа 434 «одна мастер-копия протокола» соблюдено; сам шаблон
+# «каждого» не тронут).
+def _filter_template() -> str:
+    """Шаблон модуля формы «фильтр» на основе EACH_TEMPLATE."""
+    code = EACH_TEMPLATE
+    code = code.replace(
+        "(кузница — поэлементная форма «каждый», найденная поиском "
+        "на общем языке, этап 434)",
+        "(кузница — форма «фильтр», найденная поиском на общем "
+        "языке, этап 441)")
+    code = code.replace(
+        "@subject@: способность кузницы — поэлементная форма языка.",
+        "@subject@: способность кузницы — форма языка «фильтр».")
+    code = code.replace(
+        "«вход = ответ», кузница свела каждый элемент входа к его части "
+        "ответа (само сопоставление, без ключевых слов) и нашла внутреннюю "
+        "программу элемента поиском на общем языке (строки / числа /",
+        "«вход = ответ», кузница вывела из материала, какие элементы "
+        "проходят отбор, нашла признак-цепочку и порог поиском на общем "
+        "языке (строки / числа /")
+    code = code.replace(
+        "# Поэлементная форма (этап 434): [«каждый», разбить, внутренние, собрать].",
+        "# Форма языка (этап 441): [«фильтр», разбить, внутренние, оператор, собрать].")
+    # Цикл solve меняется подбором: заголовок докстринга — строкой,
+    # тело цикла — обычной заменой (вложенных тройных кавычек нет).
+    code = code.replace(
+        '"""Программа способности: к каждому элементу — внутренние шаги."""',
+        '"""Программа способности: отбор элементов по вычисленному '
+        'признаку."""')
+    code = code.replace(
+        "        out.append(one)\n"
+        "    return @join_call@",
+        "        if not @condition@:\n"
+        "            continue\n"
+        "        out.append(w)\n"
+        "    if not out:\n"
+        "        return None\n"
+        "    return @join_call@")
+    return code
+
+
+def build_filter(subject: str, program, examples: List[Tuple[str, str]]):
+    """Собирает чертёж формы «фильтр»: Blueprint.
+
+    Программа — форма языка ("фильтр", разбить, внутренние,
+    оператор+константа, собрать). Таблица проверок и протокол
+    ask/render — мастер-копия форм (build_each): способность
+    обязана воспроизводить примеры всегда, голая форма — та же
+    просьба."""
+    from . import cantdo  # лениво: ворота темы, цикл порвать нельзя
+    from .blueprint import Blueprint
+    from .forge_filter import split_prim, to_json
+
+    splitter, inner, (op, op_consts), joiner = split_prim(program)
+    split_call = "{}(x)".format(splitter[0])
+    if splitter[1]:
+        split_call = "{}(x, {})".format(
+            splitter[0], ", ".join(str(one) for one in splitter[1]))
+    inner_chain = "w"
+    for name, consts in inner:
+        if consts:
+            inner_chain = "{}({}, {})".format(
+                name, inner_chain,
+                ", ".join(str(one) for one in consts))
+        else:
+            inner_chain = "{}({})".format(name, inner_chain)
+    # ЭТАП 441: оператор — структурная операция формы над числом
+    # (меньше/больше/не_больше/не_меньше), не примитив языка.
+    k = op_consts[0] if op_consts else 0
+    if op == "меньше":
+        condition = "{} < {}".format(inner_chain, k)
+    elif op == "больше":
+        condition = "{} > {}".format(inner_chain, k)
+    elif op == "не_больше":
+        condition = "{} <= {}".format(inner_chain, k)
+    else:
+        condition = "{} >= {}".format(inner_chain, k)
+    join_call = "{}(out)".format(joiner[0])
+    if joiner[1]:
+        join_call = "{}(out, {})".format(
+            joiner[0], ", ".join(str(one) for one in joiner[1]))
+    code = _filter_template()
+    code = code.replace("@subject@", subject)
+    code = code.replace("@steps@", repr(to_json(program)))
+    code = code.replace("@preamble@", _PREAMBLE.strip("\n"))
+    code = code.replace("@prims@", _prims_of_filter(program))
+    code = code.replace("@split_call@", split_call)
+    code = code.replace("@inner_chain@", inner_chain)
+    code = code.replace("@condition@", condition)
+    code = code.replace("@join_call@", join_call)
+    code = code.replace("@solve@", filter_expression(program))
+    code = code.replace("@ask@", '"{}: {}"'.format(
+        subject, examples[0][0]))
+    checks = [("render", (given,), expected) for given, expected in examples]
+    checks.append(("ask", ('{}: {}'.format(subject, examples[0][0]),),
+                   (examples[0][0],)))
+    checks.append(("ask", ('{} {}'.format(subject, examples[0][0]),),
+                   (examples[0][0],)))
+    theme = cantdo.ask_subject(subject)
+    aliases = () if not theme or theme == subject else (theme,)
+    return Blueprint(subject, aliases, code, tuple(checks),
+                     example=examples[0][0])
+
+
 
 
 def build_each(subject: str, program, examples: List[Tuple[str, str]]):

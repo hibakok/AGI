@@ -121,15 +121,21 @@ def _pillar_steps(module) -> Optional[tuple]:
     опора отрезана). Форма остаётся в песочнице способностью
     (render жив), но языком поиска не становится — пока поиск
     не научится мерить её работу (материал следующего фронта).
+    ЭТАП 441: форма «фильтр» — та же граница (не цепочка).
     """
     steps = getattr(module, "STEPS", None)
     if getattr(module, "FORGE", False) and steps:
         from .forge_each import is_each
+        from .forge_filter import is_filter
 
         if is_each(steps) or (isinstance(steps, list)
                               and steps
                               and steps[0] == "каждый"):
             return None  # поэлементная форма — не опора перебора
+        if is_filter(steps) or (isinstance(steps, list)
+                                and steps
+                                and steps[0] == "фильтр"):
+            return None  # форма фильтра — не опора (та же граница)
         return tuple((name, tuple(consts)) for name, consts in steps)
     program = getattr(module, "PROGRAM", None)
     if not program:

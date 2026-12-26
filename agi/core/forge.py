@@ -156,6 +156,7 @@ def _pillars(state: AppState, exclude: str) -> tuple:
     (граница, равная «развилка — не опора» forge_composite.bind).
     """
     from .forge_each import is_each
+    from .forge_filter import is_filter
 
     pillars = []
     for name in state.sandbox.subjects():
@@ -168,6 +169,9 @@ def _pillars(state: AppState, exclude: str) -> tuple:
         if is_each(steps) or (isinstance(steps, list)
                               and steps and steps[0] == "каждый"):
             continue  # поэлементная форма — не опора (не цепочка)
+        if is_filter(steps) or (isinstance(steps, list)
+                                and steps and steps[0] == "фильтр"):
+            continue  # форма фильтра — не опора (та же граница)
         pillars.append((name, tuple(steps)))
         if len(pillars) >= MAX_PILLARS:
             break
@@ -309,6 +313,32 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
             return forge_text.pair_text(subject, count, names, asked)
         if status == "ок":
             program = payload[0]
+    if program is None:
+        # ЭТАП 441: цепочка, развилка и «каждый» молчат — ЧЕТВЁРТАЯ
+        # попытка, форма «фильтр» (отбор элементов по ВЫЧИСЛЕННОМУ
+        # признаку: согласные -> счёт -> меньше k — невыразимо
+        # плоскими фильтрами, которые сравнивают сам элемент).
+        # Порядок прежний: плоская правда честнее развилки, развилка
+        # честнее «каждого», «каждый» — фильтра (короткая программа
+        # остаётся находкой прежних поисков); «пара» — та же валюта
+        # просьбы различительной пары (гейт 431).
+        from . import forge_filter
+
+        status, payload = forge_filter.find(
+            subject, examples, skills=_pillars(state, subject),
+            budget=budget)
+        if status == "пара":
+            count, names = payload
+            if budget is not None:
+                memory.mark_night(subject, status, examples, fingerprint,
+                                  truths=tuple(names))
+                return None  # спор правд фильтра — пару даст человек
+            asked = _note_demand(subject, state, phrase)
+            memory.note(subject, "пара", examples, fingerprint,
+                        truths=tuple(names))
+            return forge_text.pair_text(subject, count, names, asked)
+        if status == "ок":
+            program = payload[0]
     if program is None and budget is not None:
         # ЭТАП 435 (шаг 5б задачи «генеральный синтез» — мета-поиск
         # недостающего куска): цепочка, развилка и «каждый» молчат
@@ -345,10 +375,13 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         forget(state, subject)
         from . import synregistry  # опровергнутая запись синтеза тоже
         synregistry.forget(state, subject)
-    from . import forge_lang  # форма программы: цепочка, развилка, каждый
+    from . import forge_lang  # форма программы: цепочка, развилка, каждый, фильтр
     from .forge_each import is_each
+    from .forge_filter import is_filter
     if is_each(program):
         built = forge_make.build_each(subject, program, examples)
+    elif is_filter(program):
+        built = forge_make.build_filter(subject, program, examples)
     elif forge_lang.is_branch(program):
         built = (forge_make.build_branch(subject, program, examples))
     else:
