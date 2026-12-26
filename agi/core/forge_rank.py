@@ -168,7 +168,7 @@ def lookahead(state: tuple, expected: List[str],
 
 
 def beam(grown: List[Tuple[tuple, tuple, tuple]],
-         expected: List[str]) -> dict:
+         expected: List[str], width: Optional[int] = None) -> dict:
     """Луч уровня: круг опор + круговой отбор по родам (детерминизм).
 
     Ранг внутри круга — очки (score) + взгляд вперёд (lookahead,
@@ -178,7 +178,12 @@ def beam(grown: List[Tuple[tuple, tuple, tuple]],
     — промежуточный список не топится числами, урок живого замера
     этапа 426). Опор нет — круг пуст, луч побитово прежний (этап
     426: бутстрап не случился — поведение не меняется).
+
+    ЭТАП 432 (ночная смена): width — ширина луча вызова (живой
+    потолок BEAM — по умолчанию; ночной возврат к молчаниям ищет
+    шире). Ранг и круги те же — растёт объём, не честность.
     """
+    cap = BEAM if width is None else width
     by_kind: dict = {}
     by_pillar: List[Tuple[int, tuple, tuple, tuple]] = []
     reach: dict = {}  # кэш lookahead: значение -> достижимые тексты
@@ -197,7 +202,7 @@ def beam(grown: List[Tuple[tuple, tuple, tuple]],
     while by_pillar and len(picked) < PILLAR_BEAM:
         _rank, state_key, state, steps = by_pillar.pop(0)
         picked.append((state_key, state, steps))
-    while len(picked) < BEAM:
+    while len(picked) < cap:
         took = False
         for kind in sorted(by_kind):
             pool = by_kind[kind]
@@ -206,7 +211,7 @@ def beam(grown: List[Tuple[tuple, tuple, tuple]],
             rank, state_key, state, steps = pool.pop(0)
             picked.append((state_key, state, steps))
             took = True
-            if len(picked) >= BEAM:
+            if len(picked) >= cap:
                 break
         if not took:
             break

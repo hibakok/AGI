@@ -41,8 +41,10 @@
   что у synparse._clean_example);
 - reply(phrase, state) -> (текст, причина, уверенность) / None —
   шов «разбор не удался»;
-- try_subject(subject, examples, state, phrase, relearned) ->
+- try_subject(subject, examples, state, phrase, relearned, budget) ->
   (текст, причина, уверенность) / None — шов «поиск не нашёл»;
+  budget = (глубина, ширина луча) — глубокий поиск ночной смены
+  (этап 432: тот же монтаж, те же гейты; тексты ответов — forge_text);
 - remember / forget / restore — реестр data/forge.json.
 
 Модуль — ветвь мышления над песочницей (как synthesis над поиском):
@@ -133,70 +135,6 @@ def _note_demand(subject: str, state, phrase: str) -> int:
     return asked
 
 
-def _pair_text(subject: str, count: int, names: List[str],
-               asked: int) -> Tuple[str, str, str]:
-    """Честная просьба различительной пары (валюта гейта 399)."""
-    return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "
-            "Одна из них — совпадение, не смысл. Дайте ещё одну пару "
-            "«вход = ответ» в ту же просьбу — где догадки расходятся. "
-            "Записала в не-умения (спрос: {}).".format(
-                count, "; ".join(names), asked),
-            "кузница: правды расходятся на пробах ({})".format(subject),
-            "не уверен")
-
-
-def _thin_text(subject: str, asked: int) -> Tuple[str, str, str]:
-    """Честная просьба новой пары: материал не различает правду."""
-    return ("Ваши примеры сводятся к одной правде — так совпадение "
-            "не отличить от смысла. Дайте ещё одну пару «вход = ответ» "
-            "в ту же просьбу — с другим входом и другим ответом. "
-            "Записала в не-умения (спрос: {}).".format(asked),
-            "кузница: материал тонок, правда одна ({})".format(subject),
-            "не уверен")
-
-
-def _mount_text(subject: str, steps, examples: List[_Example],
-                green: int) -> Tuple[str, str, str]:
-    """Ответ о найденной программе: путь, код, честные числа.
-
-    ЭТАП 428: развилка показывается своим именем — «если
-    одно_слово: обрат, иначе: слова -> перевёрнутые -> слитно»
-    (forge_branch.branch_name; плоская программа — прежним
-    describe, побитово)."""
-    if is_branch(steps):
-        from .forge_branch import branch_name
-
-        shown = branch_name(steps)
-    else:
-        shown = forge_search.describe(steps)
-    solve_line = "def solve(x): return {}".format(
-        forge_make._expression(steps) if not is_branch(steps)
-        else forge_make._branch_expression(steps))
-    fresh = ", свежая пара тоже" if len(examples) >= 4 else ""
-    return ("Такой способности у меня не было — и я НАШЛА её сама "
-            "поиском на своём ОБЩЕМ языке (строки, числа, списки): "
-            "«{}» = {} ({} из {} примеров сошлись{}). Программа — "
-            "настоящий Python: {}. Программа сохранена — переживёт "
-            "перезапуск. Теперь спросите «{}: {}» — вычислю.".format(
-                subject, shown, green, len(examples), fresh,
-                solve_line, subject, examples[0][0]),
-            "мой ветвь опыта «{}», найден поиском кузницы: программа "
-            "{}".format(subject, shown),
-            "уверен")
-
-
-def _relearn_text(subject: str, steps, examples: List[_Example],
-                  green: int) -> Tuple[str, str, str]:
-    """Ответ о переученной программе: было/стало — откат не молчалив."""
-    text, reason, confidence = _mount_text(subject, steps, examples, green)
-    return ("Моя прежняя программа «{}» не воспроизводила новые "
-            "примеры — я сняла её и {}".format(subject)
-            + text[len("Такой способности у меня не было — и "):],
-            reason.replace("найден поиском кузницы",
-                           "перепринят поиском кузницы"),
-            confidence)
-
-
 def _pillars(state: AppState, exclude: str) -> tuple:
     """Опоры поиска: принятые КУЗНИЧНЫЕ умения ((предмет, шаги), ...).
 
@@ -223,7 +161,8 @@ def _pillars(state: AppState, exclude: str) -> tuple:
 
 def try_subject(subject: str, examples: List[_Example], state: AppState,
                 phrase: str = "",
-                relearned: bool = False
+                relearned: bool = False,
+                budget: Optional[Tuple[int, int]] = None
                 ) -> Optional[Tuple[str, str, str]]:
     """Петля кузницы для разобранной просьбы: ответ / None.
 
@@ -252,18 +191,29 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     запись слепа (язык вырос — отпечаток не тот) — поиск заново,
     прежнее «не нашлось» честно может найтись (граница-позитив
     сцены C: рост языка опорой жив, диагностика diag429_scene_c).
+
+    ЭТАП 432 (ночная смена): budget = (глубина, ширина луча) —
+    возврат к молчанию ГЛУБОКИМ поиском (те же гейты, тот же
+    канон — растёт бюджет, не честность). Быстрый путь памяти
+    молчит (возврат и есть пересмотр), неудача пишет ночную
+    отметку mark_night БЕЗ роста спроса (asks — валюта живых
+    встреч), монтаж — той же честной петлёй, что живая.
     """
     # Память поиска (этап 429): try_subject ЗАПИСЫВАЕТ молчания после
     # провала поиска и снимает при монтаже. ЭТАП 430 (рана-1 замера
     # probe430_before): быстрый путь ЧТЕНИЯ — единая точка в контуре
     # роста (forge_grow.fast_path): живёт ДО перебора и на прямой
     # дороге кузницы (этап 429 держал его только в synthesis.reply),
-    # и на синтезной (synthesis.reply зовёт ту же точку).
-    from . import forge_grow, forge_memory
+    # и на синтезной (synthesis.reply зовёт ту же точку). ЭТАП 432:
+    # ночная смена (budget) читает память ДО возврата самой — и сама
+    # пишет итог (быстрый путь ей не указ: повторный отказ из файла
+    # отменил бы сам смысл возврата к молчанию).
+    from . import forge_grow, forge_memory, forge_text
 
-    fast = forge_grow.fast_path(subject, examples, state)
-    if fast is not None:
-        return fast
+    if budget is None:  # живая дорога — побитово прежняя
+        fast = forge_grow.fast_path(subject, examples, state)
+        if fast is not None:
+            return fast
     fingerprint = forge_grow.fingerprint(state.sandbox)
     memory = forge_memory.load(state.sandbox)
     if subject in state.sandbox.subjects():
@@ -276,18 +226,25 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                     "кузница: способность уже принята ({})".format(subject),
                     "уверен")
         relearned = True  # опровергнута — смена только найденным (414)
-    status, payload = forge_search.find(subject, examples,
-                                        skills=_pillars(state, subject))
+    status, payload = forge_search.find(
+        subject, examples, skills=_pillars(state, subject), budget=budget)
     if status == "мало":
+        if budget is not None:
+            memory.mark_night(subject, status, examples, fingerprint)
+            return None  # материал тонок — лечит только человек
         asked = _note_demand(subject, state, phrase)
         memory.note(subject, "мало", examples, fingerprint)
-        return _thin_text(subject, asked)
+        return forge_text.thin_text(subject, asked)
     if status == "пара":
         count, names = payload
+        if budget is not None:
+            memory.mark_night(subject, status, examples, fingerprint,
+                              truths=tuple(names))
+            return None  # спор правд — различительную пару даст человек
         asked = _note_demand(subject, state, phrase)
         memory.note(subject, "пара", examples, fingerprint,
                     truths=tuple(names))
-        return _pair_text(subject, count, names, asked)
+        return forge_text.pair_text(subject, count, names, asked)
     program = None
     if status == "ок":
         program = payload
@@ -299,16 +256,25 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         from . import forge_branch
 
         status, payload = forge_branch.find(
-            subject, examples, skills=_pillars(state, subject))
+            subject, examples, skills=_pillars(state, subject),
+            budget=budget)
         if status == "пара":
             count, names = payload
+            if budget is not None:
+                memory.mark_night(subject, status, examples, fingerprint,
+                                  truths=tuple(names))
+                return None  # спор сторон — пару даст человек
             asked = _note_demand(subject, state, phrase)
             memory.note(subject, "пара", examples, fingerprint,
                         truths=tuple(names))
-            return _pair_text(subject, count, names, asked)
+            return forge_text.pair_text(subject, count, names, asked)
         if status == "ок":
             program = payload
     if program is None:
+        if budget is not None:
+            memory.mark_night(subject, "не нашлось", examples,
+                              fingerprint)
+            return None  # глубокая правда не выразилась — отметка ночи
         memory.note(subject, "не нашлось", examples, fingerprint)
         return None
     if relearned:
@@ -343,8 +309,9 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
 
     revisits = forge_grow.revisits(subject, state)
     grown_answers = forge_grow.grew(subject, examples, state)
-    mount = _relearn_text(subject, program, examples, green) \
-        if relearned else _mount_text(subject, program, examples, green)
+    mount = forge_text.relearn_text(subject, program, examples, green) \
+        if relearned else forge_text.mount_text(subject, program,
+                                                examples, green)
     return _with_grown(mount, revisits, grown_answers)
 
 

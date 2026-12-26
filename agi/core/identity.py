@@ -22,7 +22,7 @@ from __future__ import annotations
 from .skills import abilities  # этап 115: каталог умений — свой модуль
 
 NAME = "Агни"
-VERSION = "0.418.0"
+VERSION = "0.419.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 
@@ -86,8 +86,8 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
           synonyms: int = 0, closed_gaps: int = 0, hot_zone: str = "",
           last_meet: str = "", insight: str = "",
           experience: str = "", valuable: str = "", goal: str = "",
-          reminded: str = "", autonomy: str = "",
-          rehearsal: str = "") -> str:
+    reminded: str = "", autonomy: str = "",
+    rehearsal: str = "", forge: str = "") -> str:
     """Приветствие при запуске (текст для баннера).
 
     facts — сколько фактов память принесла из прошлых встреч,
@@ -143,7 +143,12 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
     (этап 242, ступень R20: свои факты перечитаны субстрату новыми
     порядками слов — рост прогноза без человека; собирает
     rehearse.rehearse — тексты репетиции живут там; "" — строка
-    не печатается: роста нет или фактов нет, баннер не шумит).
+    не печатается: роста нет или фактов нет, баннер не шумит),
+    forge — готовая строка о ночной смене кузницы между встречами
+    (этап 432, ступень R20: сама вернулась к накопленным молчаниям
+    глубоким поиском — орган общих способностей растёт без человека;
+    собирает forge_night.practice — тексты смены живут там; "" —
+    строка не печатается: молчаний нет, баннер не шумит).
     """
     lines = ["{} — {}".format(full_name(), KIND)]
     parts = []
@@ -180,6 +185,8 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
         lines.append(autonomy)
     if rehearsal:
         lines.append(rehearsal)
+    if forge:
+        lines.append(forge)
     if open_goals > 0:
         lines.append(
             "Напоминаю: незавершённых целей — {} (посмотрите «цели»).".format(open_goals)

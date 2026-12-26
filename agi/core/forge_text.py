@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""Кузница: тексты ответов монтажа и просьб (этап 432).
+
+Вынесены из forge.py гигиеной потолка 500 строк (файл рос над
+потолком методики — прецедент: тексты памяти поиска живут
+в forge_memory.py). Тексты — чистые кирпичики: знают предмет,
+программу и честные числа, ни про состояние, ни про консоль не
+знают; зовёт их forge.try_subject (живая дорога и ночная смена
+этапа 432 отвечают одними текстами — правда одна, голос один).
+
+Кирпичики модуля (по методике: вход, выход, функция):
+
+- pair_text(subject, count, names, asked) -> (текст, причина,
+  уверенность) — честная просьба различительной пары (спор правд);
+- thin_text(subject, asked) -> (текст, причина, уверенность) —
+  честная просьба новой пары (материал тонок, правда одна);
+- mount_text(subject, steps, examples, green) -> (текст, причина,
+  уверенность) — ответ о найденной программе: путь, код, числа;
+- relearn_text(subject, steps, examples, green) -> (текст,
+  причина, уверенность) — ответ о переученной программе (было/стало).
+"""
+from __future__ import annotations
+
+from typing import List, Tuple
+
+_Example = Tuple[str, str]
+
+
+def pair_text(subject: str, count: int, names: List[str],
+              asked: int) -> Tuple[str, str, str]:
+    """Честная просьба различительной пары (валюта гейта 399)."""
+    return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "
+            "Одна из них — совпадение, не смысл. Дайте ещё одну пару "
+            "«вход = ответ» в ту же просьбу — где догадки расходятся. "
+            "Записала в не-умения (спрос: {}).".format(
+                count, "; ".join(names), asked),
+            "кузница: правды расходятся на пробах ({})".format(subject),
+            "не уверен")
+
+
+def thin_text(subject: str, asked: int) -> Tuple[str, str, str]:
+    """Честная просьба новой пары: материал не различает правду."""
+    return ("Ваши примеры сводятся к одной правде — так совпадение "
+            "не отличить от смысла. Дайте ещё одну пару «вход = ответ» "
+            "в ту же просьбу — с другим входом и другим ответом. "
+            "Записала в не-умения (спрос: {}).".format(asked),
+            "кузница: материал тонок, правда одна ({})".format(subject),
+            "не уверен")
+
+
+def mount_text(subject: str, steps, examples: List[_Example],
+               green: int) -> Tuple[str, str, str]:
+    """Ответ о найденной программе: путь, код, честные числа.
+
+    ЭТАП 428: развилка показывается своим именем — «если
+    одно_слово: обрат, иначе: слова -> перевёрнутые -> слитно»
+    (forge_branch.branch_name; плоская программа — прежним
+    describe, побитово).
+    """
+    from . import forge_make, forge_search
+    from .forge_lang import is_branch  # развилка — форма программы
+
+    if is_branch(steps):
+        from .forge_branch import branch_name
+
+        shown = branch_name(steps)
+    else:
+        shown = forge_search.describe(steps)
+    solve_line = "def solve(x): return {}".format(
+        forge_make._expression(steps) if not is_branch(steps)
+        else forge_make._branch_expression(steps))
+    fresh = ", свежая пара тоже" if len(examples) >= 4 else ""
+    return ("Такой способности у меня не было — и я НАШЛА её сама "
+            "поиском на своём ОБЩЕМ языке (строки, числа, списки): "
+            "«{}» = {} ({} из {} примеров сошлись{}). Программа — "
+            "настоящий Python: {}. Программа сохранена — переживёт "
+            "перезапуск. Теперь спросите «{}: {}» — вычислю.".format(
+                subject, shown, green, len(examples), fresh,
+                solve_line, subject, examples[0][0]),
+            "мой ветвь опыта «{}», найден поиском кузницы: программа "
+            "{}".format(subject, shown),
+            "уверен")
+
+
+def relearn_text(subject: str, steps, examples: List[_Example],
+                 green: int) -> Tuple[str, str, str]:
+    """Ответ о переученной программе: было/стало — откат не молчалив."""
+    text, reason, confidence = mount_text(subject, steps, examples, green)
+    return ("Моя прежняя программа «{}» не воспроизводила новые "
+            "примеры — я сняла её и {}".format(subject)
+            + text[len("Такой способности у меня не было — и "):],
+            reason.replace("найден поиском кузницы",
+                           "перепринят поиском кузницы"),
+            confidence)

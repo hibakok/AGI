@@ -163,7 +163,8 @@ def _branch_of(condition, yes, no) -> _Branch:
             tuple((n, tuple(c)) for n, c in no))
 
 
-def side_steps(subject: str, side: List[_Example], skills) -> Tuple[
+def side_steps(subject: str, side: List[_Example], skills,
+               budget=None) -> Tuple[
         Optional[tuple], Optional[str]]:
     """Ветвь стороны: (шаги, None) / (None, причина).
 
@@ -178,7 +179,8 @@ def side_steps(subject: str, side: List[_Example], skills) -> Tuple[
         return (), None
     from . import forge_search
 
-    status, payload = forge_search.find(subject, side, skills=skills)
+    status, payload = forge_search.find(subject, side, skills=skills,
+                                         budget=budget)
     if status == "ок":
         return payload, None
     return None, (SIDE_PAIR if status == "пара" else
@@ -270,7 +272,8 @@ def branch_name(branch: _Branch) -> str:
 
 
 def find(subject: str, examples: List[_Example],
-         skills: Optional[Tuple[Tuple[str, tuple], ...]] = None
+         skills: Optional[Tuple[Tuple[str, tuple], ...]] = None,
+         budget: Optional[Tuple[int, int]] = None
          ) -> Tuple[str, Optional[object]]:
     """Поиск развилки: («ок», развилка) / («пара», (N, имена)) /
     («мало», None) / («не нашлось», None).
@@ -301,13 +304,13 @@ def find(subject: str, examples: List[_Example],
         no_side = [train[i] for i, v in enumerate(verdicts) if not v]
         if len(yes_side) < MIN_SIDE or len(no_side) < MIN_SIDE:
             continue  # гейт одиночной стороны (прецедент 413)
-        yes, yes_fail = side_steps(subject, yes_side, skills)
+        yes, yes_fail = side_steps(subject, yes_side, skills, budget)
         if yes is None:
             if yes_fail == SIDE_PAIR and len(pairs) < 3:
                 pairs.append("ветка-да «{}»".format(
                     _condition_name(condition)))
             continue
-        no, no_fail = side_steps(subject, no_side, skills)
+        no, no_fail = side_steps(subject, no_side, skills, budget)
         if no is None:
             if no_fail == SIDE_PAIR and len(pairs) < 3:
                 pairs.append("ветка-нет «{}»".format(

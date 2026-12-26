@@ -196,7 +196,8 @@ def _key(state: tuple) -> tuple:
 
 def _enumerate(tracks: tuple, expected: List[str],
                consts: Tuple[int, ...],
-               depth: int) -> List[Tuple[tuple, tuple]]:
+               depth: int, width: Optional[int] = None
+               ) -> List[Tuple[tuple, tuple]]:
     """Программы РАЗВЁРНУТОЙ цены ДО заданной, сходящиеся на примерах.
 
     Состояние несёт значения на ВСЕХ дорожках (примеры + пробы):
@@ -262,7 +263,7 @@ def _enumerate(tracks: tuple, expected: List[str],
             break
         from . import forge_rank
 
-        level = forge_rank.beam(grown, expected)
+        level = forge_rank.beam(grown, expected, width)
         spent += 1
     return found
 
@@ -351,7 +352,8 @@ def _prefer_subject(steps, subject_numbers: set,
 
 
 def find(subject: str, examples: List[_Example],
-         skills: Optional[Tuple[Tuple[str, tuple], ...]] = None
+         skills: Optional[Tuple[Tuple[str, tuple], ...]] = None,
+         budget: Optional[Tuple[int, int]] = None
          ) -> Tuple[str, Optional[tuple]]:
     """Поиск программы: («ок», шаги) / («пара», None) /
     («не нашлось», None).
@@ -374,6 +376,11 @@ def find(subject: str, examples: List[_Example],
     составные шаги; развёрнутая версия (flatten) доступна звоном —
     запись в реестр и модуль идёт развёрнутой (инвариант
     самодостаточности, прецедент — flatten синтеза этапа 158).
+
+    ЭТАП 432 (ночная смена): budget = (глубина, ширина луча) —
+    потолки живого поиска по умолчанию; ночной возврат к молчаниям
+    ищет глубже и шире (те же гейты, тот же канон — растёт только
+    бюджет, не честность).
     """
     bound: List[str] = []
     try:
@@ -382,13 +389,14 @@ def find(subject: str, examples: List[_Example],
                 continue  # сам искомый — не опора себе
             if bind(name, steps):
                 bound.append(" ".join(name.split()))
-        return _find_locked(subject, examples)
+        return _find_locked(subject, examples, budget)
     finally:
         for name in bound:
             unbind(name)
 
 
-def _find_locked(subject: str, examples: List[_Example]
+def _find_locked(subject: str, examples: List[_Example],
+                 budget: Optional[Tuple[int, int]] = None
                  ) -> Tuple[str, Optional[tuple]]:
     """Сам поиск (живой словарь составных шагов уже привязан)."""
     if len(examples) < MIN_EXAMPLES:
@@ -402,35 +410,29 @@ def _find_locked(subject: str, examples: List[_Example]
     probes = _probes(train)
     tracks = tuple(given for given, _ in train) + tuple(probes)
     expected = [answer for _, answer in train]
-    # Один проход до развёрнутого бюджета (этап 427): программы ДО
+    # ЭТАП 432: глубина/ширина — бюджет вызова (живой потолок —
+    # по умолчанию; ночная смена этапа 432 ищет глубже). Один
+    # проход до развёрнутого бюджета (этап 427): программы ДО
     # глубины, не РОВНО глубины — короткая честнее длинной той же
-    # фильтрацией выживших по минимальной развёрнутой цене (прежде —
-    # итеративным углублением; результат побитово прежний для батарей
-    # без опор, различитель судится среди программ минимальной цены —
-    # длинные вариации той же правды — шум хвоста, не спор правд).
+    # фильтрацией выживших по минимальной развёрнутой цене.
+    depth = MAX_DEPTH if budget is None else budget[0]
+    width = None if budget is None else budget[1]
     survivors = [
         steps for _state, steps in _enumerate(
-            tracks, expected, consts, MAX_DEPTH)
+            tracks, expected, consts, depth, width)
         if _verify_all(steps, examples)]
     survivors = [one for one in survivors
                  if not _is_identity(one, examples)]
     if survivors:
-        # ЭТАП 431 (рана слепого фильтра цены — tools/probe431_before.py,
-        # сцена A; замер соседей — tools/explore431_neighbors.py):
-        # различитель судит ВСЕ выжившие программы ДО гейта цены.
-        # Прежний порядок (фильтр минимальной цены -> различитель)
-        # вырезал дорогие правды ДО их спора: на батарее «сумма
-        # чисел: 1 2 3 = 6, 4 5 = 9» выживало 18 правд, дешёвая
-        # ложь «сумма_цифр» монтировалась молча, а дорогая правда
-        # «числа -> сумма» (на пробе «12 3»: 15 против 6) умирала
-        # неспрошенной — кузница принимала ЛОЖЬ уверенным голосом,
-        # и ложь становилась опорой будущих поисков (рана корня
-        # всего контура «язык растёт сам»: рост из лжи). Теперь
-        # порядок честен: спор всех правд решает различитель (пара
-        # просит различительную пару), цена выбирает лишь ЗАПИСЬ
-        # среди правд одного поведения (дешевизна — не аргумент
-        # истины; та же философия, что «уровень 1» гейта 399
-        # синтеза, но без слепоты к дорогим правдам).
+        # ЭТАП 431 (рана слепого фильтра цены — probe431_before,
+        # сцена A; замер соседей — explore431_neighbors): различитель
+        # судит ВСЕ выжившие программы ДО гейта цены — прежде фильтр
+        # минимальной цены вырезал дорогие правды ДО их спора, и
+        # кузница молча монтировала ЛОЖЬ («сумма чисел» = сумма_цифр:
+        # «10 20» -> «3»), ложь становилась опорой будущих поисков.
+        # Теперь спор всех правд решает различитель, цена выбирает
+        # лишь ЗАПИСЬ среди правд одного поведения (дешевизна — не
+        # аргумент истины).
         groups: dict = {}
         for steps in survivors:
             groups.setdefault(_behavior(steps, probes), []).append(steps)

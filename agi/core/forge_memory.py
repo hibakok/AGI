@@ -191,7 +191,7 @@ class Store:
 
         Монтаж («ок») записи НЕ пишет (успех стирает молчание — clear).
         Статус «пара» несёт имена правд (текст повторной просьбы пары
-        называет их той же валютой — forge._pair_text_memory).
+        называет их той же валютой — forge_text.pair_text).
         """
         if status == "ок":
             return  # монтаж — не молчание, записи нет
@@ -213,6 +213,44 @@ class Store:
         self._trim()
         if self._path is not None:
             _write(self._path, self._data)  # память — сразу: не терять встречу
+
+    def mark_night(self, subject: str, status: str,
+                   examples: List[_Example], fingerprint: tuple,
+                   truths: Optional[Tuple[str, ...]] = None) -> None:
+        """Ночная запись молчания: глубокая попытка не нашла правду.
+
+        ЭТАП 432 (ночная смена): спрос живых встреч (asks) ночная
+        работа НЕ растит — счётчик считает реплики человека, а не
+        собственные попытки программы (иначе ночная смена сама себе
+        поднимала бы цену молчаний). Статус, материал и отпечаток
+        честно обновляются: глубокий поиск мог увидеть спор правд
+        («пара») — следующая живая встреча узнает об этом из памяти
+        просьбой различительной пары, а не молчаливым отказом.
+        «deep»: True — глубокий бюджет при этом отпечатке языка уже
+        испробован (пока язык не вырос, ночная смена ту же работу
+        дважды не повторяет).
+        """
+        if status == "ок":
+            return  # монтаж — не молчание, записи нет
+        entry = self._data.get(subject)
+        if not isinstance(entry, dict):
+            entry = {"asks": 0, "status": status, "examples": [],
+                     "fingerprint": list(fingerprint)}
+        entry["status"] = status
+        entry["examples"] = [
+            [given, expected]
+            for given, expected in examples[:MAX_EXAMPLES]]
+        entry["fingerprint"] = list(fingerprint)
+        entry["deep"] = True
+        if status == "пара" and truths:
+            entry["truths"] = list(truths)[:3]
+        elif "truths" in entry:
+            del entry["truths"]  # статус сменился — имена не живут
+        self._data[subject] = entry
+        self._dirty = True
+        self._trim()
+        if self._path is not None:
+            _write(self._path, self._data)
 
     def clear(self, subject: str) -> None:
         """Снятие молчания: монтаж случился (точка make кузницы).
@@ -278,7 +316,7 @@ def refusal_text(subject: str, asked: int) -> Tuple[str, str, str]:
 def thin_text(subject: str, asked: int) -> Tuple[str, str, str]:
     """Просьба новой пары из ПАМЯТИ: материал той встречи тонок.
 
-    Тот же текст, что живой гейт «мало» (forge._thin_text), числом
+    Тот же текст, что живой гейт «мало» (forge_text.thin_text), числом
     встреч честно назван повтор (спрос — та же валюта, что cantdo).
     """
     return ("Ваши примеры сводятся к одной правде — так совпадение "
