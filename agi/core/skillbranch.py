@@ -349,6 +349,16 @@ def _reflex_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     return None
 
 
+def _classguess_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Вывод по классу: гипотеза о новом слове по соседям нити (этап 443)."""
+    from . import classguess  # лениво: ветвь этапа 443
+
+    found = classguess.reply(phrase, state)
+    if found is None:
+        return None
+    return found
+
+
 def _spoken_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Порождение из нейро-основы: догадка словами опыта (этап 190)."""
     spoken = embedspeak.reply(phrase, state)

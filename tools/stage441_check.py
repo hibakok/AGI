@@ -230,8 +230,17 @@ def check_exam_subject() -> None:
            results.get("программирование") == [1, 1],
            "база: {}".format(results.get("программирование")))
     whole = base.get("run", {}).get("whole", [0, 0])
-    expect("441-сцена5: база — 11/11 (вся тройка красных взята)",
-           whole == [11, 11], "итог базы: {}".format(whole))
+    tier2_pass = sum(value[0] for name, value in results.items()
+                     if name in ("восприятие", "миры", "рассуждение"))
+    tier2_total = sum(value[1] for name, value in results.items()
+                      if name in ("восприятие", "миры", "рассуждение"))
+    expect("441-сцена5: ярус 1 в базе — 11/11 (вся тройка красных "
+           "взята; ярус 2 этапа 442 — рядом, 6/7 с честной красной "
+           "«формой»)",
+           whole == [11 + tier2_pass, 11 + tier2_total]
+           and tier2_pass == 6 and tier2_total == 7,
+           "итог базы: {} (ярус 2: {}/{})".format(whole, tier2_pass,
+                                                  tier2_total))
     # Стена честности: слова-маркеры задач экзамена НЕ встречаются
     # в НОВЫХ проверках этапа (grep по этому файлу). Маркеры
     # ИМПОРТИРУЮТСЯ из stage438_check (владелец стены) — в тексте

@@ -64,9 +64,11 @@ RULES = Path(__file__).resolve().parent.parent / "docs" / "Экзамен ума
 # выучить правкой под задачи.
 MARKERS = ("глоф", "мыр", "фваякс")
 
-# Ярус 1: 8 предметов, 11 задач (замер базы 0.424.0).
-SUBJECTS = 8
-TASKS = 11
+# База экзамена: ярус 1 (8 предметов, 11 задач — этап 438) + ярус 2
+# (3 предмета, 7 задач — этап 442): перегон за живым фактом (прецедент
+# 424), смысл проверки жив — база несёт ОБА яруса и согласована.
+SUBJECTS = 11
+TASKS = 18
 
 
 def check_contour_alive() -> None:
@@ -79,10 +81,10 @@ def check_contour_alive() -> None:
     expect("438-сцена1: база читается и несёт версию программы",
            bool(version) and version[0].isdigit(),
            "версия: {!r}".format(version))
-    expect("438-сцена1: в базе {} предметов (ярус 1)".format(SUBJECTS),
+    expect("438-сцена1: в базе {} предметов (оба яруса)".format(SUBJECTS),
            len(results) == SUBJECTS, "предметов: {}".format(len(results)))
     whole = run.get("whole", [0, 0])
-    expect("438-сцена1: в базе {} задач (ярус 1)".format(TASKS),
+    expect("438-сцена1: в базе {} задач (оба яруса)".format(TASKS),
            whole[1] == TASKS, "задач: {}".format(whole[1]))
     expect("438-сцена1: сумма предметов сходится с итогом базы",
            sum(one for one, _ in results.values()) == whole[0]
@@ -120,7 +122,8 @@ def check_honesty_walls() -> None:
     tools = Path(__file__).resolve().parent
     leaks = []
     for path in tools.glob("*.py"):
-        if path.name in ("exam.py", "stage438_check.py"):
+        if path.name in ("exam.py", "exam_tier2.py",
+                         "stage438_check.py", "stage442_check.py"):
             continue
         text = path.read_text(encoding="utf-8")
         for marker in MARKERS:

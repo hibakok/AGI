@@ -60,7 +60,7 @@ _form_lesson = lessonreply.form_reply
 
 
 from .skillbranch import (  # гигиена этапа 379: обёртки — свой модуль
-    _associations_branch, _chain_branch, _counted_branch,
+    _associations_branch, _chain_branch, _classguess_branch, _counted_branch,
     _countlearn_branch, _derive_branch, _dispute_branch, _explain_branch,
     _fact_branch, _form_branch, _form_phrase_branch, _gap_branch,
     _inherit_branch, _lesson_branch, _lesson_form_branch, _opinion_branch,
@@ -123,6 +123,11 @@ BRANCHES: List[Branch] = [
     # субстрата (правда хвоста с первой встречи — за обеими
     # прежними дверьми: иерархия встреч).
     ("порождение из состояния", _recurrent_branch),
+    # ЭТАП 443 (фронт аналогии — запись сессии 238): класс-гипотеза
+    # по нити — последнее, что говорит УГАДАННОЕ до запасного ответа
+    # (голое слово после двух соседей одного класса). Ветки знания
+    # молчали — осталась честная гипотеза, как у порождения.
+    ("вывод по классу", _classguess_branch),
 ]
 
 
