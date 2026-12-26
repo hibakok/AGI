@@ -475,26 +475,7 @@ def _find_locked(subject: str, examples: List[_Example],
     return "не нашлось", None
 
 
-def describe(steps) -> str:
-    """Программа глазами человека: «слова -> длиннее 2 -> склей».
-
-    ЭТАП 427: составной шаг показывается скобками развёртки —
-    «умение «слова длиннее двух букв»» не скрывает своей работы.
-    """
-    from . import forge_lang
-
-    parts = []
-    for name, const in steps:
-        if name in forge_lang.COMPOSITE:
-            inner = describe(forge_lang.COMPOSITE[name])
-            parts.append("умение «{}» [{}]".format(name, inner))
-            continue
-        parts.append(name if not const else
-                     "{} {}".format(name,
-                                    " ".join(str(one) for one in const)))
-    return " -> ".join(parts)
-
-
-def apply(steps, value):
-    """Программа к значению: результат / None (обёртка языка)."""
-    return apply_steps(steps, value)
+# Имя и применение программ вынесены гигиеной потолка (этап 434):
+# прежние вызовы forge_search.describe / forge_search.apply
+# работают без правок.
+from .forge_describe import apply, describe  # noqa: E402,F401

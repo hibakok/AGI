@@ -35,6 +35,8 @@ from typing import List, Tuple
 from .forge_branch import branch_name, from_json, to_json  # noqa: F401
 from .forge_lang import CODE as _PRIM_CODE
 from .forge_lang import _PREAMBLE
+from .forge_templates import (BRANCH_TEMPLATE, EACH_TEMPLATE,  # noqa: E402
+                               TEMPLATE)
 
 
 def _const_literal(consts: Tuple[int, ...]) -> str:
@@ -99,7 +101,7 @@ def build(subject: str, steps, examples: List[Tuple[str, str]]):
     from . import cantdo  # лениво: ворота темы, цикл порвать нельзя
     from .blueprint import Blueprint
 
-    code = _TEMPLATE
+    code = TEMPLATE
     code = code.replace("@subject@", subject)
     code = code.replace("@steps@", _steps_literal(steps))
     code = code.replace("@preamble@", _PREAMBLE.strip("\n"))
@@ -145,156 +147,121 @@ def _prims_of_branch(branch) -> str:
     return "\n\n".join(_PRIM_CODE[one] for one in seen)
 
 
-_BRANCH_TEMPLATE = '''# мой кирпичик: @subject@ (кузница — развилка, найденная поиском на общем языке, этап 428)
-"""@subject@: способность кузницы — развилка (условное исполнение).
+def each_expression(program) -> str:
+    """Выражение формы «каждый»: настоящий Python генератором списка.
 
-Этот модуль написан самой системой (Агни): человек дал примеры
-«вход = ответ», кузница нашла развилку («если <суждение>: <работа>,
-иначе: <работа>») на общем языке (строки / числа / списки —
-forge_lang) и приняла её, когда она воспроизвела все примеры,
-свежую пару и различитель проб. Файл — артефакт научения: переживает
-перезапуск (реестр data/forge.json), править руками его не нужно.
-
-Формат просьбы: «@subject@: вход» — теми же словами, какими учили.
-Программа: solve = @solve@
-"""
-from __future__ import annotations
-
-import re
-from typing import Optional, Tuple
-
-SUBJECT = "@subject@"
-
-# Кузница: у способности есть программа общего языка (не имена
-# кирпичей синтеза — своя форма, свой реестр).
-FORGE = True
-
-# Развилка языка (этап 428): ["если", судья, да-шаги, нет-шаги].
-STEPS = @steps@
-
-@preamble@
-
-@prims@
-
-
-def solve(x):
-    """Программа способности: развилка общего языка."""
-    return @solve@
-
-
-def forge_apply(material: str) -> Optional[str]:
-    """Программа к материалу: ответ / None (вход неприменим).
-
-    Дверь свободного применения (synapply): синтезированные
-    способности разворачиваются PROGRAM синтеза, кузничные —
-    этой функцией; None — честное молчание, без выдумок.
+    «каждый: слова -> [верх -> первая] -> склей» ->
+    «склей([первая(верх(w)) for w in слова(x)])» — программа
+    читается человеком как настоящий Python (требование 9: код —
+    артефакт). Константы внутренних шагов распаковываются
+    аргументами (та же форма, что _expression).
     """
-    value = solve(material)
-    return _текст(value) if value is not None else None
+    from .forge_each import split_prim
+
+    splitter, inner, joiner = split_prim(program)
+    chain = "w"
+    for name, consts in inner:
+        if consts:
+            chain = "{}({}, {})".format(
+                name, chain,
+                ", ".join(str(one) for one in consts))
+        else:
+            chain = "{}({})".format(name, chain)
+    head = "{}(x)".format(splitter[0])
+    if splitter[1]:
+        head = "{}(x, {})".format(
+            splitter[0], ", ".join(str(one) for one in splitter[1]))
+    tail = "{}(out)".format(joiner[0])
+    if joiner[1]:
+        tail = "{}(out, {})".format(
+            joiner[0], ", ".join(str(one) for one in joiner[1]))
+    return "{}([{} for w in {}])".format(tail, chain, head)
 
 
-def ask(phrase: str) -> Optional[Tuple[str]]:
-    """Узнаёт просьбу своего предмета: (вход,) / None.
+def _solve_text(program) -> str:
+    """Solve-строка формы одним выражением (докстринг модуля):
+    «склей([часть(w, 2, 2) for w in слова(x)])»."""
+    from .forge_each import split_prim
 
-    Протокол синтезированных способностей (этапы 156/311/326/350),
-    переиспользован дословно: предмет — до двоеточия (в любой записи,
-    стволом повеления), вход — после (регистр честно хранится, знаки
-    чистятся валютой примеров); голая форма «предмет вход» — та же
-    просьба; учёба («предмет: пример = ответ») фразой с « = »
-    просьбой не считается.
-    """
-    parts = re.split(r"[:：]", phrase, maxsplit=1)
-    if len(parts) == 2:
-        if " = " in parts[1]:
-            return None
-        left = " ".join(re.sub(r"[^\\w\\s]", " ", parts[0].lower()).split())
-        if not _same_request(left, SUBJECT):
-            return None
-        given = " ".join(parts[1].split())
-        return (given,) if given else None
-    flat = " ".join(re.sub(r"[^\\w\\s]", " ", phrase).split())
-    words = flat.split()
-    take = len(SUBJECT.split())
-    if len(words) <= take:
-        return None
-    head = " ".join(words[:take]).lower()
-    if not _same_request(head, SUBJECT):
-        return None
-    raw_words = phrase.split()
-    cut = None
-    seen = 0
-    for index, word in enumerate(raw_words):
-        seen += len(re.sub(r"[^\\w\\s]", " ", word).split())
-        if seen == take:
-            cut = index + 1
-            break
-        if seen > take:
-            break  # граница внутри слова — прежняя чистка
-    tail = " ".join(raw_words[cut:]) if cut is not None \\
-        else " ".join(words[take:])
-    given = _clean_input(tail)
-    return (given,) if given else None
+    splitter, inner, joiner = split_prim(program)
+    chain = "w"
+    for name, consts in inner:
+        if consts:
+            chain = "{}({}, {})".format(
+                name, chain,
+                ", ".join(str(one) for one in consts))
+        else:
+            chain = "{}({})".format(name, chain)
+    head = "{}(x)".format(splitter[0])
+    tail = "{}(out)".format(joiner[0])
+    return "{}([{} for w in {}])".format(tail, chain, head)
 
 
-# Повелительные хвосты — омонимы одного ствола (этап 326).
-_IMPER_TAILS = ("й", "и", "ь")
+def _prims_of_each(program) -> str:
+    """Код примитивов формы: разбить + внутренние + собрать."""
+    from .forge_each import split_prim
+
+    splitter, inner, joiner = split_prim(program)
+    seen = [splitter[0], joiner[0]]
+    for name, _consts in inner:
+        if name not in seen:
+            seen.append(name)
+    return "\n\n".join(_PRIM_CODE[one] for one in seen)
 
 
-def _clean_input(tail: str) -> str:
-    """Чистка входа голой формы ВАЛЮТОЙ ПРИМЕРОВ (этап 350).
-
-    Та же функция, что чистка сторон примеров (synparse 338/350):
-    внутренние цепочки знаков между знаками слова — МАТЕРИАЛ,
-    знак у пробела и на краю — пунктуация человека. Одна валюта
-    у учёбы и применения — иначе монтаж краснеет на проверке ask.
-    """
-    tail = re.sub(r"(?<!\\w)\\.|\\.(?!\\w)", " ", tail)
-    out = []
-    index = 0
-    while index < len(tail):
-        ch = tail[index]
-        if ch.isspace() or ch in "-+." or ch.isalnum() or ch == "_":
-            out.append(ch)
-            index += 1
-            continue
-        end = index
-        while end < len(tail) and not (
-                tail[end].isspace() or tail[end] in "-+."
-                or tail[end].isalnum() or tail[end] == "_"):
-            end += 1
-        inner = index > 0 and end < len(tail) \\
-            and (tail[index - 1].isalnum() or tail[index - 1] == "_") \\
-            and (tail[end].isalnum() or tail[end] == "_")
-        out.append(tail[index:end] if inner else " ")
-        index = end
-    return " ".join("".join(out).split())
 
 
-def _stem(text: str) -> str:
-    """Предмет со стволом головы-повеления («вырежи» -> «выреж»)."""
-    words = text.split()
-    if not words:
-        return ""
-    head = words[0]
-    if len(head) > 3 and head.endswith(_IMPER_TAILS):
-        head = head[:-1]
-    return " ".join([head] + words[1:])
+def build_each(subject: str, program, examples: List[Tuple[str, str]]):
+    """Собирает чертёж формы «каждый»: Blueprint.
+
+    Программа — поэлементная форма языка ("каждый", разбить,
+    внутренние, собрать). Таблица проверок и протокол ask/render —
+    те же, что у плоской build (мастер-копия протокола одна:
+    способность обязана воспроизводить примеры всегда, голая
+    форма — та же просьба)."""
+    from . import cantdo
+    from .blueprint import Blueprint
+    from .forge_each import split_prim, to_json
+
+    splitter, inner, joiner = split_prim(program)
+    split_call = "{}(x)".format(splitter[0])
+    if splitter[1]:
+        split_call = "{}(x, {})".format(
+            splitter[0], ", ".join(str(one) for one in splitter[1]))
+    inner_chain = "w"
+    for name, consts in inner:
+        if consts:
+            inner_chain = "{}({}, {})".format(
+                name, inner_chain,
+                ", ".join(str(one) for one in consts))
+        else:
+            inner_chain = "{}({})".format(name, inner_chain)
+    join_call = "{}(out)".format(joiner[0])
+    if joiner[1]:
+        join_call = "{}(out, {})".format(
+            joiner[0], ", ".join(str(one) for one in joiner[1]))
+    code = EACH_TEMPLATE
+    code = code.replace("@subject@", subject)
+    code = code.replace("@steps@", repr(to_json(program)))
+    code = code.replace("@preamble@", _PREAMBLE.strip("\n"))
+    code = code.replace("@prims@", _prims_of_each(program))
+    code = code.replace("@split_call@", split_call)
+    code = code.replace("@inner_chain@", inner_chain)
+    code = code.replace("@join_call@", join_call)
+    code = code.replace("@solve@", _solve_text(program))
+    code = code.replace("@ask@", '"{}: {}"'.format(
+        subject, examples[0][0]))
+    checks = [("render", (given,), expected) for given, expected in examples]
+    checks.append(("ask", ('{}: {}'.format(subject, examples[0][0]),),
+                   (examples[0][0],)))
+    checks.append(("ask", ('{} {}'.format(subject, examples[0][0]),),
+                   (examples[0][0],)))
+    theme = cantdo.ask_subject(subject)
+    aliases = () if not theme or theme == subject else (theme,)
+    return Blueprint(subject, aliases, code, tuple(checks),
+                     example=examples[0][0])
 
 
-def _same_request(left: str, right: str) -> bool:
-    """Один предмет просьбы: головы-повеления — стволами."""
-    return _stem(left) == _stem(right)
-
-
-def render(given: str) -> str:
-    """Ответ способности: программа, применённая к входу.
-
-    Непригодный вход честно возвращается как есть (способность
-    не выдумывает результат) — проверочные примеры всегда сходятся.
-    """
-    result = forge_apply(given)
-    return result if result is not None else given
-'''
 
 
 def build_branch(subject: str, branch, examples: List[Tuple[str, str]]):
@@ -307,7 +274,7 @@ def build_branch(subject: str, branch, examples: List[Tuple[str, str]]):
     from . import cantdo
     from .blueprint import Blueprint
 
-    code = _BRANCH_TEMPLATE
+    code = BRANCH_TEMPLATE
     code = code.replace("@subject@", subject)
     code = code.replace("@steps@", repr(to_json(branch)))
     code = code.replace("@preamble@", _PREAMBLE.strip("\n"))
@@ -328,153 +295,3 @@ def build_branch(subject: str, branch, examples: List[Tuple[str, str]]):
 # дословно протокол синтезированных способностей (этапы 156/311/326/
 # 350: предмет до двоеточия узнаётся в любой записи, голая форма
 # «предмет вход» — та же просьба, чистка входа валютой примеров).
-_TEMPLATE = '''# мой кирпичик: @subject@ (кузница — нашла поиском на общем языке, этап 426)
-"""@subject@: способность кузницы, найденная поиском из примеров.
-
-Этот модуль написан самой системой (Агни): человек дал примеры
-«вход = ответ», кузница перебрала композиции примитивов общего
-языка (строки / числа / списки — forge_lang, этап 426) и приняла
-цепочку, воспроизводящую все примеры, свежую пару и различитель
-проб. Файл — артефакт научения: переживает перезапуск (реестр
-data/forge.json), править руками его не нужно.
-
-Формат просьбы: «@subject@: вход» — теми же словами, какими учили.
-Программа: solve = @solve@
-"""
-from __future__ import annotations
-
-import re
-from typing import Optional, Tuple
-
-SUBJECT = "@subject@"
-
-# Кузница: у способности есть программа общего языка (не имена
-# кирпичей синтеза — своя форма, свой реестр).
-FORGE = True
-
-# Программа способности (найдена поиском кузницы): шаги с константами.
-STEPS = @steps@
-
-@preamble@
-
-@prims@
-
-
-def solve(x):
-    """Программа способности: цепочка шагов общего языка."""
-    return @solve@
-
-
-def forge_apply(material: str) -> Optional[str]:
-    """Программа к материалу: ответ / None (вход неприменим).
-
-    Дверь свободного применения (synapply): синтезированные
-    способности разворачиваются PROGRAM синтеза, кузничные —
-    этой функцией; None — честное молчание, без выдумок.
-    """
-    value = solve(material)
-    return _текст(value) if value is not None else None
-
-
-def ask(phrase: str) -> Optional[Tuple[str]]:
-    """Узнаёт просьбу своего предмета: (вход,) / None.
-
-    Протокол синтезированных способностей (этапы 156/311/326/350),
-    переиспользован дословно: предмет — до двоеточия (в любой записи,
-    стволом повеления), вход — после (регистр честно хранится, знаки
-    чистятся валютой примеров); голая форма «предмет вход» — та же
-    просьба; учёба («предмет: пример = ответ») фразой с « = »
-    просьбой не считается.
-    """
-    parts = re.split(r"[:：]", phrase, maxsplit=1)
-    if len(parts) == 2:
-        if " = " in parts[1]:
-            return None
-        left = " ".join(re.sub(r"[^\\w\\s]", " ", parts[0].lower()).split())
-        if not _same_request(left, SUBJECT):
-            return None
-        given = " ".join(parts[1].split())
-        return (given,) if given else None
-    flat = " ".join(re.sub(r"[^\\w\\s]", " ", phrase).split())
-    words = flat.split()
-    take = len(SUBJECT.split())
-    if len(words) <= take:
-        return None
-    head = " ".join(words[:take]).lower()
-    if not _same_request(head, SUBJECT):
-        return None
-    raw_words = phrase.split()
-    cut = None
-    seen = 0
-    for index, word in enumerate(raw_words):
-        seen += len(re.sub(r"[^\\w\\s]", " ", word).split())
-        if seen == take:
-            cut = index + 1
-            break
-        if seen > take:
-            break  # граница внутри слова — прежняя чистка
-    tail = " ".join(raw_words[cut:]) if cut is not None \\
-        else " ".join(words[take:])
-    given = _clean_input(tail)
-    return (given,) if given else None
-
-
-# Повелительные хвосты — омонимы одного ствола (этап 326).
-_IMPER_TAILS = ("й", "и", "ь")
-
-
-def _clean_input(tail: str) -> str:
-    """Чистка входа голой формы ВАЛЮТОЙ ПРИМЕРОВ (этап 350).
-
-    Та же функция, что чистка сторон примеров (synparse 338/350):
-    внутренние цепочки знаков между знаками слова — МАТЕРИАЛ,
-    знак у пробела и на краю — пунктуация человека. Одна валюта
-    у учёбы и применения — иначе монтаж краснеет на проверке ask.
-    """
-    tail = re.sub(r"(?<!\\w)\\.|\\.(?!\\w)", " ", tail)
-    out = []
-    index = 0
-    while index < len(tail):
-        ch = tail[index]
-        if ch.isspace() or ch in "-+." or ch.isalnum() or ch == "_":
-            out.append(ch)
-            index += 1
-            continue
-        end = index
-        while end < len(tail) and not (
-                tail[end].isspace() or tail[end] in "-+."
-                or tail[end].isalnum() or tail[end] == "_"):
-            end += 1
-        inner = index > 0 and end < len(tail) \\
-            and (tail[index - 1].isalnum() or tail[index - 1] == "_") \\
-            and (tail[end].isalnum() or tail[end] == "_")
-        out.append(tail[index:end] if inner else " ")
-        index = end
-    return " ".join("".join(out).split())
-
-
-def _stem(text: str) -> str:
-    """Предмет со стволом головы-повеления («вырежи» -> «выреж»)."""
-    words = text.split()
-    if not words:
-        return ""
-    head = words[0]
-    if len(head) > 3 and head.endswith(_IMPER_TAILS):
-        head = head[:-1]
-    return " ".join([head] + words[1:])
-
-
-def _same_request(left: str, right: str) -> bool:
-    """Один предмет просьбы: головы-повеления — стволами."""
-    return _stem(left) == _stem(right)
-
-
-def render(given: str) -> str:
-    """Ответ способности: программа, применённая к входу.
-
-    Непригодный вход честно возвращается как есть (способность
-    не выдумывает результат) — проверочные примеры всегда сходятся.
-    """
-    result = forge_apply(given)
-    return result if result is not None else given
-'''

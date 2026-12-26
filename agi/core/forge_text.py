@@ -55,20 +55,28 @@ def mount_text(subject: str, steps, examples: List[_Example],
     ЭТАП 428: развилка показывается своим именем — «если
     одно_слово: обрат, иначе: слова -> перевёрнутые -> слитно»
     (forge_branch.branch_name; плоская программа — прежним
-    describe, побитово).
+    describe, побитово). ЭТАП 434: поэлементная форма — своим
+    именем «каждый: ...» (forge_each.name), solve-строка —
+    выражением сборщика (forge_make.each_expression).
     """
     from . import forge_make, forge_search
+    from .forge_each import is_each, name as each_name  # форма 434
     from .forge_lang import is_branch  # развилка — форма программы
 
-    if is_branch(steps):
+    if is_each(steps):
+        shown = each_name(steps)
+        solve_line = "def solve(x): return {}".format(
+            forge_make._solve_text(steps))
+    elif is_branch(steps):
         from .forge_branch import branch_name
 
         shown = branch_name(steps)
+        solve_line = "def solve(x): return {}".format(
+            forge_make._branch_expression(steps))
     else:
         shown = forge_search.describe(steps)
-    solve_line = "def solve(x): return {}".format(
-        forge_make._expression(steps) if not is_branch(steps)
-        else forge_make._branch_expression(steps))
+        solve_line = "def solve(x): return {}".format(
+            forge_make._expression(steps))
     fresh = ", свежая пара тоже" if len(examples) >= 4 else ""
     return ("Такой способности у меня не было — и я НАШЛА её сама "
             "поиском на своём ОБЩЕМ языке (строки, числа, списки): "

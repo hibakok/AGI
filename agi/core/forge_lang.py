@@ -417,9 +417,25 @@ from .forge_composite import (COMPOSITE, bind, flatten,  # noqa: E402
                               step_arity, step_kind, unbind)
 
 # ---- ФОРМЫ ПРОГРАММ (этап 428; развилка и единая дверь исполнения
-# — forge_program, вынесен гигиеной потолка 500) ----
+# — forge_program, вынесено гигиеной потолка 500) ----
 from .forge_program import (apply_branch, apply_program,  # noqa: E402
                             is_branch)
+from .forge_each import (apply_each, is_each,  # noqa: E402
+                         split_prim)
+
+
+def program_kind(program) -> str:
+    """Форма программы именем: «цепочка» / «развилка» / «каждый» /
+    «неизвестная» (для честных текстов и сериализации реестра)."""
+    if is_each(program):
+        return "каждый"
+    if is_branch(program):
+        return "развилка"
+    if isinstance(program, tuple) and program \
+            and all(isinstance(one, tuple) and len(one) == 2
+                    for one in program):
+        return "цепочка"
+    return "неизвестная"
 
 
 def apply_step(name: str, consts: Tuple[int, ...], value: Any) -> Any:

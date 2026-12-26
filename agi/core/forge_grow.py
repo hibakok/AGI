@@ -113,9 +113,23 @@ def _pillar_steps(module) -> Optional[tuple]:
     картой _SYN_TO_FORGE; хоть один непереводимый — опора не
     становится (чужой словарь, честная граница-С остальных
     PROGRAM: полный мост — материал следующего шага фронта).
+
+    ЭТАП 434 (граница честности, та же, что «развилка — не
+    цепочка»): поэлементная форма (STEPS = [«каждый», ...]) —
+    НЕ цепочка, опорой перебора не становится (перебор степит
+    плоским значениям; вложенной работы он не меряет — ложная
+    опора отрезана). Форма остаётся в песочнице способностью
+    (render жив), но языком поиска не становится — пока поиск
+    не научится мерить её работу (материал следующего фронта).
     """
     steps = getattr(module, "STEPS", None)
     if getattr(module, "FORGE", False) and steps:
+        from .forge_each import is_each
+
+        if is_each(steps) or (isinstance(steps, list)
+                              and steps
+                              and steps[0] == "каждый"):
+            return None  # поэлементная форма — не опора перебора
         return tuple((name, tuple(consts)) for name, consts in steps)
     program = getattr(module, "PROGRAM", None)
     if not program:

@@ -75,14 +75,18 @@ def apply_branch(branch, value: Any) -> Any:
 
 
 def apply_program(program, value: Any) -> Any:
-    """Любая форма программы языка к значению: цепочка ИЛИ развилка.
+    """Любая форма программы языка к значению: цепочка, развилка
+    ИЛИ «каждый» (этап 434).
 
     Единая дверь применения (для поиска, реестра и модулей): плоская
-    программа — apply_steps, развилка — apply_branch. Неизвестная
-    форма — None (честное молчание).
+    программа — apply_steps, развилка — apply_branch, поэлементная
+    — apply_each. Неизвестная форма — None (честное молчание).
     """
     from .forge_lang import apply_steps
+    from .forge_each import apply_each, is_each
 
+    if is_each(program):
+        return apply_each(program, value)
     if is_branch(program):
         return apply_branch(program, value)
     return apply_steps(program, value)

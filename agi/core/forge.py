@@ -143,8 +143,12 @@ def _pillars(state: AppState, exclude: str) -> tuple:
     Опровергаемый предмет исключён (сам-не-опора); чужие (синтезные)
     модули честно пропускаются — их программа не шаги языка. Число
     опор — потолком MAX_PILLARS: каждая раздувает перебор, потолок
-    назван числом (та же валюта, что BEAM).
+    назван числом (та же валюта, что BEAM). ЭТАП 434: поэлементная
+    форма («каждый») — не цепочка, опорой перебора не становится
+    (граница, равная «развилка — не опора» forge_composite.bind).
     """
+    from .forge_each import is_each
+
     pillars = []
     for name in state.sandbox.subjects():
         if name == exclude:
@@ -153,6 +157,9 @@ def _pillars(state: AppState, exclude: str) -> tuple:
         steps = getattr(module, "STEPS", None)
         if not getattr(module, "FORGE", False) or not steps:
             continue  # синтезная способность — не опора языка
+        if is_each(steps) or (isinstance(steps, list)
+                              and steps and steps[0] == "каждый"):
+            continue  # поэлементная форма — не опора (не цепочка)
         pillars.append((name, tuple(steps)))
         if len(pillars) >= MAX_PILLARS:
             break
@@ -271,6 +278,30 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         if status == "ок":
             program = payload
     if program is None:
+        # ЭТАП 434: цепочка и развилка молчат — ПОЭЛЕМЕНТНАЯ форма
+        # «каждый» (третья попытка, тот же порядок: плоская правда
+        # честнее развилки, развилка честнее формы — короткая
+        # программа остаётся находкой прежних поисков). Форма ищет
+        # внутренности ПО МАТЕРИАЛУ (элемент = часть ответа) тем же
+        # механизмом (гейты, канон); монтируется своей сборкой.
+        from . import forge_each
+
+        status, payload = forge_each.find(
+            subject, examples, skills=_pillars(state, subject),
+            budget=budget)
+        if status == "пара":
+            count, names = payload
+            if budget is not None:
+                memory.mark_night(subject, status, examples, fingerprint,
+                                  truths=tuple(names))
+                return None  # спор внутренностей — пару даст человек
+            asked = _note_demand(subject, state, phrase)
+            memory.note(subject, "пара", examples, fingerprint,
+                        truths=tuple(names))
+            return forge_text.pair_text(subject, count, names, asked)
+        if status == "ок":
+            program = payload[0]
+    if program is None:
         if budget is not None:
             memory.mark_night(subject, "не нашлось", examples,
                               fingerprint)
@@ -282,10 +313,14 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         forget(state, subject)
         from . import synregistry  # опровергнутая запись синтеза тоже
         synregistry.forget(state, subject)
-    from . import forge_lang  # форма программы: цепочка или развилка
-    built = (forge_make.build_branch(subject, program, examples)
-             if forge_lang.is_branch(program)
-             else forge_make.build(subject, program, examples))
+    from . import forge_lang  # форма программы: цепочка, развилка, каждый
+    from .forge_each import is_each
+    if is_each(program):
+        built = forge_make.build_each(subject, program, examples)
+    elif forge_lang.is_branch(program):
+        built = (forge_make.build_branch(subject, program, examples))
+    else:
+        built = (forge_make.build(subject, program, examples))
     made = state.sandbox.make(built, state)
     if made is None:
         return ("Я нашла программу для «{}» на общем языке, но мои "
@@ -352,107 +387,6 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     return try_subject(subject, examples, state, phrase)
 
 
-# ---- реестр data/forge.json (память кузницы, та же валюта,
-# что data/synthesis.json синтеза) ----
-
-def _registry_path(sandbox):
-    """Путь реестра кузницы: data/forge.json / None (ОЗУ-песочница)."""
-    path = sandbox.registry_path()
-    return None if path is None else path.parent / "forge.json"
-
-
-def _read(path) -> dict:
-    """Читает реестр словарём (пустой — если нет/битый)."""
-    try:
-        raw = files.read_text(path)
-        data = json.loads(raw) if raw else {}
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _write(path, data: dict) -> None:
-    """Пишет реестр целиком (тихая неудача — память, не механизм)."""
-    try:
-        files.write_text(path,
-                         json.dumps(data, ensure_ascii=False, indent=1))
-    except Exception:  # реестр — память, не механизм: тихо живём дальше
-        pass
-
-
-def remember(state: AppState, subject: str, steps, examples) -> None:
-    """Сохраняет программу в реестр (переживает перезапуск).
-
-    ЭТАП 428: развилка пишется своей формой (forge_branch.to_json —
-    кортежи JSON не держит); плоская программа — прежними шагами."""
-    path = _registry_path(state.sandbox)
-    if path is None:
-        return  # ОЗУ-песочница — способность жива встречей
-    from .forge_branch import to_json
-
-    data = _read(path)
-    if is_branch(steps):
-        data[subject] = {
-            "branch": to_json(steps),
-            "examples": [[given, expected] for given, expected in examples],
-        }
-    else:
-        data[subject] = {
-            "steps": [[name, list(consts)] for name, consts in steps],
-            "examples": [[given, expected] for given, expected in examples],
-        }
-    _write(path, data)
-
-
-def forget(state: AppState, subject: str) -> None:
-    """Убирает запись способности из реестра (снятая программа
-    не воскрешается перезапуском — правило этапа 160)."""
-    path = _registry_path(state.sandbox)
-    if path is None:
-        return
-    data = _read(path)
-    if subject in data:
-        del data[subject]
-        _write(path, data)
-
-
-def restore(sandbox) -> None:
-    """Восстанавливает способности кузницы из реестра при старте.
-
-    Зовётся песочницей состояния при первом скане (та же точка, что
-    restore синтеза): чертёж пересобирается детерминированно (build),
-    монтаж — тем же make без state (восстановление не событие роста).
-    Битая запись пропускается честно; имена шагов обязаны жить
-    в словаре языка (самодостаточность записи). ЭТАП 428: запись
-    развилки ("branch") собирается build_branch-ом.
-    """
-    from . import forge_lang, forge_make
-
-    path = _registry_path(sandbox)
-    if path is None:
-        return
-    data = _read(path)
-    for subject in sorted(data):
-        entry = data[subject]
-        try:
-            examples = [(given, expected)
-                        for given, expected in entry["examples"]]
-            if len(examples) < MIN_EXAMPLES:
-                continue
-            if "branch" in entry:
-                from .forge_branch import from_json
-
-                branch = from_json(entry["branch"])
-                if branch is None:
-                    continue  # битая/устаревшая развилка — честно мимо
-                sandbox.make(forge_make.build_branch(
-                    subject, branch, examples))
-                continue
-            steps = tuple((name, tuple(consts))
-                          for name, consts in entry["steps"])
-            if not steps or any(name not in forge_lang.PRIMITIVES
-                                for name, _consts in steps):
-                continue  # язык менялся — честно мимо
-            sandbox.make(forge_make.build(subject, steps, examples))
-        except Exception:  # битая запись не роняет восстановление
-            continue
+# Реестр вынесен гигиеной потолка (этап 434): прежние вызовы
+# forge.remember / forge.forget / forge.restore работают без правок.
+from .forge_registry import forget, remember, restore  # noqa: E402,F401
