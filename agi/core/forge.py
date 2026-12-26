@@ -301,6 +301,30 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
             return forge_text.pair_text(subject, count, names, asked)
         if status == "ок":
             program = payload[0]
+    if program is None and budget is not None:
+        # ЭТАП 435 (шаг 5б задачи «генеральный синтез» — мета-поиск
+        # недостающего куска): цепочка, развилка и «каждый» молчат
+        # даже ночным бюджетом — ночь собирает правду ИЗ КУСКОВ
+        # (forge_meta: префикс + дыра + суффикс, каждый кусок
+        # мельче ночного потолка, целое — глубже его; замер раны
+        # ДО кода — tools/probe435_before.py: правда шестью шагами
+        # живых примитивов невыразима глубине 5, хотя каждый шаг —
+        # примитив языка). Живой путь не зовётся вовсе (побитово
+        # прежний); «пара» кусков — та же валюта просьбы
+        # различительной пары (правило этапа 405: собрать из
+        # имеющихся ДО добавления нового — прежде его исполнял
+        # человек, теперь ночь).
+        from . import forge_meta
+
+        status, payload = forge_meta.find(
+            subject, examples, skills=_pillars(state, subject))
+        if status == "пара":
+            count, names = payload
+            memory.mark_night(subject, status, examples, fingerprint,
+                              truths=tuple(names))
+            return None  # спор кусков — различительную пару даст человек
+        if status == "ок":
+            program = payload
     if program is None:
         if budget is not None:
             memory.mark_night(subject, "не нашлось", examples,
