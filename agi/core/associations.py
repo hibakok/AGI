@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import analogy, embedmind, fieldmind, wordfacts
+from . import analogy, embedmind, fieldmind, wordfacts, wordnear
 from .state import AppState
 
 
@@ -40,6 +40,9 @@ def reply(phrase: str,
     по смыслу («факт»). None — ни одна ветвья смысла не подошла
     (запасной ответ живёт в mind, как раньше).
     """
+    near = wordnear.reply(phrase, state)
+    if near is not None:
+        return near[0], near[1], near[2], "ассоциации"
     alike = fieldmind.reply(phrase, state)
     if alike is not None:
         return alike[0], alike[1], alike[2], "ассоциации"
