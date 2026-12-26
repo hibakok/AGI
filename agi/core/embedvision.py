@@ -136,11 +136,31 @@ def _sigmoid(value: float) -> float:
 
 
 def _padded(vector: List[float]) -> List[float]:
-    """Вектор признаков полной длины: старая запись достраивается
-    нулями формы (короткая — цвет без формы, честно нейтральна)."""
-    if len(vector) >= FEATURE_LEN:
-        return vector[:FEATURE_LEN]
-    return list(vector) + [0.0] * (FEATURE_LEN - len(vector))
+    """Вектор признаков полной длины с честной миграцией формата.
+
+    Три случая (этап 444 добавил два скаляра в конец вектора формы,
+    SHAPE_SIZE 50 -> 52):
+
+    - короче или равна FEATURES цветом (старая запись этапов 74–75,
+      16 чисел) — достраивается нулями до полной длины: цвет есть,
+      формы честно нет;
+    - СТАРАЯ полная запись (цвет 16 + сетка 50, без скаляров) —
+      сетки сохраняются, скаляры достраиваются нулями: резать
+      плоско нельзя, конец вектора — не хвост, а СЕТКА ДОЛИ
+      (сумма 1), обрезка ломала бы нормировку;
+    - длиннее — режется с конца (излишек не нужен).
+
+    Любая чужая длина (не 16 и не 66/68) — нули: не выдумываем
+    признаков, которых не видели.
+    """
+    if len(vector) == FEATURE_LEN:
+        return list(vector)
+    old_full = features.SIZE + features.GRID * features.GRID * 2
+    if len(vector) == old_full:
+        return list(vector) + [0.0] * (FEATURE_LEN - old_full)
+    if len(vector) <= features.SIZE:
+        return list(vector) + [0.0] * (FEATURE_LEN - len(vector))
+    return [0.0] * FEATURE_LEN
 
 
 def watch_pair(model, word: str, vector: List[float]) -> None:

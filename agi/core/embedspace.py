@@ -149,11 +149,22 @@ def _sigmoid(value: float) -> float:
 
 
 def _padded(vector: List[float]) -> List[float]:
-    """Вектор признаков полной длины: старая запись достраивается
-    нулями формы (короткая — цвет без формы, честно нейтральна)."""
-    if len(vector) >= FEATURE_LEN:
-        return vector[:FEATURE_LEN]
-    return list(vector) + [0.0] * (FEATURE_LEN - len(vector))
+    """Вектор полной длины с честной миграцией формата (этап 444).
+
+    Тот же кирпичик, что embedvision._padded: старая полная запись
+    (цвет 16 + сетка 50, без скаляров) сохраняет сетки и достраивает
+    скаляры нулями — резать плоско нельзя (конец — СЕТКА ДОЛИ,
+    сумма 1, обрезка ломает нормировку). Короткая (16) — цвет без
+    формы. Чужая длина — нули: не выдумываем признаков.
+    """
+    if len(vector) == FEATURE_LEN:
+        return list(vector)
+    old_full = features.SIZE + features.GRID * features.GRID * 2
+    if len(vector) == old_full:
+        return list(vector) + [0.0] * (FEATURE_LEN - old_full)
+    if len(vector) <= features.SIZE:
+        return list(vector) + [0.0] * (FEATURE_LEN - len(vector))
+    return [0.0] * FEATURE_LEN
 
 
 def _unit(vector: List[float]) -> Optional[List[float]]:

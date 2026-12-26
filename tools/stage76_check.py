@@ -101,8 +101,11 @@ def check_shape_features() -> None:
     vec_v = features.shape(stripe_v)
     vec_blue_circle = features.shape(blue_circle)
 
-    expect("форма: размер вектора — 50 (две сетки)",
-           len(vec_circle) == features.SHAPE_SIZE == 50,
+    # Перегон за фактом (этап 444, прецедент 424): вектор формы
+    # вырос до 52 — две сетки 50 + два скаляра bbox; смысл
+    # проверки тот же: длина живого вектора равна константе.
+    expect("форма: размер вектора — 52 (две сетки + два скаляра)",
+           len(vec_circle) == features.SHAPE_SIZE == 52,
            str(len(vec_circle)))
     expect("форма: круг и квадрат различимы ({:.3f})".format(
             features.shape_distance(vec_circle, vec_square)),
@@ -265,8 +268,11 @@ def check_experience() -> None:
                state.album.count() == 3 and "круг1.ppm" in report,
                report[:150])
         full = state.album.features("новый_круг.ppm")
-        expect("опыт: запись альбома полная (66)",
-               len(full) == 16 + 50, str(len(full)))
+        # Перегон за фактом (этап 444): полная запись — 16 цвета +
+        # 52 формы (две сетки + два скаляра bbox); смысл тот же:
+        # альбом хранит полные признаки живой картинки.
+        expect("опыт: запись альбома полная (68)",
+               len(full) == 16 + 52, str(len(full)))
 
         repl_learn("круг1 это круг", state)
         repl_learn("квад1 это квадрат", state)
