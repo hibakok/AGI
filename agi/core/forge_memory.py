@@ -201,8 +201,19 @@ class Store:
                      "fingerprint": list(fingerprint)}
         entry["asks"] = int(entry.get("asks", 0)) + 1
         entry["status"] = status
+        # ЭТАП 433: материал мог обновиться ПОСЛЕ ночной отметки
+        # (человек дал пару на ночной спор) — «fresh» открывает
+        # возврат ночи (worth): глубокий поиск новых примеров
+        # ещё не видел. Живая встреча перебирает сама (её потолок —
+        # живой), но глубокая правда обновлённого материала —
+        # работа ночи.
+        remembered_pairs = set(
+            tuple(pair) for pair in entry.get("examples", []))
         entry["examples"] = [
             [given, expected] for given, expected in examples[:MAX_EXAMPLES]]
+        if entry.get("deep") and remembered_pairs != set(
+                tuple(pair) for pair in entry["examples"]):
+            entry["fresh"] = True
         entry["fingerprint"] = list(fingerprint)
         if status == "пара" and truths:
             entry["truths"] = list(truths)[:3]
@@ -242,6 +253,10 @@ class Store:
             for given, expected in examples[:MAX_EXAMPLES]]
         entry["fingerprint"] = list(fingerprint)
         entry["deep"] = True
+        # ЭТАП 433: ночь взялась за обновлённый материал — «fresh»
+        # снят (глубокий поиск ЭТИ примеры уже видел; новая встреча
+        # с новым материалом поставит метку заново).
+        entry.pop("fresh", None)
         if status == "пара" and truths:
             entry["truths"] = list(truths)[:3]
         elif "truths" in entry:

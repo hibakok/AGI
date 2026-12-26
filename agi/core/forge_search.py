@@ -241,6 +241,7 @@ def _enumerate(tracks: tuple, expected: List[str],
         found.append((tracks, ()))
     budget = depth + (PILLAR_SLACK if _composite_names() else 0)
     spent = 0
+    reach: dict = {}  # кэш зоркого луча на ВЕСЬ поиск (этап 433)
     while spent < budget:
         grown: List[Tuple[tuple, tuple, tuple]] = []
         for state_key, (state, steps) in level.items():
@@ -263,7 +264,7 @@ def _enumerate(tracks: tuple, expected: List[str],
             break
         from . import forge_rank
 
-        level = forge_rank.beam(grown, expected, width)
+        level = forge_rank.beam(grown, expected, width, reach)
         spent += 1
     return found
 

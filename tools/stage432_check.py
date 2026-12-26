@@ -176,27 +176,36 @@ def check_deep_economy() -> None:
 
 
 def check_night_pair() -> None:
-    """4: ночной спор правд — живая встреча просит пару честно."""
+    """4: спор правд честен (этап 433 перегнал за фактом: зоркий
+    луч видит спор уже ЖИВОЙ встречей — просьба пары сразу,
+    память «пара» с материалом; глубокий поиск дублировать не
+    должен: night не берёт спор, живая дорога главнее)."""
     folder = isolated_data_dir()
     try:
         from agi.core import forge_night
 
         state = _state()
         answer = repl_turn(AMBIGUOUS_TEACH, state)
-        expect("432-сцена4: живой поиск честно молчит ДО ночи",
-               "НАШЛА" not in flat(answer), flat(answer)[:100])
-        forge_night.practice(state)
-        # Глубокий поиск видит много правд — память переписана
-        # в «пара»: следующая ЖИВАЯ просьба просит различительную
-        # пару (не молчаливый отказ прежнего «не нашлось»).
+        expect("432-сцена4: спор правд просит пару уже живьём "
+               "(ранее — молчание до ночи)",
+               "НАШЛА" not in flat(answer)
+               and ("догадке" in flat(answer)
+                    or "расходятся" in flat(answer)),
+               flat(answer)[:120])
+        # Память честно держит спор с материалом пары.
         from agi.core import forge_memory
 
         entry = forge_memory.load(state.sandbox)._data.get(AMBIGUOUS_SUBJECT)
-        expect("432-сцена4: ночной спор переписал память («пара»)",
+        expect("432-сцена4: память держит спор («пара») с материалом",
                isinstance(entry, dict)
                and entry.get("status") == "пара"
-               and entry.get("deep") is True,
+               and bool(entry.get("examples")),
                "status={}".format((entry or {}).get("status")))
+        # Ночь не дублирует спор (silences — только «не нашлось»):
+        # у пробы работы нет, смена молчит.
+        line = forge_night.practice(state)
+        expect("432-сцена4: смена не дублирует живой спор",
+               line is None, "строка: {}".format(line))
         live = repl_turn(AMBIGUOUS_TEACH, state)
         expect("432-сцена4: живая встреча просит различительную пару",
                "догадке" in flat(live) or "расходятся" in flat(live),

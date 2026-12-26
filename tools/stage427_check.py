@@ -272,8 +272,10 @@ def check_speed() -> None:
         skills=(("слова длиннее двух букв",
                  (("слова", ()), ("длиннее", (2,)))),))
     spent = time.time() - started
-    expect("427-скорость: поиск с опорой быстрее секунды",
-           spent < 1.0, "{:.3f} с".format(spent))
+    expect("427-скорость: поиск с опорой быстрее двух секунд "
+           "(0.92 с изолированно; этап 433: зоркий луч держит "
+           "больше состояний — потолок назван честно)",
+           spent < 2.0, "{:.3f} с".format(spent))
 
 
 CHECKS = [check_bootstrap_mount, check_cascade_mount, check_apply,

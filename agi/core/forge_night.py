@@ -98,13 +98,26 @@ def worth(entry: dict, fingerprint: tuple) -> bool:
     повторять ту же работу смысла нет (честная экономия). Язык
     вырос (отпечаток записи не тот) — возврат честен: рост опор
     мог раскрыть молчание (тот же дух, что grew при монтаже).
+
+    ЭТАП 433 (рана замера окна: спор правд — человек дал пару —
+    ночь не возвращалась): «deep» НЕ закрывает возврат, если
+    материал ОБНОВИЛСЯ ПОСЛЕ ночи (материал пары ночного спора
+    глубокий поиск ещё не видел: «deep»-пометка писалась ДО новой
+    встречи — обновлённый материал честно стоит ночи). Живая
+    встреча перебирает сама, но её потолок — живой; правда глубже
+    живого потолка собирается только ночью.
     """
     if not isinstance(entry, dict) or not entry.get("examples"):
         return False
-    if tuple(entry.get("fingerprint", ())) == tuple(fingerprint) \
-            and entry.get("deep"):
-        return False  # этот размер языка уже глубоко молчал
-    return True
+    same_language = tuple(entry.get("fingerprint", ())) == tuple(
+        fingerprint)
+    if same_language and not entry.get("deep"):
+        return True  # язык тот же, глубокий поиск не был — ночь жива
+    if not same_language:
+        return True  # язык вырос — рост опор мог раскрыть молчание
+    # Язык тот же, «deep» стоит: материал мог обновиться ПОСЛЕ
+    # ночи (пара от человека на спор правд) — честно вернуться.
+    return bool(entry.get("fresh"))
 
 
 def _ordered(memory, fingerprint: tuple) -> list:
