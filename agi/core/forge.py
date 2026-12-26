@@ -83,6 +83,7 @@ def parse(phrase: str) -> Optional[Tuple[str, List[_Example]]]:
     = 3 4») прежним разбором не брались вовсе (глухота запасного
     ответа — замер пробы ДО кода). Вопрос («?») просьбой не считается.
     """
+    from .pairparse import pairs as _pairs  # этап 437: один источник
     from .synparse import _clean_example  # та же валюта чистки
 
     parts = phrase.split(":", 1)
@@ -95,26 +96,30 @@ def parse(phrase: str) -> Optional[Tuple[str, List[_Example]]]:
         return None
     if "?" in phrase:
         return None
-    pairs: List[_Example] = []
-    for chunk in parts[1].replace(";", ",").split(","):
-        sides = chunk.split("=", 1)  # первое «=» делит пару: вложенные
-        # «=» (пары «ключ=значение» внутри примера «кот=мурка, дом=ива
-        # = 2», этап 436) остаются материалом СТРАН — разбор честно
-        # не ест внутренность чужого материала
-        if len(sides) != 2:
-            continue
-        given = _clean_example(sides[0])
-        expected = _clean_example(sides[1])
+    # ЭТАП 437 (гласное равенство батарей; проба ДО кода — tools/
+    # probe437_before.py): прежде разрез по первому «=» и запятая
+    # реже тела рвали материал («кот=мурка, дом=ива = 2» -> пары
+    # «кот»->«мурка», «дом»->«ива 2» — мусор, из которого поиск
+    # мог смонтировать ЛОЖНУЮ способность, а честная правда
+    # молчала вечно). Теперь пары режет ОДИН источник на оба
+    # органа (pairparse.pairs): гласный « = » — якорь сторон,
+    # слитное «кот=мурка» — МАТЕРИАЛ входа (валюта знаков человека
+    # 325/330/350), ответ — до знака с «=» в окне (валюта 327/344),
+    # слитный режим — прежние окна побитово (legacy «мир=3» жива).
+    examples: List[_Example] = []
+    for given_raw, expected_raw in _pairs(parts[1]):
+        given = _clean_example(given_raw)
+        expected = _clean_example(expected_raw)
         if not given or not expected:
             continue
         if len(given.split()) > MAX_INPUT:
             continue
         if len(expected.split()) > MAX_OUTPUT:
             continue
-        pairs.append((given, expected))
-    if len(pairs) < MIN_EXAMPLES:
+        examples.append((given, expected))
+    if len(examples) < MIN_EXAMPLES:
         return None
-    return subject, pairs
+    return subject, examples
 
 
 def _already(subject: str, examples: List[_Example], state) -> bool:

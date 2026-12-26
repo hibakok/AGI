@@ -242,19 +242,21 @@ def parse(phrase: str) -> Optional[Tuple[str, List[Tuple[str, str]]]]:
     single = requestform.singular(first)
     if single != first:
         subject = single + subject[len(first):]
+    # ЭТАП 437 (гласное равенство батарей; живая проба ДО кода —
+    # tools/probe437_before.py, 13/13): разбор пар — ОДИН источник
+    # на оба органа (pairparse.pairs). Гласный режим: « = » — якорь
+    # сторон, слитное «кот=мурка» — МАТЕРИАЛ входа (валюта знаков
+    # человека 325/330/350), ответ тянется до знака с «=» в окне
+    # (валюта 327/344). Слитный режим (тел без « = ») — прежние
+    # окна побитово (legacy «мир=3» жива). Дублирование разрезов
+    # в органах рождало расхождение правды — рана измерена на
+    # обоих, лечение одно. Чистка сторон прежняя: регистр живой,
+    # внутренние знаки-цепочки — материал, краевые — пунктуация.
+    from .pairparse import pairs as _pairs
     examples: List[Tuple[str, str]] = []
-    for chunk in _split_examples(parts[1]):
-        pair = PAIR_SPLIT.split(chunk.strip())
-        if len(pair) != 2:
-            continue
-        # Регистр примеров ЧЕСТНО СОХРАНЯЕТСЯ (своя чистка, не
-        # text.normalize: он опускает регистр, и «МИР = мир» терял
-        # бы смысл — находка отладки этапа 156: примеры выучивались
-        # уже строчными и поиск находил пустую работу «без повторов»
-        # вместо «строчными»). Чистятся только знаки и пробелы —
-        # та же валюта, что у numbers: он тоже читает исходную фразу.
-        given = _clean_example(pair[0])
-        answer = _clean_example(pair[1], answer=True)
+    for given_raw, answer_raw in _pairs(parts[1]):
+        given = _clean_example(given_raw)
+        answer = _clean_example(answer_raw, answer=True)
         if not given or not answer or len(given.split()) > MAX_INPUT:
             continue
         examples.append((given, answer))
@@ -418,12 +420,14 @@ def partial(phrase: str) -> Tuple[str, List[Tuple[str, str]]]:
         subject = single + subject[len(first):]
     examples: List[Tuple[str, str]] = []
     if len(parts) == 2:
-        for chunk in _split_examples(parts[1]):
-            pair = PAIR_SPLIT.split(chunk.strip())
-            if len(pair) != 2:
-                continue
-            given = _clean_example(pair[0])
-            answer = _clean_example(pair[1], answer=True)
+        # ЭТАП 437: тот же единый источник пар, что у parse (гласный
+        # « = » — якорь, слитное «=» — материал; побитово прежние
+        # окна в слитном режиме) — разбор один на все входы органа.
+        from .pairparse import pairs as _pairs
+
+        for given_raw, answer_raw in _pairs(parts[1]):
+            given = _clean_example(given_raw)
+            answer = _clean_example(answer_raw, answer=True)
             if not given or not answer or len(given.split()) > MAX_INPUT:
                 continue
             examples.append((given, answer))
