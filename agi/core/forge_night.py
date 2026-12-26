@@ -141,44 +141,74 @@ def practice(state) -> Optional[str]:
     молчаний, NIGHT_SECONDS стены (смена честно не гонится за
     тысячами ночных поисков — средний ПК, требование 12). None —
     новостей нет: молчаний нет, все испробованы — баннер молчит.
+
+    ЭТАП 436 (сеятель): после глубокого поиска — ПОСЕВ. «deep»-
+    молчания (все бюджеты молчали — правды в языке нет) — честный
+    материал «какого примитива не хватает»: сеятель выращивает
+    примитив из материала молчания и сажает в живой язык
+    (forge_seed.grow). Посадка — событие роста ЯЗЫКА: молчания
+    прежнего отпечатка возвращаются ночи (словарь вырос — прежняя
+    «deep»-пометка честно слепнет), следующая смена с новым
+    примитивом в переборе находит правду и монтирует.
     """
     from . import forge, forge_grow, forge_memory
 
     fingerprint = forge_grow.fingerprint(state.sandbox)
     memory = forge_memory.load(state.sandbox)
     queue = _ordered(memory, fingerprint)
-    if not queue:
-        return None
-    mounted = []
-    attempted = 0
-    started = time.monotonic()
-    for _asks, subject, entry in queue[:NIGHT_MAX]:
-        if time.monotonic() - started > NIGHT_SECONDS:
-            break  # потолок стены: смена честно уходит спать
-        if subject in state.sandbox.subjects():
-            continue  # каскад смонтировал раньше — не молчит
-        attempted += 1
-        examples = [(given, expected)
-                    for given, expected in entry["examples"]]
-        answer = forge.try_subject(subject, examples, state, "",
-                                   budget=budget())
-        if answer is not None:
-            mounted.append(subject)
-    if not attempted:
-        return None
-    if not mounted:
-        return ("Пока вас не было: я сама вернулась к {} своим "
-                "молчаниям ночным поиском (глубина и якорь конца) — ни одно "
-                "пока не "
-                "раскрылось (предел записан: этот язык я уже "
-                "пробовала).".format(attempted))
-    if len(mounted) == 1:
-        return ("Пока вас не было: я сама вернулась к своему молчанию "
-                "«{}» — ночная смена нашла его правду (глубина или якорь "
-                "конца), и я приняла "
-                "способность в себя. Спросите «{}: ...» — "
-                "вычислю.".format(mounted[0], mounted[0]))
-    return ("Пока вас не было: я сама вернулась к {} своим молчаниям "
-            "ночным поиском — {} раскрылись и приняты в меня: {}."
-            .format(attempted, len(mounted),
-                    ", ".join("«{}»".format(one) for one in mounted)))
+    seed_line = None
+    if queue:
+        mounted = []
+        attempted = 0
+        started = time.monotonic()
+        for _asks, subject, entry in queue[:NIGHT_MAX]:
+            if time.monotonic() - started > NIGHT_SECONDS:
+                break  # потолок стены: смена честно уходит спать
+            if subject in state.sandbox.subjects():
+                continue  # каскад смонтировал раньше — не молчит
+            attempted += 1
+            examples = [(given, expected)
+                        for given, expected in entry["examples"]]
+            answer = forge.try_subject(subject, examples, state, "",
+                                       budget=budget())
+            if answer is not None:
+                mounted.append(subject)
+        # ЭТАП 436 (сеятель): глубокий поиск смолчал — «deep»-молчания
+        # честно стоят посева (правды в языке нет — язык сам растёт).
+        seed_line = _seed_line(state)
+        if not attempted:
+            return seed_line
+        if not mounted:
+            base = ("Пока вас не было: я сама вернулась к {} своим "
+                    "молчаниям ночным поиском (глубина и якорь конца) — ни одно "
+                    "пока не "
+                    "раскрылось (предел записан: этот язык я уже "
+                    "пробовала).".format(attempted))
+            return base if seed_line is None else base + "\n" + seed_line
+        if len(mounted) == 1:
+            base = ("Пока вас не было: я сама вернулась к своему молчанию "
+                    "«{}» — ночная смена нашла его правду (глубина или якорь "
+                    "конца), и я приняла "
+                    "способность в себя. Спросите «{}: ...» — "
+                    "вычислю.".format(mounted[0], mounted[0]))
+        else:
+            base = ("Пока вас не было: я сама вернулась к {} своим молчаниям "
+                    "ночным поиском — {} раскрылись и приняты в меня: {}."
+                    .format(attempted, len(mounted),
+                            ", ".join("«{}»".format(one) for one in mounted)))
+        return base if seed_line is None else base + "\n" + seed_line
+    return None
+
+
+def _seed_line(state) -> Optional[str]:
+    """Строка посева: сеятель вырастил примитив — язык вырос сам.
+
+    ЭТАП 436: зовётся хвостом ночной смены (глубокий поиск смолчал
+    — молчания «deep» живы). Посадка возвращает честный баннер
+    сеятеля; None — семени нет ИЛИ молчаний «deep» нет: строка
+    молчит (новостей нет). Посадка НЕ растит спрос живых встреч
+    (валюта asks — встречи человека; ночь своё слово уже сказала).
+    """
+    from . import forge_seed
+
+    return forge_seed.practice(state)

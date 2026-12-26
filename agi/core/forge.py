@@ -97,7 +97,10 @@ def parse(phrase: str) -> Optional[Tuple[str, List[_Example]]]:
         return None
     pairs: List[_Example] = []
     for chunk in parts[1].replace(";", ",").split(","):
-        sides = chunk.split("=")
+        sides = chunk.split("=", 1)  # первое «=» делит пару: вложенные
+        # «=» (пары «ключ=значение» внутри примера «кот=мурка, дом=ива
+        # = 2», этап 436) остаются материалом СТРАН — разбор честно
+        # не ест внутренность чужого материала
         if len(sides) != 2:
             continue
         given = _clean_example(sides[0])

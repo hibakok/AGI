@@ -397,6 +397,13 @@ class Sandbox:
         from . import forge
 
         forge.restore(self)
+        # ЭТАП 436 (сеятель): выращенные примитивы (data/forge_vocab.json)
+        # пересаживаются в живой язык ДО любых поисков — выросший язык
+        # сразу ищет правды из примитивов прошлых смен (та же точка,
+        # что forge.restore: язык растёт ДО первого поиска).
+        from . import forge_vocab
+
+        forge_vocab.restore(self)
 
     def restore_synthesized(self) -> None:
         """Монтирует синтезированные способности из реестра (этап 156).

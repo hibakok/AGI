@@ -52,6 +52,9 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
+from .forge_consts import (MAX_CHAR_CONSTS, MAX_CONSTS,  # 436
+                           _subject_numbers, consts_of,
+                           _word_number)  # noqa: F401 — прежние вызовы живы
 from .forge_lang import (ARITY, KIND, PRIMITIVES, apply_step,
                           apply_steps, bind, flatten, step_arity,
                           step_kind, to_text, unbind)
@@ -64,64 +67,8 @@ PILLAR_BONUS = 5       # бонус ранга за опорный шаг (эт�
 LOOKAHEAD_BONUS = 40   # бонус «шаг до правды» в круге опор (427)
 PILLAR_SLACK = 3       # запас развёрнутой цены для опорных программ
 SEARCH_EXAMPLES = 4    # примеров в поиске (проверка — все)
-MAX_CONSTS = 8         # констант шага
 PROBE_CAP = 4          # автоматических проб различителя
 MIN_EXAMPLES = 2       # та же валюта, что synparse
-
-# Формы чисел-слов (именительный + падежи; точное совпадение —
-# без префиксов: «дверь» не притворяется «двумя»).
-_WORD_NUMBERS = {
-    "один": 1, "одна": 1, "одно": 1, "одну": 1, "одной": 1,
-    "одному": 1, "одним": 1,
-    "два": 2, "две": 2, "двух": 2, "двум": 2, "двумя": 2,
-    "двоих": 2, "двойка": 2,
-    "три": 3, "трёх": 3, "трех": 3, "трем": 3, "трём": 3, "тремя": 3,
-    "четыре": 4, "четырёх": 4, "четырех": 4, "четырём": 4,
-    "четырем": 4, "четырьмя": 4,
-    "пять": 5, "пяти": 5, "пятью": 5,
-    "шесть": 6, "шести": 6, "шестью": 6,
-    "семь": 7, "семи": 7, "семью": 7,
-    "восемь": 8, "восьми": 8, "восемью": 8,
-    "девять": 9, "девяти": 9, "девятью": 9,
-    "десять": 10, "десяти": 10, "десятью": 10,
-}
-
-_Step = Tuple[str, Tuple[int, ...]]
-_Example = Tuple[str, str]
-
-
-def _word_number(word: str) -> Optional[int]:
-    """Число-слово предмета: «двух» -> 2 / None (не число-слово)."""
-    cleaned = "".join(ch for ch in word.lower() if ch.isalnum())
-    return _WORD_NUMBERS.get(cleaned)
-
-
-def _subject_numbers(subject: str) -> set:
-    """Числа самой просьбы: цифры-токены + числа-слова («двух» -> 2)."""
-    found = set()
-    for token in subject.split():
-        if token.isdigit() and len(token) <= 3:
-            found.add(int(token))
-        number = _word_number(token)
-        if number is not None:
-            found.add(number)
-    return found
-
-
-def consts_of(subject: str, examples: List[_Example]) -> Tuple[int, ...]:
-    """Константы шагов из материала: цифры предмета и примеров +
-    числа-слова предмета («слова длиннее ДВУХ букв» — константа 2
-    живёт в самой просьбе) + 1, 2, 3 (частые фильтры); потолок
-    MAX_CONSTS. Порядок возрастающий — детерминизм.
-    """
-    found = _subject_numbers(subject) | set((1, 2, 3))
-    for given, expected in examples:
-        for text in (given, expected):
-            for token in text.split():
-                if token.isdigit() and len(token) <= 3:
-                    found.add(int(token))
-    return tuple(sorted(found)[:MAX_CONSTS])
-
 
 def _kind_of_state(state: tuple) -> str:
     """Род значений состояния: «строка»/«список»/«число»/«любой»."""
