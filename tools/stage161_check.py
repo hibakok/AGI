@@ -221,11 +221,16 @@ def check_caps() -> None:
     expect("потолок: цепь длиннее MAX_DEPTH — None",
            chainthink.path(long_state.memory, "в0", "в6") is None, "")
     # Цепь ровно потолка — проходит (MAX_DEPTH рёбер допустимо).
+    # Этап 446 (перегон за фактом, прецедент 424): потолок вырос
+    # 4 -> 5 (ярус 3 экзамена ума показал глубину красной картой
+    # слепоты) — цепь «ровно потолка» честно длиннее на одно ребро;
+    # смысл проверки прежний: путь РОВНО потолка проходит, длиннее —
+    # честный отказ (сцена ниже).
     fit = AppState(ram=True)
-    fit_words = ["г0", "г1", "г2", "г3", "г4"]
+    fit_words = ["г0", "г1", "г2", "г3", "г4", "г5"]
     for index in range(len(fit_words) - 1):
         triples.set_triple(fit.memory, fit_words[index], fit_words[index + 1])
-    walked = chainthink.path(fit.memory, "г0", "г4")
+    walked = chainthink.path(fit.memory, "г0", "г5")
     expect("потолок: цепь ровно потолка — проходит",
            walked is not None and len(walked) == chainthink.MAX_DEPTH,
            str(walked))

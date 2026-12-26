@@ -284,6 +284,17 @@ def _sound_reply(state: AppState, name: str) -> Tuple[str, str, str]:
             reply += (" Ухо узнаёт это на слух: {} — вывод, "
                        "не факт.".format(line))
         reason += "; узнавание слуха ({})".format(mark)
+    # ЭТАП 447 (класс звука по похожести — ярус 3 экзамена ума):
+    # после узнавания — честная строка КЛАССА по признакам (зеркало
+    # classify зрения): два класса из фактов («ИМЯ это КЛАСС») +
+    # ближайший сосед по soundfeatures. Меньше двух классов или
+    # признаков нет — строка не пишется вовсе, ответ прежний до
+    # буквы (одинокий класс «узнаёт» что угодно — не мера).
+    from . import soundclass  # лениво: без цикла импортов
+    alike = soundclass.alike_line(state, name)
+    if alike is not None:
+        reply += alike[0]
+        reason += alike[1]
     return reply, reason, "скорее уверен"
 
 
