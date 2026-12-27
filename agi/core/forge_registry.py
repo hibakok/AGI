@@ -107,7 +107,7 @@ def forget(state: AppState, subject: str) -> None:
         _write(path, data)
 
 
-def restore(sandbox) -> None:
+def restore(sandbox, state=None) -> None:
     """Восстанавливает способности кузницы из реестра при старте.
 
     Зовётся песочницей состояния при первом скане (та же точка, что
@@ -116,8 +116,17 @@ def restore(sandbox) -> None:
     Битая запись пропускается честно; имена шагов обязаны жить
     в словаре языка (самодостаточность записи). ЭТАП 428: запись
     развилки ("branch") собирается build_branch-ом.
+
+    ЭТАП 456 (иммунная система, R19): запись проходит ЭКРАН ПОВЕДЕНИЯ
+    (immune.admit) ПОСЛЕ сборки чертежа и ДО монтажа. «Битая» прежде
+    значила только ошибку РАЗБОРА; теперь «битая» — и запись, чьё
+    ПОВЕДЕНИЕ противоречит опыту программы (врёт на живых парах
+    корма, хватает чужие темы): рана замера 456, сцены Б/В. Файл
+    реестра не трогается (восстановление не правка данных);
+    state — состояние песочницы (корм читается честно, ОЗУ проверок
+    с ram-складом — прежний уровень без корма).
     """
-    from . import forge_lang, forge_make
+    from . import forge_lang, forge_make, immune
 
     path = _registry_path(sandbox)
     if path is None:
@@ -130,30 +139,33 @@ def restore(sandbox) -> None:
                         for given, expected in entry["examples"]]
             if len(examples) < MIN_EXAMPLES:
                 continue
+            blueprint = None
             if "each" in entry:
                 from .forge_each import from_json as each_from_json
 
                 program = each_from_json(entry["each"])
                 if program is None:
                     continue  # битая/устаревшая форма — честно мимо
-                sandbox.make(forge_make.build_each(
-                    subject, program, examples))
-                continue
-            if "branch" in entry:
+                blueprint = forge_make.build_each(
+                    subject, program, examples)
+            elif "branch" in entry:
                 from .forge_branch import from_json
 
                 branch = from_json(entry["branch"])
                 if branch is None:
                     continue  # битая/устаревшая развилка — честно мимо
-                sandbox.make(forge_make.build_branch(
-                    subject, branch, examples))
-                continue
-            steps = tuple((name, tuple(consts))
-                          for name, consts in entry["steps"])
-            if not steps or any(name not in forge_lang.PRIMITIVES
-                                for name, _consts in steps):
-                continue  # язык менялся — честно мимо
-            sandbox.make(forge_make.build(subject, steps, examples))
+                blueprint = forge_make.build_branch(
+                    subject, branch, examples)
+            else:
+                steps = tuple((name, tuple(consts))
+                              for name, consts in entry["steps"])
+                if not steps or any(name not in forge_lang.PRIMITIVES
+                                    for name, _consts in steps):
+                    continue  # язык менялся — честно мимо
+                blueprint = forge_make.build(subject, steps, examples)
+            if blueprint is None or not immune.admit(blueprint, state):
+                continue  # запись лжёт поведением — честно мимо
+            sandbox.make(blueprint)
         except Exception:  # битая запись не роняет восстановление
             continue
 

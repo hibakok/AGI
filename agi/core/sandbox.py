@@ -89,7 +89,8 @@ class Sandbox:
     """Песочница новичка: кирпичики, которые система написала сама."""
 
     def __init__(self, path: Optional[PathLike] = None,
-                 registry: Optional[PathLike] = None):
+                 registry: Optional[PathLike] = None,
+                 state: Optional["AppState"] = None):
         """path=None — только ОЗУ (так работают проверки и «статус»):
         кирпичики исполняются без файлов и живут до конца запуска.
         Иначе — папка data/кирпичики: написанные файлы переживают
@@ -98,9 +99,13 @@ class Sandbox:
         (data/synthesis.json, этап 156): только песочница состояния
         получает его (чужие песочницы проверок изолированы от чужого
         опыта); None — восстановление синтеза не зовётся вовсе.
+        state — своё AppState (этап 456, иммунная система): скан
+        отдаёт его экрану поведения реестров (живой корм forge_feed);
+        чужие песочницы проверок — без него, прежний уровень.
         """
         self._path = Path(path) if path is not None else None
         self._registry = Path(registry) if registry is not None else None
+        self._state = state
         self._mounted: Dict[str, Tuple[types.ModuleType, int]] = {}
         self._scanned = False
 
@@ -358,6 +363,15 @@ class Sandbox:
         green, _total = self._verify(module, blueprint)
         if green < len(blueprint.checks):
             return None
+        # ЭТАП 456 (иммунная система): файл мог быть ПОДМЕНЁН при
+        # честной таблице чертежа (таблица живёт в чертеже, ask/render —
+        # в файле): экран меряет ПОВЕДЕНИЕ файла (пары чертежа + золото
+        # ядер + живой корм) — отвергнутый файл ниже самовосстановится
+        # (make перепишет его начисто, как прежде).
+        from . import immune
+
+        if not immune.admit(blueprint, self._state):
+            return None
         return module, green
 
     def _ensure(self) -> None:
@@ -393,10 +407,13 @@ class Sandbox:
         self.restore_synthesized()
         # ЭТАП 426 (кузница): реестр data/forge.json восстанавливается
         # той же точкой скана (лениво: forge знает песочницу только
-        # аргументом — цикла импортов нет).
+        # аргументом — цикла импортов нет). ЭТАП 456 (иммунная
+        # система): реестр идёт на экран поведения С СОСТОЯНИЕМ —
+        # песочница состояния несёт живой корм (forge_feed), чужие
+        # песочницы проверок получают прежний уровень (state=None).
         from . import forge
 
-        forge.restore(self)
+        forge.restore(self, state=self._state)
         # ЭТАП 436 (сеятель): выращенные примитивы (data/forge_vocab.json)
         # пересаживаются в живой язык ДО любых поисков — выросший язык
         # сразу ищет правды из примитивов прошлых смен (та же точка,
@@ -420,6 +437,17 @@ class Sandbox:
 
         if self._registry is not None:
             synthesis.restore(self, self._registry)
+        # ЭТАП 456 (иммунная система): синтезные записи проходят тот же
+        # ЭКРАН ПОВЕДЕНИЯ (immune.screen), что и записи кузницы — рана
+        # замера 456 едина для всех реестров: приём по СТРУКТУРЕ пускал
+        # ложь; экран меряет ПОВЕДЕНИЕ на парах чертежа, золоте ядер
+        # и живом корме. Состояние передано скану конструктором
+        # (state=self._state): чужие песочницы проверок — прежний
+        # уровень (state=None, корм не читается).
+        if self._registry is not None:
+            from . import synregistry
+
+            synregistry.restore(self, self._registry, state=self._state)
 
     def _verify(self, module: types.ModuleType,
                 blueprint: "Blueprint") -> Tuple[int, int]:

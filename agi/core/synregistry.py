@@ -87,7 +87,7 @@ def forget(state, subject: str) -> None:
         _write(path, data)
 
 
-def restore(sandbox, path) -> None:
+def restore(sandbox, path, state=None) -> None:
     """Восстанавливает синтезированные способности из реестра.
 
     Зовётся песочницей состояния при первом скане (restore_synthesized
@@ -99,8 +99,13 @@ def restore(sandbox, path) -> None:
     (списки после JSON) — tuplify возвращает кортежи, валидация
     имён рекурсивна (имена условия и обеих ветвей обязаны быть
     врождёнными кирпичами — самодостаточность записи).
+
+    ЭТАП 456 (иммунная система, R19): запись проходит ЭКРАН ПОВЕДЕНИЯ
+    (immune.admit) — та же рана, что у реестра кузницы (замер 456,
+    сцены Б/В): «битая» — не только ошибка разбора, но и ложь
+    поведением на живом опыте. Файл реестра не трогается.
     """
-    from . import synfamilies
+    from . import immune, synfamilies
     from .synbricks import BRICKS
     from .synmake import build
 
@@ -127,7 +132,10 @@ def restore(sandbox, path) -> None:
                 continue
             if not _valid(program):
                 continue  # кирпич незнаком (словарь менялся) — честно мимо
-            sandbox.make(build(subject, program, examples))
+            blueprint = build(subject, program, examples)
+            if not immune.admit(blueprint, state):
+                continue  # запись лжёт поведением — честно мимо
+            sandbox.make(blueprint)
         except Exception:  # битая запись не роняет восстановление
             continue
 

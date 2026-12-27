@@ -328,7 +328,9 @@ class AppState:
         # песочница состояния (чужие песочницы проверок изолированы
         # от чужого опыта — находка отладки этапа 156).
         self.sandbox = Sandbox() if ram else Sandbox(
-            path=paths.bricks_dir(), registry=paths.data_dir() / "synthesis.json")
+            path=paths.bricks_dir(),
+            registry=paths.data_dir() / "synthesis.json",
+            state=self)  # этап 456: экран поведения ест живой корм
         # Живой корм кузницы: пары «материал -> ответ» из правок диалога
         # в data/forge_feed.json (этап 454): вопрос-вычисление погиб без
         # ответа, человек сказал ответ следующей репликой — правка стала
