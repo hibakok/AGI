@@ -133,6 +133,13 @@ def _subject_roots(subject: str) -> List[str]:
     return [morph.stem(word) for word in subject.split()]
 
 
+def _container_root(root: str) -> bool:
+    """Корень — корень КОНТЕЙНЕРА? («слов» от «слове», «букв» от «букв»)."""
+    from . import morph
+
+    return any(root == morph.stem(word) for word in CONTAINERS)
+
+
 def subject_of(words: List[str], state: AppState) \
         -> Optional[Tuple[str, str]]:
     """Тема вопроса по корню: (предмет, корень) / None.
@@ -145,6 +152,19 @@ def subject_of(words: List[str], state: AppState) \
     а не контейнер). Ровно один предмет совпал — разбор состоялся;
     два разных предмета — честный None (не угадывать, о чём
     спросили). Тема обязана стоять до материала.
+
+    ЭТАП 464 (гейт силы темы; рана «тема любым корнем» — замер
+    ДО кода tools/probe464_before.py, сцена А КРАСНАЯ): корень
+    КОНТЕЙНЕРА рифмовался с темой чужой способности («сколько
+    БУКВ в СЛОВЕ стол» — контейнер «слове» рифмуется с темой
+    «слова» предмета «перевёрнутые слова») — дверь уверенно
+    применяла ЧУЖУЮ способность («лотс»), ворота применимости
+    не существовало. Гейт: корень-контейнер тему НЕ поднимает
+    (связка — не вопрос о словах); сильная тема («букв» при
+    живой «посчитай буквы») корнем-рифмой контейнера не
+    заглушается. Сильных тем нет — честный None: мышление идёт
+    прежним порядком (запасной ответ, ждущий вопрос корма —
+    материал кузницы родится правкой человека).
     """
     from . import morph
 
@@ -152,6 +172,8 @@ def subject_of(words: List[str], state: AppState) \
     root_found = ""
     for word in words[1:]:
         root = morph.stem(word)
+        if _container_root(root):
+            continue  # корень-контейнер темой не становится (464)
         hit = None
         for subject in state.sandbox.subjects():
             if root in _subject_roots(subject):
@@ -172,6 +194,10 @@ def _theme_index(words: List[str], state: AppState) -> int:
 
     Тема — слово, совпавшее корнем с предметом способности
     (тот же признак, что у subject_of: одно место правила).
+    ЭТАП 464: корень-контейнер темой не считается и здесь —
+    иначе «слове»-рифма съедала бы материал чужой темой там,
+    где сильная тема жива («сколько букв в слове стол» при
+    живой «посчитай буквы»: тема «букв», хвост «стол»).
     """
     from . import morph
 
@@ -180,6 +206,8 @@ def _theme_index(words: List[str], state: AppState) -> int:
         if index == 0:
             continue
         root = morph.stem(word)
+        if _container_root(root):
+            continue  # корень-контейнер — не тема (464)
         for subject in state.sandbox.subjects():
             if root in _subject_roots(subject):
                 last = index
