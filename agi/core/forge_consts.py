@@ -26,7 +26,8 @@ from typing import List, Optional, Tuple
 # Потолки пула констант (та же валюта, что BEAM/MAX_DEPTH:
 # честные числа, названные в докстринге).
 MAX_CONSTS = 8         # числовых констант шага
-MAX_CHAR_CONSTS = 8     # символьных констант (свой срез, 436)
+MAX_CHAR_CONSTS = 8    # символьных констант (свой срез, 436)
+MAX_STR_CONSTS = 4     # строковых образцов предмета (свой срез, 458)
 
 # Формы чисел-слов (именительный + падежи; точное совпадение —
 # без префиксов: «дверь» не притворяется «двумя»). ЭТАП 455 (живой
@@ -115,6 +116,16 @@ def consts_of(subject: str, examples: List[_Example]) -> Tuple[int, ...]:
     потолком (MAX_CHAR_CONSTS, отдельная валюта): символьный материал
     НЕ вытесняет цифры и не раздувает перебор. Язык не вырос —
     пул прежний побитово.
+
+    ЭТАП 458 (семья «сколько раз», сеятель многих семейств):
+    при выросшем языке в пул подмешиваются и СТРОКОВЫЕ константы —
+    СЛОВА ПРЕДМЕТА (не примеров: образец — часть просьбы, а не
+    материала; «сколько раз кот» — образец «кот»). Примитив
+    arity-1 получает k-строку (Python сам раздаёт типы), срез —
+    СВОЙ потолок MAX_STR_CONSTS. Живой перебор раздаёт строки
+    только выращенному семейству (руко­писные arity-1 ожидают
+    целые: строка в чужом шаге — None неприменимости, честная
+    экономия перебора не тронута).
     """
     found = _subject_numbers(subject) | set((1, 2, 3))
     for given, expected in examples:
@@ -124,19 +135,26 @@ def consts_of(subject: str, examples: List[_Example]) -> Tuple[int, ...]:
                     found.add(int(token))
     from . import forge_vocab
 
-    if forge_vocab.has_grown():
-        chars = set()
-        for token in subject.split():
-            chars.update(ord(ch) for ch in token if not ch.isspace())
-        for given, expected in examples:
-            for text in (given, expected):
-                chars.update(ord(ch) for ch in text if not ch.isspace())
-        # Цифры — своим срезом, символьный материал — своим: точка
-        # не тонет (урок замера: общий пул вытеснял её).
-        numbers = tuple(sorted(found)[:MAX_CONSTS])
-        merged = sorted(set(numbers) | set(chars))[:MAX_CONSTS
-                                                   + MAX_CHAR_CONSTS]
-        return tuple(merged)
-    return tuple(sorted(found)[:MAX_CONSTS])
+    if not forge_vocab.has_grown():
+        return tuple(sorted(found)[:MAX_CONSTS])
+    chars = set()
+    for token in subject.split():
+        chars.update(ord(ch) for ch in token if not ch.isspace())
+    for given, expected in examples:
+        for text in (given, expected):
+            chars.update(ord(ch) for ch in text if not ch.isspace())
+    # Цифры — своим срезом, символьный материал — своим: точка
+    # не тонет (урок замера: общий пул вытеснял её).
+    numbers = tuple(sorted(found)[:MAX_CONSTS])
+    merged = sorted(set(numbers) | set(chars))[:MAX_CONSTS
+                                               + MAX_CHAR_CONSTS]
+    # ЭТАП 458: слова предмета — образцы семейства «сколько раз»
+    # (короткие, не вопросные: «кот» в «сколько раз кот»);
+    # алфавит — детерминизм; свой потолок — строка не вытесняет
+    # числа и не раздувает перебор чужих шагов.
+    words = sorted({w for w in subject.split()
+                    if w and not w.isdigit()
+                    and "?" not in w})[:MAX_STR_CONSTS]
+    return tuple(merged) + tuple(words)
 
 

@@ -117,11 +117,22 @@ def refuse_tree(state, subject, examples, phrase: str
     учёба скармливанием). Спрос копится темой cantdo, фраза
     закрывается gaps.resolve — та же цена, что у всякого отказа
     синтеза.
+
+    ЭТАП 458 (слепая зона отказов гейтов): материал отказа —
+    ТОТ ЖЕ материал контура роста языка, что молчания кузницы:
+    пишется в forge_memory (статус «пара», материал examples —
+    валюта гейта 399). Ночь вернётся к нему глубоким поиском
+    (язык растёт — границы гейтов честно сдвигаются), сеятель
+    увидит его при deep (семя обязано пройти гейт точности на
+    полном материале — вырожденные развилки там умирают).
     """
-    from . import cantdo
+    from . import cantdo, forge_grow, forge_memory
 
     asked = state.cantdo.note(cantdo.ask_subject(subject) or subject)
     state.gaps.resolve(phrase)
+    memory = forge_memory.load(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox)
+    memory.note(subject, "пара", examples, fingerprint)
     return ("Ваши примеры делятся на случаи, и один случай держит "
             "только одну пару — на ней сходятся разные мои догадки, "
             "правда не доказана. Дайте ещё одну пару «вход = ответ» "

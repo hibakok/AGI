@@ -43,7 +43,7 @@ def _const_literal(consts: Tuple[int, ...]) -> str:
     """Константы шага литералом кортежа: (2,) -> '(2,)', () -> '()'."""
     if not consts:
         return "()"
-    return "({},)".format(", ".join(str(one) for one in consts))
+    return "({},)".format(", ".join(repr(one) for one in consts))
 
 
 def _steps_literal(steps) -> str:
@@ -66,25 +66,37 @@ def _expression(steps) -> str:
     единый источник forge_lang.CODE: функция называется как шаг).
     Константы распаковываются в аргументы вызова (2,) -> 2 —
     единый источник формы с _const_literal не делится: литерал
-    STEPS — кортеж (данные интроспекции), вызов — аргументы."""
+    STEPS — кортеж (данные интроспекции), вызов — аргументы.
+    ЭТАП 458 (строковые константы): константа-СТРОКА («на» в
+    «сколько_раз(x, «на»)») пишется repr() — голое str() рвало
+    модуль NameError'ом (имя «на» без кавычек не существует),
+    проверки чертежа краснели, монтаж умирал тихо. Числа прежние
+    (repr(2) == str(2)); кортежи — тоже (repr сохраняет вид)."""
     expression = "x"
     for name, consts in steps:
         call = "{}({})".format(name, expression)
         if consts:
             call = "{}({}, {})".format(
                 name, expression,
-                ", ".join(str(one) for one in consts))
+                ", ".join(repr(one) for one in consts))
         expression = call
     return expression
 
 
 def _prims_of(steps) -> str:
-    """Код использованных примитивов (только они — модуль лёгок)."""
+    """Код использованных примитивов (только они — модуль лёгок).
+
+    ЭТАП 458 (снапшот-дубль): код читается из ЖИВОГО forge_lang.CODE,
+    не из снапшота на импорте — выращенный примитив садится в язык
+    ПОСЛЕ импорта forge_make (посадка 436/458), KeyError снапшота
+    убивал монтаж тихо (снежный слой источника — единый источник)."""
+    from . import forge_lang
+
     seen = []
     for name, _consts in steps:
         if name not in seen:
             seen.append(name)
-    return "\n\n".join(_PRIM_CODE[name] for name in seen)
+    return "\n\n".join(forge_lang.CODE[name] for name in seen)
 
 
 def build(subject: str, steps, examples: List[Tuple[str, str]]):
@@ -138,13 +150,18 @@ def _branch_expression(branch) -> str:
 
 
 def _prims_of_branch(branch) -> str:
-    """Код примитивов развилки: судья + обе ветви (только они)."""
+    """Код примитивов развилки: судья + обе ветви (только они).
+
+    ЭТАП 458 (снапшот-дубль): живой forge_lang.CODE — выращенный
+    примитив садится после импорта (та же рана, что _prims_of)."""
+    from . import forge_lang
+
     _marker, (name, consts), yes, no = branch
     seen = [name]
     for step_name, _consts in list(yes) + list(no):
         if step_name not in seen:
             seen.append(step_name)
-    return "\n\n".join(_PRIM_CODE[one] for one in seen)
+    return "\n\n".join(forge_lang.CODE[one] for one in seen)
 
 
 def each_expression(program) -> str:
@@ -164,17 +181,17 @@ def each_expression(program) -> str:
         if consts:
             chain = "{}({}, {})".format(
                 name, chain,
-                ", ".join(str(one) for one in consts))
+                ", ".join(repr(one) for one in consts))
         else:
             chain = "{}({})".format(name, chain)
     head = "{}(x)".format(splitter[0])
     if splitter[1]:
         head = "{}(x, {})".format(
-            splitter[0], ", ".join(str(one) for one in splitter[1]))
+            splitter[0], ", ".join(repr(one) for one in splitter[1]))
     tail = "{}(out)".format(joiner[0])
     if joiner[1]:
         tail = "{}(out, {})".format(
-            joiner[0], ", ".join(str(one) for one in joiner[1]))
+            joiner[0], ", ".join(repr(one) for one in joiner[1]))
     return "{}([{} for w in {}])".format(tail, chain, head)
 
 
@@ -189,7 +206,7 @@ def _solve_text(program) -> str:
         if consts:
             chain = "{}({}, {})".format(
                 name, chain,
-                ", ".join(str(one) for one in consts))
+                ", ".join(repr(one) for one in consts))
         else:
             chain = "{}({})".format(name, chain)
     head = "{}(x)".format(splitter[0])
@@ -225,13 +242,13 @@ def filter_expression(program) -> str:
     for name, consts in inner:
         if consts:
             chain = "{}({}, {})".format(
-                name, chain, ", ".join(str(one) for one in consts))
+                name, chain, ", ".join(repr(one) for one in consts))
         else:
             chain = "{}({})".format(name, chain)
     head = "{}(x)".format(splitter[0])
     if splitter[1]:
         head = "{}(x, {})".format(
-            splitter[0], ", ".join(str(one) for one in splitter[1]))
+            splitter[0], ", ".join(repr(one) for one in splitter[1]))
     k = op_consts[0] if op_consts else 0
     if op == "меньше":
         condition = "{} < {}".format(chain, k)
@@ -317,13 +334,13 @@ def build_filter(subject: str, program, examples: List[Tuple[str, str]]):
     split_call = "{}(x)".format(splitter[0])
     if splitter[1]:
         split_call = "{}(x, {})".format(
-            splitter[0], ", ".join(str(one) for one in splitter[1]))
+            splitter[0], ", ".join(repr(one) for one in splitter[1]))
     inner_chain = "w"
     for name, consts in inner:
         if consts:
             inner_chain = "{}({}, {})".format(
                 name, inner_chain,
-                ", ".join(str(one) for one in consts))
+                ", ".join(repr(one) for one in consts))
         else:
             inner_chain = "{}({})".format(name, inner_chain)
     # ЭТАП 441: оператор — структурная операция формы над числом
@@ -340,7 +357,7 @@ def build_filter(subject: str, program, examples: List[Tuple[str, str]]):
     join_call = "{}(out)".format(joiner[0])
     if joiner[1]:
         join_call = "{}(out, {})".format(
-            joiner[0], ", ".join(str(one) for one in joiner[1]))
+            joiner[0], ", ".join(repr(one) for one in joiner[1]))
     code = _filter_template()
     code = code.replace("@subject@", subject)
     code = code.replace("@steps@", repr(to_json(program)))
@@ -382,19 +399,19 @@ def build_each(subject: str, program, examples: List[Tuple[str, str]]):
     split_call = "{}(x)".format(splitter[0])
     if splitter[1]:
         split_call = "{}(x, {})".format(
-            splitter[0], ", ".join(str(one) for one in splitter[1]))
+            splitter[0], ", ".join(repr(one) for one in splitter[1]))
     inner_chain = "w"
     for name, consts in inner:
         if consts:
             inner_chain = "{}({}, {})".format(
                 name, inner_chain,
-                ", ".join(str(one) for one in consts))
+                ", ".join(repr(one) for one in consts))
         else:
             inner_chain = "{}({})".format(name, inner_chain)
     join_call = "{}(out)".format(joiner[0])
     if joiner[1]:
         join_call = "{}(out, {})".format(
-            joiner[0], ", ".join(str(one) for one in joiner[1]))
+            joiner[0], ", ".join(repr(one) for one in joiner[1]))
     code = EACH_TEMPLATE
     code = code.replace("@subject@", subject)
     code = code.replace("@steps@", repr(to_json(program)))

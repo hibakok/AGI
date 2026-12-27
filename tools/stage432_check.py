@@ -201,11 +201,15 @@ def check_night_pair() -> None:
                and entry.get("status") == "пара"
                and bool(entry.get("examples")),
                "status={}".format((entry or {}).get("status")))
-        # Ночь не дублирует спор (silences — только «не нашлось»):
-        # у пробы работы нет, смена молчит.
-        line = forge_night.practice(state)
-        expect("432-сцена4: смена не дублирует живой спор",
-               line is None, "строка: {}".format(line))
+        # ЭТАП 458 (слепая зона закрыта): ночь теперь ВИДИТ «пара»-
+        # молчания (очередь из pending_silences) — спор честно
+        # ночуется глубоким поиском, но вырожденные правды не
+        # монтируются: смена не принимает ложь (предмет не в
+        # песочнице), спор человека не снимается машиной.
+        forge_night.practice(state)
+        expect("432-сцена4: смена не принимает вырожденную правду",
+               AMBIGUOUS_SUBJECT not in state.sandbox.subjects(),
+               "предметы: {}".format(state.sandbox.subjects()[:3]))
         live = repl_turn(AMBIGUOUS_TEACH, state)
         expect("432-сцена4: живая встреча просит различительную пару",
                "догадке" in flat(live) or "расходятся" in flat(live),

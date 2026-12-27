@@ -77,6 +77,9 @@ from typing import Dict, Optional
 
 # Поля записи словаря (JSON — те же имена, что у живых реестров).
 _FIELDS = ("family", "code", "arity", "kind")
+# Поле рода константы (этап 458): пустое — константы целые (как
+# счёт_символа), «строка» — словесные образцы («сколько_раз»).
+CONST_FIELD = "const"
 
 # Максимальная длина исходника примитива (потолок назван числом:
 # выращенный кирпич — маленький, как и рукописные; та же валюта,
@@ -124,7 +127,7 @@ def save(sandbox, data: Dict[str, dict]) -> None:
 
 
 def apply(name: str, family: str, code: str, arity: int,
-          kind: str) -> bool:
+          kind: str, const: str = "") -> bool:
     """Вписывает примитив в живой язык: True, если посадка жива.
 
     Посадка честна границами рукописных примитивов (forge_lang):
@@ -139,6 +142,12 @@ def apply(name: str, family: str, code: str, arity: int,
     выращенных, произвольный код в теле записи). Та же валюта,
     что швы реестров этапа 456: три среза (контракт чистоты
     AST, зонд поведения, споры имён) ДО входа в живой язык.
+
+    ЭТАП 458 (род константы): запись с полем const «строка»
+    объявляет строковые константы (forge_lang.CONST_KIND —
+    перебор раздаёт слова-образцы предмета только таким шагам;
+    рукописные arity-1 ждут целых, строка им None — замер
+    урока 458 показал взрыв перебора на общих строках).
     """
     from . import forge_lang, immunescreen
 
@@ -179,6 +188,8 @@ def apply(name: str, family: str, code: str, arity: int,
     forge_lang.CODE[cleaned] = code
     forge_lang.ARITY[cleaned] = arity
     forge_lang.KIND[cleaned] = kind
+    if const == "строка":
+        forge_lang.CONST_KIND[cleaned] = "строка"  # этап 458: k — слова
     return True
 
 
@@ -209,7 +220,8 @@ def restore(sandbox) -> int:
         if apply(name, entry.get("family", ""),
                  str(entry.get("code", "")),
                  int(entry.get("arity", 0)),
-                 str(entry.get("kind", "любой"))):
+                 str(entry.get("kind", "любой")),
+                 str(entry.get(CONST_FIELD, ""))):
             planted += 1
         else:
             del data[name]  # самоврат: яд не ночует в памяти роста
@@ -257,4 +269,5 @@ def reset() -> int:
         forge_lang.CODE.pop(name, None)
         forge_lang.ARITY.pop(name, None)
         forge_lang.KIND.pop(name, None)
+        forge_lang.CONST_KIND.pop(name, None)  # этап 458: род константы
     return len(planted)

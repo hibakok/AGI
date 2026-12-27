@@ -93,7 +93,18 @@ def _variants(kind: str, consts: Tuple[int, ...]):
     шаги (принятые умения) живут в том же переборе наравне с
     примитивами — род и арность через step_kind/step_arity (живой
     словарь COMPOSITE).
+
+    ЭТАП 458 (род константы): строковые константы пула раздаются
+    ТОЛЬКО шагам с родом константы «строка» (forge_lang.CONST_KIND —
+    объявляют выращенные семейства при посадке); целые — всем
+    прежним (руко­писные arity-1/2 ждут целых). Замер урока 458:
+    строка в чужом шаге — None неприменимости, но состояния
+    плодит и взрывает перебор (depth3 ×13 медленнее).
     """
+    strings = tuple(one for one in consts if isinstance(one, str))
+    numbers = tuple(one for one in consts if not isinstance(one, str))
+    from .forge_lang import CONST_KIND  # лениво
+
     for name in sorted(set(PRIMITIVES) | set(_composite_names())):
         need = step_kind(name)
         if need is None:
@@ -103,14 +114,16 @@ def _variants(kind: str, consts: Tuple[int, ...]):
         arity = step_arity(name)
         if arity is None:
             continue
+        takes_str = CONST_KIND.get(name) == "строка"
+        pool = strings if takes_str else numbers
         if arity == 0:
             yield name, ()
         elif arity == 1:
-            for one in consts:
+            for one in pool:
                 yield name, (one,)
         else:
-            for left in consts:
-                for right in consts:
+            for left in numbers:
+                for right in numbers:
                     yield name, (left, right)
 
 
