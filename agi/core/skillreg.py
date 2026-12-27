@@ -69,7 +69,8 @@ from .skillbranch import (  # гигиена этапа 379: обёртки — 
     _recurrent_branch, _reflex_branch,
     _relforms_branch, _relthink_branch, _reverse_branch,
     _reverse_lookup_branch, _roles_branch, _rule_branch, _sandbox_branch,
-    _similar_lesson_branch, _spoken_branch, _stated_branch, _summary_branch,
+    _similar_lesson_branch, _spoken_branch, _stated_branch, _story_branch,
+    _summary_branch,
     _symbolic_branch, _synapply_branch, _synonym_form_branch,
     _synthesis_branch, _tail_branch, _why_branch, _why_free_branch,
 )
@@ -102,6 +103,14 @@ BRANCHES: List[Branch] = [
     ("цепной вывод", _chain_branch),
     ("обратная цепочка", _reverse_branch),
     ("мост-незнание", _gap_branch),
+    # ЭТАП 450 (фронт «порождение длинной речи»; проба ДО кода —
+    # tools/probe450_before.py): ветвь рассказа — ПОСЛЕ моста-
+    # незнания (герой с живым знанием получает рассказ до угаданных
+    # дорог: рассказ из прямых цитат честнее нейро-догадки, но
+    # порядок событий — порядок знания, не хронология, поэтому
+    # точнее факта не претендует). Молчит на: чужие обороты
+    # (сводка/маршрут), незнакомого героя, одного события.
+    ("рассказ", _story_branch),
     ("вывод по связи", _relthink_branch),
     ("спор", _dispute_branch),
     # ЭТАП 379 (фронт (5) планов части 11 — «СВОЯ ВЕТВЬ МНЕНИЙ»):
