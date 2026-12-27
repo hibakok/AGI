@@ -27,8 +27,8 @@ def main():
     probe_turn("сколько букв в слове хун", state)
     print("waiting после вопроса:", state.forgefeed._waiting)
     print("split:", forge_feed.split_question("сколько букв в слове хун"))
-    print("admitted:",
-          forge_feed.admitted_unknown(state.last_reason or ""))
+    print("teachable:",
+          forge_feed.teachable(state.last_reason or ""))
     print("== 2. ответ человека ==")
     r = probe_turn("три", state)
     print("пары после ответа:",
@@ -36,8 +36,8 @@ def main():
     print("== 3. второй вопрос (догадка?) ==")
     probe_turn("сколько букв в слове норэ", state)
     print("waiting:", state.forgefeed._waiting)
-    print("admitted:",
-          forge_feed.admitted_unknown(state.last_reason or ""))
+    print("teachable:",
+          forge_feed.teachable(state.last_reason or ""))
     print("== 4. второй ответ ==")
     r = probe_turn("четыре", state)
     print("ОТВЕТ НА «четыре» ПОЛНОСТЬЮ:", r)
