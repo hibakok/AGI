@@ -96,6 +96,19 @@ def _tail_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     return tail[0], tail[1], tail[2], "факт"
 
 
+def _thinkloop_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Петля мысли: «кот или акула дышит жабрами» — проверка обеих
+    гипотез чтением знания (этап 459; АКТ 1 критического анализа
+    сессии 252: первый кирпень итеративного мышления — рабочая
+    память кандидатов + READ-ONLY шаг проверки)."""
+    from . import thinkloop  # лениво: новая ветвь — свой модуль
+
+    found = thinkloop.reply(phrase, state)
+    if found is None:
+        return None
+    return found[0], found[1], found[2], found[3]
+
+
 def _counted_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Вычисление количества: «сколько будет 2+2» (этапы 56+61+122+248)."""
     counted = numbers.reply(phrase)

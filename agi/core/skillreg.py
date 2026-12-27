@@ -72,7 +72,8 @@ from .skillbranch import (  # гигиена этапа 379: обёртки — 
     _similar_lesson_branch, _spoken_branch, _stated_branch, _story_branch,
     _summary_branch,
     _symbolic_branch, _synapply_branch, _synonym_form_branch,
-    _synthesis_branch, _tail_branch, _why_branch, _why_free_branch,
+    _synthesis_branch, _tail_branch, _thinkloop_branch,
+    _why_branch, _why_free_branch,
 )
 BRANCHES: List[Branch] = [
     ("урок", _lesson_branch),
@@ -83,6 +84,13 @@ BRANCHES: List[Branch] = [
     ("прямой факт", _fact_branch),
     ("вопрос по связи", _relforms_branch),
     ("хвостовой вопрос", _tail_branch),
+    # ЭТАП 459 (фронт «петля мысли» — первый кирпень итеративного
+    # мышления, АКТ 1 критического анализа сессии 252): вопрос
+    # выбора «кот или акула дышит жабрами» — перебор гипотез
+    # с проверкой каждой чтением знания (рабочая память оборота).
+    # Стоит сразу после хвостового вопроса — тот же сегмент спроса
+    # о знании (ярус 0: ответ есть точное знание, добытое проверкой).
+    ("петля мысли", _thinkloop_branch),
     ("вычисление", _counted_branch),
     ("синтез", _synthesis_branch),
     ("песочница", _sandbox_branch),
