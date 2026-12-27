@@ -304,6 +304,7 @@ class ForgeFeed:
         self._path = path
         self._pairs: Dict[str, List[List[str]]] = {}
         self._waiting: Optional[Tuple[str, str]] = None  # (предмет, материал)
+        self._selftaught = False  # ЭТАП 463: самопара писана этим оборотом
         if self._path is not None:
             self._pairs = self._load()
 
@@ -346,19 +347,42 @@ class ForgeFeed:
             weakest = min(self._pairs, key=lambda s: len(self._pairs[s]))
             del self._pairs[weakest]
 
-    def note_pair(self, subject: str, material: str, answer: str) -> None:
-        """Записывает/перезаписывает пару (последняя правка главнее)."""
+    def note_pair(self, subject: str, material: str, answer: str,
+                  selftaught: bool = False) -> None:
+        """Записывает/перезаписывает пару (последняя правка главнее).
+
+        ЭТАП 463 (самоучитель): selftaught=True пишет самопару —
+        запись той же валютой, что правка человека; флаг оборота
+        поднимается, чтобы цикл диалога знал: попытка кузницы
+        обязана зваться той же точкой, что после живой правки
+        (материал один — путь один на всех).
+        """
         pairs = self._pairs.setdefault(subject, [])
         for pair in pairs:
             if pair[0] == material:
                 pair[1] = answer  # второй ответ на тот же вход — правка
+                if selftaught:
+                    self._selftaught = True
                 self._save()
                 return
         if len(pairs) >= MAX_PAIRS:
             return  # потолок назван: новые материалы не пишутся
         pairs.append([material, answer])
+        if selftaught:
+            self._selftaught = True
         self._trim()
         self._save()
+
+    def selftaught(self) -> bool:
+        """Самопара писана ЭТИМ оборотом? (ЭТАП 463; снять чтением).
+
+        Честный флаг одного оборота: поднялся при самопаре — цикл
+        диалога зовёт попытку кузницы; чтение снимает (одна пара —
+        одна попытка, повтора на следующей реплике нет).
+        """
+        now = self._selftaught
+        self._selftaught = False
+        return now
 
     def pairs_of(self, subject: str) -> List[_Pair]:
         """Пары предмета (копия; порядок записи — хронология)."""

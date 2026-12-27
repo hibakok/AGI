@@ -368,6 +368,24 @@ def _synapply_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     return applied[0], applied[1], applied[2], "кирпичик"
 
 
+def _selfteach_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Самоучитель: выбор по классу из знания + пара в корм (этап 463).
+
+    Фронт «единая петля роста», шаг 6 части 15 планов: врождённое
+    знание учит орган роста без человека. Стоит сразу ПОСЛЕ
+    применения способности: смонтированная тема
+    (выучена кузницей) отвечает дверью применения РАНЬШЕ учителя —
+    ученик вырос, учитель молчит (theme честно не разбирает
+    смонтированные темы).
+    """
+    from . import forge_selfteach  # лениво: модуль молодой ветви
+
+    taught = forge_selfteach.reply(phrase, state)
+    if taught is None:
+        return None
+    return taught
+
+
 def _reverse_lookup_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Обратный поиск значения + гипотеза аналогии (этапы 33–34)."""
     reverse = facts.reverse_lookup(phrase, state)

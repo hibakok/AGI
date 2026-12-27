@@ -169,6 +169,13 @@ def repl_learn(phrase: str, state) -> tuple:
         grown = forge_feed.attempt(state)
         if grown:
             reply = reply + "\n" + grown
+    # ЭТАП 463 (самоучитель): самопара ветви самоответа — попытка
+    # кузницы той же точкой оборота, что живая правка (путь живой
+    # реплики один на всех: repl.turn и проверки зовут одно).
+    elif state.forgefeed.selftaught():
+        grown = forge_feed.attempt(state)
+        if grown:
+            reply = reply + "\n" + grown
     repl.note_answer(reason, confidence, state)
     return reply, reason, confidence
 

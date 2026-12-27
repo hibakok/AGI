@@ -73,6 +73,7 @@ from .skillbranch import (  # гигиена этапа 379: обёртки — 
     _summary_branch,
     _symbolic_branch, _synapply_branch, _synonym_form_branch,
     _synthesis_branch, _tail_branch, _thinkloop_branch,
+    _selfteach_branch,
     _why_branch, _why_free_branch,
 )
 BRANCHES: List[Branch] = [
@@ -130,6 +131,14 @@ BRANCHES: List[Branch] = [
     ("выслушивание", _stated_branch),
     ("восприятие", _perceive_branch),
     ("применение способности", _synapply_branch),
+    # ЭТАП 463 (фронт «единая петля роста», шаг 6 части 15 —
+    # САМОУЧИТЕЛЬ): вопрос-выбор по классу («какие X из A B C»)
+    # отвечает перебором ЖИВОЙ таблицы знания и
+    # пишет пару в корм кузницы — врождённое учит выращенное
+    # без человека. Стоит сразу после применения способности:
+    # смонтированная тема отвечает дверью применения раньше —
+    # ученик вырос, учитель молчит.
+    ("самоучитель", _selfteach_branch),
     ("обратный факт", _reverse_lookup_branch),
     ("рефлексы", _reflex_branch),
     ("смысл по опыту", _associations_branch),
