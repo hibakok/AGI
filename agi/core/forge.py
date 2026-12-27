@@ -172,6 +172,9 @@ def _pillars(state: AppState, exclude: str) -> tuple:
         if is_filter(steps) or (isinstance(steps, list)
                                 and steps and steps[0] == "фильтр"):
             continue  # форма фильтра — не опора (та же граница)
+        if isinstance(steps, list) and steps and steps[0] == "знание":
+            continue  # ЭТАП 462: форма знания — не опора (чтение
+            # таблицы, а не работа строк — перебор её не меряет)
         pillars.append((name, tuple(steps)))
         if len(pillars) >= MAX_PILLARS:
             break
@@ -245,8 +248,33 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                     "кузница: способность уже принята ({})".format(subject),
                     "уверен")
         relearned = True  # опровергнута — смена только найденным (414)
-    status, payload = forge_search.find(
-        subject, examples, skills=_pillars(state, subject), budget=budget)
+    # ЭТАП 462 (фронт «единая петля роста», рана 2 замера 462):
+    # форма «знание» — ПЕРВЫЙ поиск, до строкового: правда ЗНАНИЯ
+    # главнее строкового совпадения (тот же принцип, что «точное
+    # главнее угаданного» в порядке мышления). Иначе строковый
+    # суррогат монтируется раньше знания — все четыре гейта
+    # честности зелёные, потому что гейты судят по примерам, а
+    # строковая и классовая правды НА ПРИМЕРАХ РАВНЫ; различить
+    # их может только знание. Знание пусто/молчит — прежние
+    # поиски работают побитово как были.
+    from . import forge_knowledge
+
+    know = forge_knowledge.find(subject, examples, state)
+    if know is not None:
+        status, payload = know
+        if status == "пара":
+            count, names = payload
+            if budget is not None:
+                memory.mark_night(subject, status, examples, fingerprint,
+                                  truths=tuple(names))
+                return None  # спор классов знания — пару даст человек
+            asked = _note_demand(subject, state, phrase)
+            memory.note(subject, status, examples, fingerprint,
+                        truths=tuple(names))
+            return forge_text.pair_text(subject, count, names, asked)
+    else:
+        status, payload = forge_search.find(
+            subject, examples, skills=_pillars(state, subject), budget=budget)
     if status == "мало":
         if budget is not None:
             memory.mark_night(subject, status, examples, fingerprint)
@@ -382,6 +410,11 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         built = forge_make.build_each(subject, program, examples)
     elif is_filter(program):
         built = forge_make.build_filter(subject, program, examples)
+    elif forge_knowledge.is_knowledge(program):
+        # ЭТАП 462: форма «знание» собирается со своей живой
+        # таблицей (знание — второй аргумент render/forge_apply).
+        built = forge_knowledge.build_knowledge(
+            subject, program, examples, forge_knowledge.table(state))
     elif forge_lang.is_branch(program):
         built = (forge_make.build_branch(subject, program, examples))
     else:

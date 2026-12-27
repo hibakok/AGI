@@ -64,6 +64,7 @@ def mount_text(subject: str, steps, examples: List[_Example],
     from . import forge_make, forge_search
     from .forge_each import is_each, name as each_name  # форма 434
     from .forge_filter import is_filter, name as filter_name  # 441
+    from .forge_knowledge import is_knowledge, name as know_name  # 462
     from .forge_lang import is_branch  # развилка — форма программы
 
     if is_each(steps):
@@ -74,6 +75,14 @@ def mount_text(subject: str, steps, examples: List[_Example],
         shown = filter_name(steps)
         solve_line = "def solve(x): return {}".format(
             forge_make.filter_expression(steps))
+    elif is_knowledge(steps):
+        # ЭТАП 462: форма «знание» — solve принимает ЖИВОЕ знание
+        # вторым аргументом (render/forge_apply): таблица — данные,
+        # не импорт (правило самодостаточности 158).
+        shown = know_name(steps)
+        klass = steps[1][1]
+        solve_line = ("def solve(x, знание): return «слова класса "
+                     "«{}» из живого знания»".format(klass))
     elif is_branch(steps):
         from .forge_branch import branch_name
 

@@ -228,6 +228,14 @@ def apply(state: AppState, subject: str, material: str) -> Optional[str]:
         return result
     module = state.sandbox.mounted_module(subject)
     if module is not None and getattr(module, "FORGE", False):
+        # ЭТАП 462 (форма «знание»): способность читает ЖИВОЕ
+        # знание — дверь применения передаёт живую таблицу (без
+        # таблицы модуль честно молчит, не выдумывает).
+        if getattr(module, "KNOWLEDGE", False):
+            from . import forge_knowledge
+
+            return module.forge_apply(
+                material, forge_knowledge.table(state))
         return module.forge_apply(material)
     return None
 

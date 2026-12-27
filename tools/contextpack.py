@@ -75,9 +75,16 @@ def main() -> None:
     print("СВЕЖАЙШИЕ ЭТАПЫ (CHANGELOG):")
     for one, title in fresh[:3]:
         print("  {} — {}".format(one, title.strip()[:90]))
-    plans = _head(ROOT / "docs" / "части" / "Глобальные_планы_11.md", 60)
+    # Живая часть планов — самая старшая по номеру (коррекция курса
+    # 254: главный фронт переехал из части 11 в часть 15; читаем
+    # свежайшую, чтобы срез всегда показывал живой фронт).
+    parts = sorted((ROOT / "docs" / "части").glob(
+        "Глобальные_планы_*.md"),
+        key=lambda p: int(re.search(r"_(\d+)\.md$", p.name).group(1)))
+    plans = _head(parts[-1], 60) if parts else ""
     print()
-    print("ФРОНТЫ УРОВНЯ 10 (часть 11 планов, срез):")
+    print("ФРОНТЫ УРОВНЯ 10 (часть {}, срез):".format(
+        parts[-1].stem.rsplit("_", 1)[-1] if parts else "?"))
     print("  " + (plans or "не найдено")[:900])
     drafts = _head(ROOT / "Наработки" / "README.md", 30)
     print()

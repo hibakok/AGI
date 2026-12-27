@@ -156,21 +156,33 @@ def _silent_on_gold(module) -> Optional[str]:
     return None
 
 
-def _true_to_feed(module, pairs: List[Tuple[str, str]]) -> Optional[str]:
+def _true_to_feed(module, pairs: List[Tuple[str, str]],
+                  state=None) -> Optional[str]:
     """Третий срез: render воспроизводит ВСЕ живые пары корма?
 
     Живой опыт главнее записанной программы (рана сцены В): запись,
-    врущая на парах, которые человек давал живой речью, — ложь
-    в мышлении; корм — последний судья.
+    врующая на парах, которые человек давал живой речью, — ложь
+    в мышлении; корм — последний судья. ЭТАП 462: модуль формы
+    «знание» получает ЖИВУЮ таблицу (его работа — чтение знания:
+    без таблицы он честно молчит, и срез без таблицы лгал бы
+    отвержением всякой записи знания).
     """
     if not pairs:
         return None
     render = getattr(module, "render", None)
     if render is None:
         return "нет render"
+    knowledge = None
+    if getattr(module, "KNOWLEDGE", False) and state is not None:
+        from . import forge_knowledge
+
+        knowledge = forge_knowledge.table(state)
     for given, expected in pairs:
         try:
-            got = render(given)
+            if knowledge is not None:
+                got = render(given, knowledge)
+            else:
+                got = render(given)
         except Exception as exc:  # noqa: BLE001
             return "корм: render({!r}) упал: {}".format(given, exc)
         if got != expected:
@@ -233,7 +245,8 @@ def screen(blueprint, state) -> Verdict:
     for one in (_behaves(module, blueprint),
                 _hijack(module, blueprint),
                 _silent_on_gold(module),
-                _true_to_feed(module, _feed_pairs(state, blueprint.subject))):
+                _true_to_feed(module, _feed_pairs(state, blueprint.subject),
+                              state)):
         if one is not None:
             reasons.append(one)
     return Verdict(not reasons, reasons)

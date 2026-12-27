@@ -136,6 +136,9 @@ def _pillar_steps(module) -> Optional[tuple]:
                                 and steps
                                 and steps[0] == "фильтр"):
             return None  # форма фильтра — не опора (та же граница)
+        if isinstance(steps, list) and steps and steps[0] == "знание":
+            return None  # ЭТАП 462: форма знания — не опора
+            # (чтение таблицы знания, не работа строк перебора)
         return tuple((name, tuple(consts)) for name, consts in steps)
     program = getattr(module, "PROGRAM", None)
     if not program:

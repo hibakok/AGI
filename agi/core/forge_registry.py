@@ -75,11 +75,19 @@ def remember(state: AppState, subject: str, steps, examples) -> None:
         return  # ОЗУ-песочница — способность жива встречей
     from .forge_branch import to_json as branch_to_json
     from .forge_each import is_each, to_json as each_to_json
+    from .forge_knowledge import is_knowledge, to_json as know_to_json
 
     data = _read(path)
     if is_each(steps):
         data[subject] = {
             "each": each_to_json(steps),
+            "examples": [[given, expected] for given, expected in examples],
+        }
+    elif is_knowledge(steps):
+        # ЭТАП 462: форма знания пишется своей формой (запрос
+        # класса — декларация, не шаги языка).
+        data[subject] = {
+            "knowledge": know_to_json(steps),
             "examples": [[given, expected] for given, expected in examples],
         }
     elif is_branch(steps):
@@ -148,6 +156,23 @@ def restore(sandbox, state=None) -> None:
                     continue  # битая/устаревшая форма — честно мимо
                 blueprint = forge_make.build_each(
                     subject, program, examples)
+            elif "knowledge" in entry:
+                # ЭТАП 462: запись формы знания собирается со
+                # СВОЕЙ живой таблицей (state=None — честно пустая:
+                # экран иммунитета ниже увидит молчание без знания
+                # и не пропустит запись в мышление).
+                from .forge_knowledge import from_json as know_from_json
+
+                program = know_from_json(entry["knowledge"])
+                if program is None:
+                    continue  # битая форма знания — честно мимо
+                from . import forge_knowledge
+
+                if state is None:
+                    continue  # без состояния нет живой таблицы — мимо
+                blueprint = forge_knowledge.build_knowledge(
+                    subject, program, examples,
+                    forge_knowledge.table(state))
             elif "branch" in entry:
                 from .forge_branch import from_json
 

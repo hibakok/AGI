@@ -80,12 +80,20 @@ def phrase(module: types.ModuleType,
     subject = module.ask(phrase)
     if subject is None:
         return None
+    # ЭТАП 462 (форма «знание»): render без живого знания честно
+    # молчит (None) — молчание кирпичика значит «не моя фраза»,
+    # мышление идёт прежним порядком (раньше None печатался бы
+    # ответом — выдумка о своей способности).
     if isinstance(subject, tuple):
         # Составная просьба: кортеж значений идёт в render
         # целиком — состав у семейства свой (этап 129: обобщение
         # протокола этапа 128 с двух значений на любую длину).
-        return ("текст", subject, module.render(*subject))
-    return ("текст", subject, module.render(subject))
+        rendered = module.render(*subject)
+    else:
+        rendered = module.render(subject)
+    if rendered is None:
+        return None
+    return ("текст", subject, rendered)
 
 
 def answer(module: types.ModuleType, subject: str, green: int,
