@@ -61,65 +61,16 @@ from . import cantdo, forge_make, forge_search
 from .forge_lang import is_branch  # развилка — форма программы (428)
 from .state import AppState
 
-# Ворота собственного разбора (шире синтезного: числовые батареи
-# прежним разбором не брались). Потолки — та же валюта, что synparse.
-MAX_SUBJECT_WORDS = 6   # слов в предмете просьбы
-MIN_EXAMPLES = 2        # пар для попытки
-MAX_INPUT = 4           # слов во входе примера
-MAX_OUTPUT = 6          # слов в ответе примера
+# Гигиена потолка строк (ЭТАП 466): разбор просьбы вынесен
+# в forge_parse.py (прецедент — forge_text этапа 432); переэкспорт
+# держит прежние вызовы forge.parse без правок. Потолки разбора —
+# там же (MAX_SUBJECT_WORDS / MIN_EXAMPLES / MAX_INPUT / MAX_OUTPUT).
+from .forge_parse import (MAX_INPUT, MAX_OUTPUT, MIN_EXAMPLES,  # noqa: F401
+                          MAX_SUBJECT_WORDS, parse)
+
 MAX_PILLARS = 8         # опор поиска (этап 427: потолок назван)
 
 _Example = Tuple[str, str]
-
-
-def parse(phrase: str) -> Optional[Tuple[str, List[_Example]]]:
-    """Разбор просьбы с примерами: (предмет, примеры) / None.
-
-    Форма та же, какой учат синтез: «предмет: вход = ответ, вход =
-    ответ» (разделители пар — «;» или «,», стороны — «=»); чистка
-    сторон — та же валюта, что у синтеза (synparse._clean_example:
-    дефис, точка и плюс — материал человека). Отличие — НЕ ворота
-    глаголов: батареи чисел и списков («числа больше двух: 1 2 3 4
-    = 3 4») прежним разбором не брались вовсе (глухота запасного
-    ответа — замер пробы ДО кода). Вопрос («?») просьбой не считается.
-    """
-    from .pairparse import pairs as _pairs  # этап 437: один источник
-    from .synparse import _clean_example  # та же валюта чистки
-
-    parts = phrase.split(":", 1)
-    if len(parts) != 2 or "：" in phrase:
-        parts = phrase.split("：", 1)
-    if len(parts) != 2:
-        return None
-    subject = " ".join(parts[0].split())
-    if not subject or len(subject.split()) > MAX_SUBJECT_WORDS:
-        return None
-    if "?" in phrase:
-        return None
-    # ЭТАП 437 (гласное равенство батарей; проба ДО кода — tools/
-    # probe437_before.py): прежде разрез по первому «=» и запятая
-    # реже тела рвали материал («кот=мурка, дом=ива = 2» -> пары
-    # «кот»->«мурка», «дом»->«ива 2» — мусор, из которого поиск
-    # мог смонтировать ЛОЖНУЮ способность, а честная правда
-    # молчала вечно). Теперь пары режет ОДИН источник на оба
-    # органа (pairparse.pairs): гласный « = » — якорь сторон,
-    # слитное «кот=мурка» — МАТЕРИАЛ входа (валюта знаков человека
-    # 325/330/350), ответ — до знака с «=» в окне (валюта 327/344),
-    # слитный режим — прежние окна побитово (legacy «мир=3» жива).
-    examples: List[_Example] = []
-    for given_raw, expected_raw in _pairs(parts[1]):
-        given = _clean_example(given_raw)
-        expected = _clean_example(expected_raw)
-        if not given or not expected:
-            continue
-        if len(given.split()) > MAX_INPUT:
-            continue
-        if len(expected.split()) > MAX_OUTPUT:
-            continue
-        examples.append((given, expected))
-    if len(examples) < MIN_EXAMPLES:
-        return None
-    return subject, examples
 
 
 def _already(subject: str, examples: List[_Example], state) -> bool:
@@ -273,8 +224,33 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                         truths=tuple(names))
             return forge_text.pair_text(subject, count, names, asked)
     else:
-        status, payload = forge_search.find(
-            subject, examples, skills=_pillars(state, subject), budget=budget)
+        # ЭТАП 466 (фронт «единая петля роста», шаг 3 части 15 —
+        # «программы над глагольными связями»): форма «связь» —
+        # ВТОРОЙ поиск знания, сразу после «знания» (классов),
+        # до строкового: правда связей («кто дышит жабрами
+        # из кот акула» = «акула») главнее строкового совпадения
+        # тем же принципом, что знание классов 462. Таблица связей
+        # — READ-ONLY читатель фактов «X R Y»; связи пусты/форма
+        # молчит — прежние поиски работают побитово как были.
+        from . import forge_relations
+
+        link = forge_relations.find(subject, examples, state)
+        if link is not None:
+            status, payload = link
+            if status == "пара":
+                count, names = payload
+                if budget is not None:
+                    memory.mark_night(subject, status, examples,
+                                      fingerprint, truths=tuple(names))
+                    return None  # спор связей — пару даст человек
+                asked = _note_demand(subject, state, phrase)
+                memory.note(subject, status, examples, fingerprint,
+                            truths=tuple(names))
+                return forge_text.pair_text(subject, count, names, asked)
+        else:
+            status, payload = forge_search.find(
+                subject, examples, skills=_pillars(state, subject),
+                budget=budget)
     if status == "мало":
         if budget is not None:
             memory.mark_night(subject, status, examples, fingerprint)
@@ -415,6 +391,11 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         # таблицей (знание — второй аргумент render/forge_apply).
         built = forge_knowledge.build_knowledge(
             subject, program, examples, forge_knowledge.table(state))
+    elif forge_relations.is_relation(program):
+        # ЭТАП 466: форма «связь» собирается со своей живой таблицей
+        # связей (таблица — второй аргумент render/forge_apply).
+        built = forge_relations.build_relation(
+            subject, program, examples, forge_relations.table(state))
     elif forge_lang.is_branch(program):
         built = (forge_make.build_branch(subject, program, examples))
     else:

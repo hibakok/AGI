@@ -177,10 +177,17 @@ def _true_to_feed(module, pairs: List[Tuple[str, str]],
         from . import forge_knowledge
 
         knowledge = forge_knowledge.table(state)
+    relations = None
+    if getattr(module, "RELATION", False) and state is not None:
+        from . import forge_relations
+
+        relations = forge_relations.table(state)
     for given, expected in pairs:
         try:
             if knowledge is not None:
                 got = render(given, knowledge)
+            elif relations is not None:
+                got = render(given, relations)
             else:
                 got = render(given)
         except Exception as exc:  # noqa: BLE001

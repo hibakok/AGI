@@ -18,13 +18,18 @@
 
 ЛЕЧЕНИЕ — САМОУЧИТЕЛЬ, два кирпичика одного контура:
 
-1. САМООТВЕТ (вопрос-выбор по классу): вопрос «какие X из Y…»,
+1. САМООТВЕТ (вопрос-выбор по классу): вопрос «какие X из Y…»
+   или «кто X из Y…» (ЭТАП 465, шаг 2 фронта — «члены класса»:
+   обратная правда того же знания, замер раны — tools/
+   probe465_before.py, сцена Б КРАСНАЯ: «кто флем из нарв веск
+   тольм» падал в рифму формы слова при живой таблице класса),
    где X — известный класс живой таблицы знания, а материал —
    слова вопроса после «из», получает ответ перебором таблицы:
    остаются слова материала, чей класс = X. Пустой отбор —
-   честное молчание (не выдумка, не эхо). Вопросное слово «какие»
-   и связка «из» — не новый словарь ключей: «какие» уже живёт
-   в голове применения (synapply.ASK_WORDS), класс узнаётся
+   честное молчание (не выдумка, не эхо). Вопросные слова «какие»
+   и «кто» и связка «из» — не новый словарь ключей: «какие» уже
+   живёт в голове применения (synapply.ASK_WORDS), «кто» — живая
+   голова вопросов по ролям и связям (roleparse); класс узнаётся
    по ЗНАНИЮ (таблица forge_knowledge), а не по списку тем.
    Выученная способность (тема смонтирована) отвечает
    РАНЬШЕ — дверь применения (synapply) стоит выше в порядке
@@ -91,12 +96,16 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-# Вопросная голова семейства «выбор по классу»: «какие X из Y…».
-# «Какие» — уже голова применения способностей (synapply.ASK_WORDS,
-# этап 408): живая речь зовёт перечисление тем же словом, что
-# и применение — новый словарь ключей не плодится. Связка «из» —
-# единственное служебное слово формы; остальное (класс и материал)
-# узнаётся по ЗНАНИЮ, не по словарю.
+# Вопросные головы семейства выбора из знания: «какие X из Y…»
+# (прямой отбор, этап 463) и «кто X из Y…» (обратный вопрос
+# членов класса, ЭТАП 465). Ни одного нового ключевого слова:
+# «какие» — голова применения способностей (synapply.ASK_WORDS,
+# этап 408), «кто» — живая голова вопросов по ролям и связям
+# (roleparse QUESTION_WORDS, relquestion); обе получают вторую
+# работу над тем же знанием. Связка «из» — единственное служебное
+# слово форм; остальное (класс и материал) узнаётся по ЗНАНИЮ,
+# не по словарю.
+ASK_WORDS = frozenset(("какие", "кто"))
 ASK_WORD = "какие"
 FROM_WORD = "из"
 
@@ -114,15 +123,18 @@ _Triple = Tuple[str, str, str]  # (предмет, класс, материал)
 def theme(phrase: str, state) -> Optional[_Triple]:
     """Вопрос-выбор по классу: (предмет, класс, материал) / None.
 
-    Форма: «какие X из Y…», где X — ОДНО слово, живой класс таблицы
-    знания (множественное число снимается по живой таблице: класс
-    «X» узнаётся и в «какие X-ы из …» — таблица главнее
-    морфологии), Y — хвост до MATERIAL_CAP слов. Предмет — тема
-    вопроса «какие X из» (те же слова, какими способность будет
+    Форма: «какие X из Y…» (прямой отбор, этап 463) или «кто X
+    из Y…» (обратный вопрос — ЭТАП 465, шаг 2 фронта части 15
+    «члены класса»: «кто» спрашивает тех же членов класса той же
+    таблицой — правда одна, головы две). X — ОДНО слово, живой
+    класс таблицы знания (множественное число снимается по живой
+    таблице: класс «X» узнаётся и в «какие X-ы из …» — таблица
+    главнее морфологии), Y — хвост до MATERIAL_CAP слов. Предмет —
+    тема вопроса «кто X из» (те же слова, какими способность будет
     спрашиваться применением — одна валюта с synapply). Чужая
-    форма (нет «какие»/«из», класс не в таблице, материал пуст
-    или длинен) — честный None: ветвь молчит, прежний путь жив.
-    Смонтированная тема не разбирается вовсе (ученик вырос —
+    форма (нет вопросной головы/«из», класс не в таблице, материал
+    пуст или длинен) — честный None: ветвь молчит, прежний путь
+    жив. Смонтированная тема не разбирается вовсе (ученик вырос —
     учитель молчит: проверка subjects песочницы, одна точка).
     """
     from . import forge_knowledge, text
@@ -131,8 +143,8 @@ def theme(phrase: str, state) -> Optional[_Triple]:
     if not normalized:
         return None
     words = normalized.split()
-    if len(words) < 4 or words[0] != ASK_WORD:
-        return None  # не форма «какие … из …»
+    if len(words) < 4 or words[0] not in ASK_WORDS:
+        return None  # не форма «какие/кто … из …»
     # Связка «из» после класса: первый кандидат — индекс 1.
     split_at = None
     for index in range(1, len(words)):
@@ -219,18 +231,119 @@ def reply(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     уверенность «уверен»: перебор живой таблицы — не догадка),
     самопара в склад корма (материал учения копится), фраза
     закрывается (это настоящий ответ, не слепая зона).
+    ЭТАП 466 (шаг 3 фронта — форма «связь»): вторая дорога
+    того же учителя — вопрос по СВЯЗИ («кто дышит жабрами из кот
+    акула»): правда вычислима из фактов «X R Y» (таблица связей),
+    ответ звучит, самопара пишется той же валютой, монтаж — той
+    же петлёй (link_theme/answer_link ниже; порядок: классы
+    раньше связей — разбор класса короче и чаще живой речи).
     """
     found = theme(phrase, state)
-    if found is None:
+    if found is not None:
+        subject, klass, material = found
+        answer = answer_of(klass, material, state)
+        if answer is None:
+            return None
+        note_selfpair(subject, material, answer, state)
+        return ("Из моего знания: слова «{}» класса «{}»: {}."
+                .format(material, klass, answer),
+                "самоучитель: выбор по классу «{}» из знания (пара в корм: "
+                "«{} = {}»)".format(klass, material, answer),
+                "уверен",
+                _KIND)
+    linked = link_theme(phrase, state)
+    if linked is not None:
+        subject, query, material = linked
+        answer = answer_link(query, material, state)
+        if answer is None:
+            return None
+        note_selfpair(subject, material, answer, state)
+        return ("Из моего знания: слова «{}», чья правда «{}»: {}."
+                .format(material, " ".join(query), answer),
+                "самоучитель: выбор по связи «{}» из знания (пара в корм: "
+                "«{} = {}»)".format(" ".join(query), material, answer),
+                "уверен",
+                _KIND)
+    return None
+
+
+# Сколько слов связи допустимо в вопросе «кто R Y из …»: связь
+# живёт 1–2 слова («дышит», «находится в»), значение — 1 слово
+# (граница «многословное значение» — честное молчание формы:
+# таблица связей хранит услышанные значения, длинный хвост —
+# проза, не запрос).
+LINK_WORDS_CAP = 3  # R (до 2 слов) + Y (1 слово) после головы «кто»
+
+
+def link_theme(phrase: str, state) -> Optional[Tuple[str, Tuple[str, ...],
+                                                   str]]:
+    """Вопрос по связи со списком: (предмет, запрос, материал) / None.
+
+    Форма: «кто R Y из A B C» — голова «кто» (та же, что члены
+    класса 465), связка «из», R — живая связь таблицы связей
+    («дышит»), Y — значение связи («жабрами»), материал — хвост
+    до MATERIAL_CAP слов. Правда — перебор фактов: слова материала,
+    чей субъект имеет связь R со значением Y. Чужая форма (нет
+    «кто»/«из», связь не в таблице, материал пуст или длинен) —
+    честный None. Смонтированная тема не разбирается вовсе.
+    """
+    from . import forge_relations, text
+
+    normalized = text.normalize(phrase)
+    if not normalized:
         return None
-    subject, klass, material = found
-    answer = answer_of(klass, material, state)
-    if answer is None:
+    words = normalized.split()
+    if len(words) < 5 or words[0] != "кто":
+        return None  # не форма «кто … из …»
+    split_at = None
+    for index in range(1, len(words)):
+        if words[index] == FROM_WORD:
+            split_at = index
+            break
+    if split_at is None:
         return None
-    note_selfpair(subject, material, answer, state)
-    return ("Из моего знания: слова «{}» класса «{}»: {}."
-            .format(material, klass, answer),
-            "самоучитель: выбор по классу «{}» из знания (пара в корм: "
-            "«{} = {}»)".format(klass, material, answer),
-            "уверен",
-            _KIND)
+    query_words = words[1:split_at]
+    material_words = words[split_at + 1:]
+    if not query_words or not material_words:
+        return None
+    if len(material_words) > MATERIAL_CAP:
+        return None
+    subject = " ".join(words[:split_at + 1])
+    if subject in state.sandbox.subjects():
+        return None  # тема смонтирована — учитель молчит
+    relations = forge_relations.table(state)
+    if not relations:
+        return None
+    # Запрос обязан быть живой (связь, значение) таблицы: связь —
+    # начало запроса, значение — последнее слово. Спор связей
+    # (несколько подходящих) — честный None (спор не наш суд).
+    hits = []
+    for relation in relations:
+        size = len(relation)
+        if query_words[:size] == list(relation):
+            value = " ".join(query_words[size:])
+            if value in relations[relation]:
+                hits.append(tuple(relation) + (value,))
+    if len(hits) != 1:
+        return None
+    return subject, hits[0], " ".join(material_words)
+
+
+def answer_link(query: Tuple[str, ...], material: str,
+                state) -> Optional[str]:
+    """Самоответ по связи: слова материала — члены связи / None.
+
+    Живая таблица связей (forge_relations.table — READ-ONLY, новый
+    факт виден сразу). Запрос — (слова связи + значение): слова
+    материала, чей субъект состоит в связи R со значением Y,
+    остаются в порядке материала; пустой отбор — None (ничего
+    не прошло — честная неприменимость: ветвь молчит, прежний
+    путь жив).
+    """
+    from . import forge_relations
+
+    relations = forge_relations.table(state)
+    if not relations:
+        return None
+    program = ("связь", query)
+    return forge_relations.apply_relation(program, material, relations)

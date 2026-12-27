@@ -76,6 +76,7 @@ def remember(state: AppState, subject: str, steps, examples) -> None:
     from .forge_branch import to_json as branch_to_json
     from .forge_each import is_each, to_json as each_to_json
     from .forge_knowledge import is_knowledge, to_json as know_to_json
+    from .forge_relations import is_relation, to_json as link_to_json
 
     data = _read(path)
     if is_each(steps):
@@ -88,6 +89,13 @@ def remember(state: AppState, subject: str, steps, examples) -> None:
         # класса — декларация, не шаги языка).
         data[subject] = {
             "knowledge": know_to_json(steps),
+            "examples": [[given, expected] for given, expected in examples],
+        }
+    elif is_relation(steps):
+        # ЭТАП 466: форма связи пишется своей формой (запрос
+        # «связь + значение» — декларация, не шаги языка).
+        data[subject] = {
+            "relation": link_to_json(steps),
             "examples": [[given, expected] for given, expected in examples],
         }
     elif is_branch(steps):
@@ -173,6 +181,22 @@ def restore(sandbox, state=None) -> None:
                 blueprint = forge_knowledge.build_knowledge(
                     subject, program, examples,
                     forge_knowledge.table(state))
+            elif "relation" in entry:
+                # ЭТАП 466: запись формы связи собирается со СВОЕЙ
+                # живой таблицей связей (state=None — честно мимо:
+                # без состояния нет живой таблицы).
+                from .forge_relations import from_json as link_from_json
+
+                program = link_from_json(entry["relation"])
+                if program is None:
+                    continue  # битая форма связи — честно мимо
+                from . import forge_relations
+
+                if state is None:
+                    continue  # без состояния нет живой таблицы — мимо
+                blueprint = forge_relations.build_relation(
+                    subject, program, examples,
+                    forge_relations.table(state))
             elif "branch" in entry:
                 from .forge_branch import from_json
 

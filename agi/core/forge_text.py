@@ -65,6 +65,7 @@ def mount_text(subject: str, steps, examples: List[_Example],
     from .forge_each import is_each, name as each_name  # форма 434
     from .forge_filter import is_filter, name as filter_name  # 441
     from .forge_knowledge import is_knowledge, name as know_name  # 462
+    from .forge_relations import is_relation, name as link_name  # 466
     from .forge_lang import is_branch  # развилка — форма программы
 
     if is_each(steps):
@@ -82,7 +83,15 @@ def mount_text(subject: str, steps, examples: List[_Example],
         shown = know_name(steps)
         klass = steps[1][1]
         solve_line = ("def solve(x, знание): return «слова класса "
-                     "«{}» из живого знания»".format(klass))
+                      "«{}» из живого знания»".format(klass))
+    elif is_relation(steps):
+        # ЭТАП 466: форма «связь» — solve принимает ЖИВУЮ таблицу
+        # связей вторым аргументом: слова материала, чей субъект
+        # состоит в связи R со значением Y (данные, не импорт).
+        shown = link_name(steps)
+        link = " ".join(steps[1])
+        solve_line = ("def solve(x, связи): return «слова материала, "
+                      "чья правда «{}»»".format(link))
     elif is_branch(steps):
         from .forge_branch import branch_name
 
