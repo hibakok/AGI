@@ -5,7 +5,7 @@
 КОРНЕВАЯ ЛОГИКА ЭТАПА (фронт «петля мысли», шаг 3 планов части 12;
 замер ДО кода — tools/probe460_before.py, сцены А/Г КРАСНЫЕ):
 форма 459 требовала сторону Y в ОДНО слово — живая речь говорит
-«мурза или старый пембик ест рыбу», и петля отвечала «Ответ:
+«гельм или старый пембик ест рыбу», и петля отвечала «Ответ:
 старый» (усечённое имя стороны: проверка «старый пембик ест рыбу»
 находила факт, но кредитовала сторону «старый»).
 
@@ -81,11 +81,11 @@ def check_markers_new() -> None:
 def check_relation_path() -> None:
     """Сцена 2: связь-путь — многословная сторона целиком."""
     state = _state()
-    repl_turn("мурза ест траву", state)
+    repl_turn("гельм ест траву", state)
     repl_turn("старый вельм ест рыбу", state)
-    repl_turn("клема ест траву", state)
+    repl_turn("фрува ест траву", state)
     started = time.monotonic()
-    reply = repl_turn("мурза или старый вельм ест рыбу", state)
+    reply = repl_turn("гельм или старый вельм ест рыбу", state)
     spent = time.monotonic() - started
     print("    ответ: {!r} ({:.3f} с)".format(reply, spent))
     expect("связь: сторона целиком в ответе",
@@ -97,13 +97,13 @@ def check_relation_path() -> None:
 def check_subject_gate_relations() -> None:
     """Сцена 3: гейт субъекта — усечённая сторона не подтверждается."""
     state = _state()
-    repl_turn("мурза ест траву", state)
+    repl_turn("гельм ест траву", state)
     repl_turn("старый вельм ест рыбу", state)
-    repl_turn("клема ест траву", state)
+    repl_turn("фрува ест траву", state)
     # Вопрос с однословной стороной «вельм» при знании о «старый
     # вельм»: субъект знания — «старый вельм», усечённая сторона
     # НЕ подтверждена — петля молчит (запасной ответ).
-    reply = repl_turn("мурза или вельм ест рыбу", state)
+    reply = repl_turn("гельм или вельм ест рыбу", state)
     print("    ответ: {!r}".format(reply))
     expect("гейт связей: усечённая сторона не кредитуется",
            _unknown(reply), reply)
@@ -135,21 +135,21 @@ def check_subject_gate_facts() -> None:
 def check_control_459() -> None:
     """Сцена 6: контроль 459 — однословные стороны дословно живы."""
     state = _state()
-    repl_turn("мурза ест траву", state)
-    repl_turn("клема ест рыбу", state)
-    one = repl_turn("мурза или клема ест рыбу", state)
+    repl_turn("гельм ест траву", state)
+    repl_turn("фрува ест рыбу", state)
+    one = repl_turn("гельм или фрува ест рыбу", state)
     print("    один: {!r}".format(one))
     expect("контроль 459: однословная сторона — прежний ответ",
-           "ответ: клема" in one.lower(), one)
+           "ответ: фрува" in one.lower(), one)
     state2 = _state()
-    repl_turn("мурза ест рыбу", state2)
-    repl_turn("клема ест рыбу", state2)
-    both = repl_turn("мурза или клема ест рыбу", state2)
+    repl_turn("гельм ест рыбу", state2)
+    repl_turn("фрува ест рыбу", state2)
+    both = repl_turn("гельм или фрува ест рыбу", state2)
     print("    оба: {!r}".format(both))
     expect("контроль 459: обе стороны — оба честно",
            "оба" in both.lower(), both)
     state3 = _state()
-    none_reply = repl_turn("мурза или клема ест рыбу", state3)
+    none_reply = repl_turn("гельм или фрува ест рыбу", state3)
     expect("контроль 459: без знания — молчание",
            _unknown(none_reply), none_reply)
 
@@ -157,8 +157,8 @@ def check_control_459() -> None:
 def check_honesty() -> None:
     """Сцена 7: многословная сторона без знания — молчание."""
     state = _state()
-    repl_turn("мурза ест траву", state)
-    reply = repl_turn("мурза или старый вельм ест рыбу", state)
+    repl_turn("гельм ест траву", state)
+    reply = repl_turn("гельм или старый вельм ест рыбу", state)
     print("    ответ: {!r}".format(reply))
     expect("честность: без знания петля молчит", _unknown(reply), reply)
 
@@ -166,15 +166,15 @@ def check_honesty() -> None:
 def check_memory_clean() -> None:
     """Сцена 8: вопрос выбора не пишет фантомов (связи и факты)."""
     state = _state()
-    repl_turn("мурза ест траву", state)
+    repl_turn("гельм ест траву", state)
     repl_turn("старый вельм ест рыбу", state)
-    repl_turn("клема ест траву", state)
-    repl_turn("мурза или старый вельм ест рыбу", state)
+    repl_turn("фрува ест траву", state)
+    repl_turn("гельм или старый вельм ест рыбу", state)
     expect("память: фантом-связь не записана",
-           state.memory.get_fact("мурза или старый вельм ест рыбу")
+           state.memory.get_fact("гельм или старый вельм ест рыбу")
            is None, "фантом в памяти!")
     expect("память: фантом-гипотеза не записана",
-           state.memory.get_fact("мурза ест рыбу") is None,
+           state.memory.get_fact("гельм ест рыбу") is None,
            "гипотеза записана!")
 
 
@@ -182,11 +182,11 @@ def check_determinism() -> None:
     """Сцена 9: два одинаковых состояния — дословно равный ответ."""
     first, second = _state(), _state()
     for state in (first, second):
-        repl_turn("мурза ест траву", state)
+        repl_turn("гельм ест траву", state)
         repl_turn("старый вельм ест рыбу", state)
-        repl_turn("клема ест траву", state)
-    one = repl_turn("мурза или старый вельм ест рыбу", first)
-    two = repl_turn("мурза или старый вельм ест рыбу", second)
+        repl_turn("фрува ест траву", state)
+    one = repl_turn("гельм или старый вельм ест рыбу", first)
+    two = repl_turn("гельм или старый вельм ест рыбу", second)
     expect("детерминизм: повторы дословно равны", one == two,
            "{!r} != {!r}".format(one, two))
 
