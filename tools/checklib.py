@@ -83,7 +83,7 @@ def repl_learn(phrase: str, state) -> tuple:
     """
     from agi.console import repl
     from agi.core import (absorbtwin, anaphora, answerkind, embedspeak,
-                          mind)
+                          forge_feed, mind)
 
     state.counters.bump("фразы")
     # Этап 258 (столп «Понимание — данные», анафора): тот же протокол
@@ -111,6 +111,12 @@ def repl_learn(phrase: str, state) -> tuple:
     state.embed.own.asked(phrase)
     selfguess = state.embed.own.foresee()
     branchguess = state.embed.branch.foresee()
+    # ЭТАП 454 (живой корм кузницы): тот же протокол, что у живой
+    # реплики (repl.turn) — путь один на всех: реплика ДО мышления
+    # читается как ответ на ждущий вопрос прошлого оборота, попытка
+    # кузницы — ПОСЛЕ ответа, провал вопроса-вычисления пишется
+    # ждущим вопросом (note_failure ниже).
+    fed = forge_feed.pair(phrase, state)
     version = state.memory.version
     reply, reason, confidence = mind.think_with_source(phrase, state)
     if resolved is not None:
@@ -149,10 +155,20 @@ def repl_learn(phrase: str, state) -> tuple:
     absorbtwin.note_tail(state, kind)
     if mind.no_answer(branch_reason):
         reply = repl.note_gap(phrase, reply, branch_reason, state)
+        # ЭТАП 454: провал вопроса-вычисления — ждущий вопрос корма
+        # (тот же шов, что у живой реплики repl.turn).
+        forge_feed.note_failure(phrase, branch_reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
     # зоны — тот же кирпичик цикла диалога, что и в живой реплике
     # (внутри — и сверка урока этапа 235: путь живой реплики один).
     reply = repl.close_gained(version, reply, phrase, state)
+    # ЭТАП 454: пара записана и достигла минимума примеров — та же
+    # петля кузницы самим диалогом (текст петли дописывается к
+    # обороту, как у живой реплики repl.turn).
+    if fed:
+        grown = forge_feed.attempt(state)
+        if grown:
+            reply = reply + "\n" + grown
     repl.note_answer(reason, confidence, state)
     return reply, reason, confidence
 

@@ -25,6 +25,7 @@ from .embedguess import GuessModel
 from .explainstore import ExplainStore
 from .feed import Feed
 from .field import Field
+from .forge_feed import ForgeFeed
 from .gaps import Gaps
 from .goals import Goals
 from .insights import Insights
@@ -328,6 +329,15 @@ class AppState:
         # от чужого опыта — находка отладки этапа 156).
         self.sandbox = Sandbox() if ram else Sandbox(
             path=paths.bricks_dir(), registry=paths.data_dir() / "synthesis.json")
+        # Живой корм кузницы: пары «материал -> ответ» из правок диалога
+        # в data/forge_feed.json (этап 454): вопрос-вычисление погиб без
+        # ответа, человек сказал ответ следующей репликой — правка стала
+        # материалом органа роста (петля кузницы та же: гейты, монтаж,
+        # ночная смена), а не умерла в слепой зоне. Путь выводится из
+        # data_dir (прецедент реестров кузницы: paths.py у своего потолка).
+        self.forgefeed = (ForgeFeed() if ram
+                          else ForgeFeed(
+                              path=paths.data_dir() / "forge_feed.json"))
         # Выведенный словарь знаков: «корень -> знак» в
         # data/signwords.json (этап 341, столп «Самоулучшение
         # структуры»): незнакомое орудное слово предмета

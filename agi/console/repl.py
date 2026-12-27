@@ -46,7 +46,7 @@ note_answer — самооценка надёжности): «статус» и 
 from __future__ import annotations
 
 from ..core import (absorbtwin, answerkind, anaphora, embedspeak,
-                    filefeed, mind, slowmap)
+                    filefeed, forge_feed, mind, slowmap)
 from ..core.state import AppState
 from . import branch_command, commands, learn, reader, remind, route, ui  # route — 288, branch_command — 291
 from .closing import close_gained  # гигиена этапа 288: закрытие — своя семья
@@ -247,6 +247,12 @@ def turn(text: str, state: AppState):
         # («он живёт в океане» и «кит живёт в океане») разрешаются
         # одной фразой, повтор виден и через смену способа сказать.
         state.outcome.arrive(text)
+        # ЭТАП 454 (живой корм кузницы): реплика ДО мышления читается
+        # как ответ на ждущий вопрос прошлого оборота (провал вопроса-
+        # вычисления + ответ человека = пара корма органа роста);
+        # попытка кузницы — ПОСЛЕ ответа. Не ответ — вопрос честно
+        # умирает: одна реплика — один шанс спариться.
+        fed = forge_feed.pair(text, state)
         version = state.memory.version
         # Этап 235: снимок ожиданий ДО мышления оборота — уроку
         # сверкать можно только ожидания, жившие ДО этого оборота
@@ -388,6 +394,13 @@ def turn(text: str, state: AppState):
             reply = slowmap.timed(
                 "запись зоны", state,
                 lambda: note_gap(text, reply, branch_reason, state))
+            # ЭТАП 454: фраза честно не отвечена и по форме — вопрос-
+            # вычисление — запоминается ЖДУЩИМ вопросом корма. Захват
+            # только честного незнания (запасной, нейро-догадки);
+            # выводы и аналогии не трогаем (их контур — «неправда»).
+            slowmap.timed("вопрос в корм кузницы", state,
+                          lambda: forge_feed.note_failure(
+                              text, branch_reason, state))
         # Этап 69 (ступень R5 — взятие): знание из потока закрывает
         # слепые зоны — мышление вписало знание (версия памяти выросла),
         # и фразы, которые теперь отвечаются, закрываются сразу,
@@ -395,6 +408,15 @@ def turn(text: str, state: AppState):
         reply = slowmap.timed("закрытие зон", state,
                               lambda: close_gained(version, reply, text,
                                                     state, awaited))
+        # ЭТАП 454: пара записана и достигла минимума примеров — та же
+        # петля кузницы зовётся самим диалогом (гейты, монтаж; неудача
+        # пишет молчание — ночная смена вернётся сама). Текст петли
+        # дописывается к обороту: человек видит, ЧТО выросло и из чего.
+        if fed:
+            grown = slowmap.timed("живой корм кузницы", state,
+                                  lambda: forge_feed.attempt(state))
+            if grown:
+                reply = reply + "\n" + grown
         # Этап 27 (работа в фоне, шаг 1): прощание — момент
         # подведения итога встречи; зоны пусты — итог честно молчит.
         # Этап 280: момент узнаётся причиной ВЕТВИ (поглощённое
