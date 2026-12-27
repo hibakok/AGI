@@ -55,10 +55,13 @@ RULES = Path(__file__).resolve().parent.parent / "docs" / "Экзамен ума
 MARKERS_T2 = ("пендела", "lenta_novaya", "pyatno_novoe", "krug_novyi",
               "снули", "вельд", "дарв", "шарада")
 
-# Ярус 2: 3 предмета, 7 задач; вся база: ярус 1 (11) + ярус 2 (7).
+# Вклад этапа 442 — ЯРУС 2: 3 предмета, 7 задач (заморожен навсегда).
+# Правило этапа 449 (tools/exam_facts.py): итог базы растёт новыми
+# ярусами — окно проверяет свой ярус и порог «не ниже», а НЕ
+# глобальный снимок (зашитое «18 задач» сломал ярус 3).
 SUBJECTS_T2 = 3
 TASKS_T2 = 7
-TASKS_WHOLE = 18
+FLOOR_WHOLE = 18
 
 
 def check_tier2_alive() -> None:
@@ -81,8 +84,11 @@ def check_tier2_alive() -> None:
            tier2_tasks == TASKS_T2,
            "задач: {}".format(tier2_tasks))
     whole = run.get("whole", [0, 0])
-    expect("442-сцена1: итог базы — {} задач (оба яруса)".format(TASKS_WHOLE),
-           whole[1] == TASKS_WHOLE, "итог: {}".format(whole))
+    expect("442-сцена1: итог базы — не меньше {} задач (оба яруса "
+           "на месте; рост новыми ярусами окно не роняет)".format(
+               FLOOR_WHOLE),
+           len(whole) == 2 and whole[1] >= FLOOR_WHOLE,
+           "итог: {}".format(whole))
     rules = RULES.read_text(encoding="utf-8")
     expect("442-сцена1: правила контура описывают ярус 2 "
            "(docs/Экзамен ума.md)", "ярус 2" in rules.lower(),
@@ -105,26 +111,30 @@ def check_run_against_base() -> None:
            out[-200:])
     expect("442-сцена2: оба яруса быстрее 30 с (средний ПК)",
            spent < 30.0, "{:.1f} с".format(spent))
-    expect("442-сцена2: ярус 2 в прогоне — 6/7, красная задача "
-           "названа честно (форма)", "6/7" in out and "форма" in out,
-           out[-300:])
+    # Правило этапа 449: «6/7 с красной формой» — факт эпохи 442
+    # (форму взял следующий этап 444). Постоянный факт: ни один
+    # предмет не упал (сверка зелёная — упавших предметов нет).
+    expect("442-сцена2: ни один предмет не упал (упавших в выводе нет)",
+           "[FAIL]" not in out, "хвост: {}".format(out[-300:]))
 
 
 def check_honesty_walls() -> None:
     """3: стены честности яруса 2 — материал, изоляция, повторимость."""
-    tools = Path(__file__).resolve().parent
-    leaks = []
-    for path in tools.glob("*.py"):
-        if path.name in ("exam.py", "exam_tier2.py",
-                         "stage442_check.py"):
-            continue
-        text = path.read_text(encoding="utf-8")
-        for marker in MARKERS_T2:
-            if marker in text:
-                leaks.append("{}: {}".format(path.name, marker))
+    import exam_facts
+
+    # Правило этапа 449: зона стены — БАТАРЕИ этапов и код программы
+    # (документированная цель стены), а не вся мастерская: пробы,
+    # разведки и диагностики мерят программу своими словами (проба
+    # фронта экзамена — преднамеренное взятие яруса, прецедент 444).
+    leaks = exam_facts.marker_leaks(MARKERS_T2,
+                                    skip=("stage442_check.py",))
     expect("442-сцена3: НОВЫЙ МАТЕРИАЛ — маркеры яруса 2 не "
-           "встречаются в проверках этапов", not leaks,
+           "встречаются в батареях этапов", not leaks,
            "утечки: {}".format(leaks[:4]))
+    agi_leaks = exam_facts.agi_marker_leaks(MARKERS_T2)
+    expect("442-сцена3: КОД УМА ЧИСТ — маркеры яруса 2 не встречаются "
+           "в исходниках программы", not agi_leaks,
+           "утечки: {}".format(agi_leaks[:4]))
     import os
 
     saved = os.environ.get("AGI_DATA")

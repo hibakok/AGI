@@ -297,6 +297,12 @@ def run_all() -> None:
 
 
 if __name__ == "__main__":
-    from checklib import run_stage
+    # Прямой запуск (точка входа сломана с этапа 428: импортировался
+    # несуществующий checklib.run_stage — окно жило только внутри
+    # selfcheck, где модуль импортируется без __main__; лечение
+    # этапа 449 — тот же шаблон входа, что у stage438_check).
+    run_all()
+    import checklib
 
-    run_stage("428", run_all)
+    print("Итог этапа 428: {}/{} пройдено".format(
+        len(checklib.PASS), len(checklib.PASS) + len(checklib.FAIL)))

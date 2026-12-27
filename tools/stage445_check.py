@@ -65,10 +65,13 @@ RULES = Path(__file__).resolve().parent.parent / "docs" / "Экзамен ума
 MARKERS_T3 = ("tolchee", "shumok", "gromkost", "tihii", "корвель",
               "лунка", "жонка", "пелеста", "дымка", "былина")
 
-# Ярус 3: 3 предмета, 7 задач; вся база: 11 + 7 + 7 = 25 задач.
+# Вклад этапа 445 — ЯРУС 3: 3 предмета, 7 задач (заморожен
+# навсегда). Правило этапа 449 (tools/exam_facts.py): зашитый итог
+# «25 задач» сломался бы при открытии яруса 4 — окно меряет свой
+# ярус и порог «не ниже всех открытых ярусов».
 SUBJECTS_T3 = 3
 TASKS_T3 = 7
-WHOLE_TASKS = 25
+FLOOR_WHOLE = 25
 
 
 def scene_base_and_tier() -> None:
@@ -89,9 +92,17 @@ def scene_base_and_tier() -> None:
            all(subject in results for subject in
                ("звук", "совместная игра", "длинное рассуждение")),
            str(sorted(results))[:200])
+    import exam_facts
+
+    tier3 = exam_facts.tier_totals("ярус 3")
+    expect("445-сцена1: ярус 3 в базе — 7/7 (вклад этапа; рост "
+           "других ярусов окно не роняет)",
+           tier3 == [TASKS_T3, TASKS_T3], "ярус 3: {}".format(tier3))
     whole = data.get("run", {}).get("whole", [])
-    expect("445-сцена1: база — все ярусы, {} задач".format(WHOLE_TASKS),
-           whole == [WHOLE_TASKS, WHOLE_TASKS], str(whole))
+    expect("445-сцена1: база — все открытые ярусы, не меньше {} "
+           "задач (правило 449: итог растёт, не снимок)".format(
+               FLOOR_WHOLE),
+           len(whole) == 2 and whole[1] >= FLOOR_WHOLE, str(whole))
 
 
 def scene_rules() -> None:
@@ -103,22 +114,20 @@ def scene_rules() -> None:
 
 def scene_novelty() -> None:
     """Сцена 3: НОВЫЙ МАТЕРИАЛ — маркеры яруса 3 вне экзамена и проб."""
-    tools = Path(__file__).resolve().parent
-    leaks = []
-    for path in sorted(tools.glob("*.py")):
-        if path.name.startswith("exam"):
-            continue  # сам экзамен и его ярусы
-        if "probe" in path.name or "explore" in path.name \
-                or "diag" in path.name:
-            continue  # пробы, разведки и диагностики — материал замеров
-        if path.name == Path(__file__).name:
-            continue  # это окно
-        body = path.read_text(encoding="utf-8").lower()
-        for marker in MARKERS_T3:
-            if marker.lower() in body:
-                leaks.append("{}: {}".format(path.name, marker))
+    import exam_facts
+
+    # Правило этапа 449: зона стены — БАТАРЕИ этапов и код программы
+    # (единый источник exam_facts.marker_leaks / agi_marker_leaks),
+    # а не вся мастерская: пробы и разведки меряют программу своими
+    # словами (проба фронта экзамена — взятие яруса, прецедент 444).
+    leaks = exam_facts.marker_leaks(MARKERS_T3,
+                                    skip=("stage445_check.py",))
     expect("445-сцена3: НОВЫЙ МАТЕРИАЛ — маркеры вне батарей",
            not leaks, "; ".join(leaks[:4]))
+    agi_leaks = exam_facts.agi_marker_leaks(MARKERS_T3)
+    expect("445-сцена3: КОД УМА ЧИСТ — маркеры яруса 3 не встречаются "
+           "в исходниках программы", not agi_leaks,
+           "; ".join(agi_leaks[:4]))
 
 
 def scene_isolation_and_determinism() -> None:
@@ -132,14 +141,23 @@ def scene_isolation_and_determinism() -> None:
     expect("445-сцена4: изоляция — AGI_DATA возвращён",
            after == before, "{} -> {}".format(before, after))
     # Детерминированность: два прогона — один итог по предметам.
-    summary_one = [line for line in run.stdout.splitlines()
-                   if line.startswith("Предмет") or "ЭКЗАМЕН" in line]
+    # СЕКУНДЫ НЕ ЧАСТЬ ИТОГА (правило 449, та же семья хрупкой
+    # меры): строка «ЭКЗАМЕН … 7/7 задач, 1.5 с» несёт время —
+    # сравнение с секундами врёт красным от нагрузки (параллельное
+    # окно на двух ядрах: 1.5 против 1.2 без всякой регрессы),
+    # поэтому меряется ИТОГ, время долой.
+    def _results_only(stdout: str) -> list:
+        lines = [line for line in stdout.splitlines()
+                 if line.startswith("Предмет") or "ЭКЗАМЕН" in line]
+        return [line.rsplit(",", 1)[0] if line.startswith("ЭКЗАМЕН")
+                else line for line in lines]
+
+    summary_one = _results_only(run.stdout)
     run_two = subprocess.run(
         [sys.executable, str(EXAM), "--tier3"],
         capture_output=True, encoding="utf-8", errors="replace",
         timeout=120)
-    summary_two = [line for line in run_two.stdout.splitlines()
-                   if line.startswith("Предмет") or "ЭКЗАМЕН" in line]
+    summary_two = _results_only(run_two.stdout)
     expect("445-сцена4: детерминированность — два прогона один итог",
            summary_one == summary_two and "7/7" in run_two.stdout,
            "первый: {} | второй: {}".format(

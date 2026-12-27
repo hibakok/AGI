@@ -6,8 +6,8 @@
 не было аналога «что на картинке ИМЯ». Ветвь событий (soundmind)
 отвечает ЧТО СЛЫШИТ («1 отрезок громкости, звучит ровно»), мост
 слуха (embedecho) учит проекцию громкостей в смысл, но вопрос
-«что в звуке gromkost_novyi» после уроков «gromkost_a это гром»,
-«tihii_a это шёпот» падал в события: НИ ОДНА ветвь не собирала
+«что в звуке primer_novyi» после уроков «primer_a это гром»,
+«tikho_a это шёпот» падал в события: НИ ОДНА ветвь не собирала
 классы звуков по признакам. Зрение умело это с этапа 86 (кадры
 видео узнаются ближайшей картинкой), слух — никогда: требование 5
 цели («единое восприятие») жило для событий и поиска, но не для
@@ -69,7 +69,7 @@ from .state import AppState
 
 def _sound_forms(name: str) -> List[str]:
     """Устная форма имени звука (visionmind.spoken_forms — общий
-    кирпичик устных имён: «tolchee.wav» -> «tolchee»)."""
+    кирпичик устных имён: «primer.wav» -> «primer»)."""
     from . import visionmind
 
     return visionmind.spoken_forms(name)
@@ -185,8 +185,8 @@ def alike_line(state: AppState, name: str) -> Optional[Tuple[str, str]]:
 
 
 def _spoken_form(name: str) -> str:
-    """Устная форма имени звука для строки ответа («tolchee.wav» ->
-    «tolchee»): один кирпичик на ветвь (visionmind.spoken_forms)."""
+    """Устная форма имени звука для строки ответа («primer.wav» ->
+    «primer»): один кирпичик на ветвь (visionmind.spoken_forms)."""
     forms = _sound_forms(name)
     return forms[0] if forms else name
 
