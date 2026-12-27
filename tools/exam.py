@@ -208,6 +208,8 @@ from exam_tier2 import run_tier2  # noqa: E402  (мастерская, не пр
 # сцены и гейты в tools/exam_tier3.py (тот же прецедент гигиены
 # потолка; регистрация задач — внутри модуля яруса).
 from exam_tier3 import run_tier3  # noqa: E402  (мастерская, не программа)
+from exam_tier4 import run_tier4  # noqa: E402  (ярус 4 — этап 453: длинная
+# речь и порядок событий; тот же прецедент гигиены потолка)
 
 
 def _gate_analogy(reply: str) -> bool:
@@ -296,16 +298,18 @@ def run_all() -> dict:
     first = run_exam()
     second = run_tier2()
     third = run_tier3()
+    fourth = run_tier4()
     results = dict(first["results"])
     results.update(second["results"])
     results.update(third["results"])
+    results.update(fourth["results"])
     whole_pass = sum(one for one, _ in results.values())
     whole_total = sum(two for _, two in results.values())
     print("ЭКЗАМЕН (все ярусы): {}/{} задач".format(whole_pass, whole_total))
     return {"results": {k: list(v) for k, v in results.items()},
             "whole": [whole_pass, whole_total],
             "seconds": round(first["seconds"] + second["seconds"]
-                             + third["seconds"], 1)}
+                             + third["seconds"] + fourth["seconds"], 1)}
 
 
 def load_base() -> dict:
@@ -371,6 +375,8 @@ def main(argv=None) -> int:
         run = run_tier2()
     elif "--tier3" in argv:
         run = run_tier3()
+    elif "--tier4" in argv:
+        run = run_tier4()
     else:
         run = run_all()
     code = 0
