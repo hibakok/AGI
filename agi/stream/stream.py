@@ -12,7 +12,9 @@
 точка, через которую опыт течёт в модель.
 
 Кирпичики: Stream.turn (реплика + ответ -> потеря), Stream.text
-(материал -> потери), Stream.context (фраза -> номера контекста),
+(материал -> потери), Stream.replay_step (случайное окно истории ->
+потеря; корм фоновой учёбы), Stream.background (рабочий поток пауз),
+Stream.context (фраза -> номера контекста),
 Stream.forecast (контекст -> номера, вероятности), Stream.ready
 (опыт достаточен?), Stream.consolidate (журнал -> потери в бюджет
 времени), Stream.save/load/flush, Stream.status_line.
@@ -25,6 +27,7 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from .background import Background
 from .config import DEFAULT, TINY, Config
 from .grads import Adam
 from .model import Net
@@ -37,6 +40,7 @@ SEED = 20261229
 FORBID = (PAD_ID, USER_ID, AGENT_ID, FILE_ID, EVENT_ID, BEGIN_ID)
 MIN_TRAIN = 3
 MAX_GEN = 24
+HISTORY = 65536      # сколько последних токенов опыта помнит фоновая учёба
 
 
 class Stream:
@@ -57,6 +61,9 @@ class Stream:
         self.speed: Optional[float] = None   # токенов обучения в секунду
         self.heard_lines = 0            # строк журнала, уже перечитанных при стартах
         self.flow: List[int] = []
+        self.history: List[int] = []      # последние токены опыта (корм фоновой учёбы)
+        self.background_steps = 0        # шагов, сделанных в паузах между репликами
+        self.background = Background(self)
         self.dirty = False
         if self.folder:
             self.load()
@@ -92,6 +99,7 @@ class Stream:
         for start in range(0, len(words), room):
             head = FILE_ID if start == 0 else BEGIN_ID
             window = [head] + words[start:start + room]
+            self._remember(window)
             self.flow = (self.flow + window)[-self.config.window:]
             losses.append(self._train(self.flow[-self.config.window:]))
         return losses
@@ -101,6 +109,7 @@ class Stream:
         self._ensure()
         self.vocab.count(ids)
         self.tokens += len(ids)
+        self._remember(ids)
         self.flow.extend(ids)
         self.flow = self.flow[-self.config.window:]
         if len(self.flow) < MIN_TRAIN + 1:
@@ -126,6 +135,26 @@ class Stream:
         if speed:
             self.speed = speed if self.speed is None else 0.9 * self.speed + 0.1 * speed
         self.dirty = True
+
+    def replay_step(self) -> Optional[float]:
+        """Один шаг фоновой учёбы: случайное окно из истории опыта -> потеря.
+
+        Опыта меньше окна — None (учиться не из чего). Шаг считается тем
+        же обучением, что и оборот, и отмечается отдельно.
+        """
+        need = self.config.window
+        if len(self.history) < need:
+            return None
+        start = self.rng.randrange(len(self.history) - need + 1)
+        loss = self._train(self.history[start:start + need])
+        self.background_steps += 1
+        return loss
+
+    def _remember(self, ids: List[int]) -> None:
+        """Помнить опыт для фоновой учёбы; старое сверх HISTORY забывается."""
+        self.history.extend(ids)
+        if len(self.history) > 2 * HISTORY:
+            del self.history[:len(self.history) - HISTORY]
 
     def forecast(self, ctx: List[int], max_len: int = MAX_GEN):
         """Породить продолжение: (номера, вероятности, был ли конец) или None."""
@@ -161,6 +190,7 @@ class Stream:
                    + [AGENT_ID] + self.vocab.encode(agent_text) + [END_ID])
             self.vocab.count(ids)
             self.tokens += len(ids)
+            self._remember(ids)
             self.flow = (self.flow + ids)[-window:]
             if len(self.flow) >= window - 1:
                 self._train(self.flow)
@@ -170,14 +200,17 @@ class Stream:
     def status_line(self) -> str:
         """Одна строка состояния для «статус»."""
         loss = "—" if self.loss is None else "{:.2f}".format(self.loss)
-        return ("токенов услышано {}, слов в словаре {}, шагов обучения {}, "
+        back = " (в паузах между репликами {})".format(
+            self.background_steps) if self.background_steps else ""
+        return ("токенов услышано {}, слов в словаре {}, шагов обучения {}{}, "
                 "потеря {}".format(self.tokens, self.vocab.words(),
-                                   self.steps, loss))
+                                   self.steps, back, loss))
 
     def _stats(self) -> dict:
         return {"tokens": self.tokens, "steps": self.steps, "loss": self.loss,
                 "seconds": self.seconds, "speed": self.speed,
-                "heard_lines": self.heard_lines}
+                "heard_lines": self.heard_lines,
+                "background_steps": self.background_steps}
 
     def save(self) -> None:
         """Записать модель в папку данных."""
@@ -202,6 +235,7 @@ class Stream:
         self.seconds = float(stats.get("seconds", 0.0))
         self.speed = stats.get("speed")
         self.heard_lines = int(stats.get("heard_lines", 0))
+        self.background_steps = int(stats.get("background_steps", 0))
         if flat is None:
             return
         self._ensure()

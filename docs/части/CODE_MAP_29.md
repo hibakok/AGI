@@ -64,5 +64,12 @@
 | `agi/console/status.py` — `cmd_status` | state | текст | строка потока |
 | `agi/main.py` — `run` | — | — | консолидация при старте, запись при прощании |
 | `tools/stage475_check.py`, `tools/streamlab.py` | — | — | проверки и лаборатория обучения |
+| `agi/stream/background.py` — `Background.resume/pause/stop` | поток опыта | фоновые шаги | учёба в паузах диалога; pause ждёт конца шага |
+| `agi/stream/stream.py` — `replay_step`, `_remember` | история опыта | потеря / — | случайное окно истории → шаг; потолок 65 536 токенов |
+| `agi/stream/stream.py` — `history`, `background_steps`, `background` | — | — | корм фона, счётчик, рабочий поток |
+| `agi/core/streammind.py` — `background_resume`, `background_pause` | state | — | шовы пауз диалога (repl.run) |
+| `agi/stream/binary.py` — `popcount`, `pack(_rows/_cols)`, `dot_packed`, `matvec` | числа / целые | целые / суммы знаков | двоичная арифметика (кирпич, в сеть не встроен) |
+| `agi/console/repl.py` — `run` | — | — | resume до чтения строки, pause после |
+| `tools/stage476_check.py`, `scripts/bench476_*.py`, `scripts/этап476_порядок.py` | — | — | проверки, замеры, наведение порядка |
 
 (конец; предыдущая часть — docs/части/CODE_MAP_28.md)

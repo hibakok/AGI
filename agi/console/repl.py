@@ -444,7 +444,12 @@ def run(state: AppState) -> None:
     reader.enable_history()  # стрелки вверх/вниз повторяют прежние реплики
     state.journal.start_session()
     while True:
+        # Пока человек печатает (секунды и минуты), поток учится в фоне
+        # на случайных окнах истории опыта; реплика пришла — фоновая
+        # учёба остановлена ДО мышления, модель свободна.
+        streammind.background_resume(state)
         line = reader.read_line()
+        streammind.background_pause(state)
         if line is None:
             return
         text = line.strip()

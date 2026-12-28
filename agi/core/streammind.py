@@ -8,7 +8,9 @@
 назван предсказанием, а не знанием (слепая зона фразы живёт).
 
 Кирпичики: learn_turn (оборот -> потеря), startup (журнал -> шаги
-в бюджет времени), farewell (запись), reply (фраза -> ответ
+в бюджет времени), background_resume/background_pause (паузы диалога
+обращаются в фоновую учёбу: пока человек печатает, модель учится),
+farewell (остановка фона и запись), reply (фраза -> ответ
 предсказанием или None), speak (слова -> текст).
 """
 from __future__ import annotations
@@ -65,8 +67,19 @@ def startup(state, skip=frozenset()) -> int:
     return done
 
 
+def background_resume(state) -> None:
+    """Пауза диалога (человек печатает): поток учится в фоне."""
+    state.stream.background.resume()
+
+
+def background_pause(state) -> None:
+    """Реплика получена: фоновая учёба остановлена, модель свободна."""
+    state.stream.background.pause()
+
+
 def farewell(state) -> None:
-    """Прощание: модель записывается на диск."""
+    """Прощание: фоновая учёба завершена, модель записывается на диск."""
+    state.stream.background.stop()
     state.stream.flush()
 
 
