@@ -160,7 +160,9 @@ def scene_dedup_gate() -> None:
     code = arity = kind = None
     for combo in forge_grammar.combos():
         if forge_grammar.name_of(*combo) == "счёт_слов_равных":
-            code, arity, kind = forge_grammar.render(*combo)
+            # ЭТАП 474: render стал 4-местным (род входа — список
+            # у новых тел); окно 470 меряет поведение, не текст.
+            code, arity, kind, _input = forge_grammar.render(*combo)
             break
     func = forge_metasow._compile(code, "счёт_слов_равных")
     dup = ok and forge_metasow._dedupes(

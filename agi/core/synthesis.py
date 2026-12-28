@@ -342,6 +342,17 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
 
     gate = syngate.reply(subject, examples, state)
     if gate is not None:
+        # ЭТАП 474 (каскад пробы 474): ФАКТ монтажа кузницы главнее
+        # спора кандидатов — принятая кузницей способность (гейты,
+        # песочница, реестр) не гипотеза; спор её не оспаривает.
+        # Тот же принцип, что «уже есть» синтеза ДО гейта (этап
+        # 399), — второй реестр больше не в тени. Не смонтирована
+        # или опровергнута — спор жив прежним порядком.
+        from . import forge_fact  # лениво
+
+        fact = forge_fact.mounted_reply(subject, examples, state)
+        if fact is not None:
+            return fact
         return gate
     # relearned вычислен выше (до «уже есть»): НОВЫЕ примеры
     # опровергают принятую программу — путь переучивания жив;

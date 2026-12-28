@@ -153,22 +153,32 @@ def _probe_function(code: str, name: str) -> Optional[Callable]:
     return function if callable(function) else None
 
 
-def _behaves_on_probe(func: Callable) -> Optional[str]:
+def _behaves_on_probe(func: Callable, arity: int = 1) -> Optional[str]:
     """Срез 2: зонд поведения; причина / None (честен).
 
-    Функция записи вызывается на всех родах зонда: ЛЮБОЕ
-    не пойманное исключение — мина (сцена А: RuntimeError);
-    недетерминизм (двойной вызов — разные ответы) — ложь
-    примитива. Чужой род отвечает None или честный результат —
-    контракт языка жив (не-краш = честное молчание шага).
+    Функция записи вызывается на всех родах зонда СВОЕЙ арностью
+    (ЭТАП 474 — доэтапная рана экрана: зонд звал всякую запись
+    парой (x, 1), арность-0 ловил ложную «мину»; в 470 все
+    комбинации грамматики несли константу, рана не стреляла;
+    динамические тела 474 — арность 0): ЛЮБОЕ не пойманное
+    исключение — мина (сцена А: RuntimeError); недетерминизм
+    (двойной вызов — разные ответы) — ложь примитива. Чужой род
+    отвечает None или честный результат — контракт языка жив
+    (не-краш = честное молчание шага).
     """
     for value in _PROBE_VALUES:
         try:
-            first = func(value, 1)
+            if arity == 0:
+                first = func(value)
+            else:
+                first = func(value, 1)
         except Exception:  # noqa: BLE001 — мина ловится здесь
             return "мина на входе {!r}".format(value)
         try:
-            second = func(value, 1)
+            if arity == 0:
+                second = func(value)
+            else:
+                second = func(value, 1)
         except Exception:  # noqa: BLE001
             return "мина на повторе {!r}".format(value)
         if first != second:
@@ -260,7 +270,7 @@ def screen_vocab(name: str, family: str, code: str, arity: int,
     func = _probe_function(code, cleaned)
     if func is None:
         return Verdict(False, ["код записи не исполнился"])
-    reasons = [_behaves_on_probe(func),
+    reasons = [_behaves_on_probe(func, arity),
                _hijacks_handwritten(cleaned, func, arity),
                _clashes_grown(cleaned, code)]
     return Verdict(not any(reasons),
