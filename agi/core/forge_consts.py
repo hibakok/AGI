@@ -28,6 +28,7 @@ from typing import List, Optional, Tuple
 MAX_CONSTS = 8         # числовых констант шага
 MAX_CHAR_CONSTS = 8    # символьных констант (свой срез, 436)
 MAX_STR_CONSTS = 4     # строковых образцов предмета (свой срез, 458)
+MAX_KLASS_CONSTS = 6   # классов живого знания (свой срез, 468)
 
 # Формы чисел-слов (именительный + падежи; точное совпадение —
 # без префиксов: «дверь» не притворяется «двумя»). ЭТАП 455 (живой
@@ -102,7 +103,23 @@ def _subject_numbers(subject: str) -> set:
     return found
 
 
-def consts_of(subject: str, examples: List[_Example]) -> Tuple[int, ...]:
+def _klass_slice(classes: Tuple[str, ...]) -> Tuple[str, ...]:
+    """Классы живого знания строковым срезом пула (этап 468).
+
+    Алфавит — детерминизм; потолок — своей валютой MAX_KLASS_CONSTS.
+    Классы берёт только «отбор_класса» (CONST_KIND «строка», 458);
+    в чужих шагах строка — честное None неприменимости. Знание —
+    НЕ рост словаря: срез жив и при рукописном языке (ранний выход
+    has_grown его не глушит).
+    """
+    return tuple(sorted({one for one in classes
+                         if isinstance(one, str) and one})
+                 )[:MAX_KLASS_CONSTS]
+
+
+def consts_of(subject: str, examples: List[_Example],
+              classes: Tuple[str, ...] = ()
+              ) -> Tuple[int, ...]:
     """Константы шагов из материала: цифры предмета и примеров +
     числа-слова предмета («слова длиннее ДВУХ букв» — константа 2
     живёт в самой просьбе) + 1, 2, 3 (частые фильтры); потолок
@@ -135,8 +152,11 @@ def consts_of(subject: str, examples: List[_Example]) -> Tuple[int, ...]:
                     found.add(int(token))
     from . import forge_vocab
 
-    if not forge_vocab.has_grown():
+    klasses = _klass_slice(classes)
+    if not forge_vocab.has_grown() and not klasses:
         return tuple(sorted(found)[:MAX_CONSTS])
+    if not forge_vocab.has_grown():
+        return tuple(sorted(found)[:MAX_CONSTS]) + klasses
     chars = set()
     for token in subject.split():
         chars.update(ord(ch) for ch in token if not ch.isspace())
@@ -152,9 +172,16 @@ def consts_of(subject: str, examples: List[_Example]) -> Tuple[int, ...]:
     # (короткие, не вопросные: «кот» в «сколько раз кот»);
     # алфавит — детерминизм; свой потолок — строка не вытесняет
     # числа и не раздувает перебор чужих шагов.
+    # ЭТАП 468 (знание как тип в переборе): классы ЖИВОЙ таблицы
+    # знания подмешиваются в строковый пул СВОИМ срезом — их берёт
+    # только «отбор_класса» (CONST_KIND «строка», механизм 458:
+    # рукописные строковые шаги по-прежнему ждут целых/образцов —
+    # класс в чужом шаге честно None, состояний не плодит). Все
+    # классы таблицы, не только примерные: правда знания шире
+    # материала — различитель разведёт.
     words = sorted({w for w in subject.split()
                     if w and not w.isdigit()
                     and "?" not in w})[:MAX_STR_CONSTS]
-    return tuple(merged) + tuple(words)
+    return tuple(merged) + tuple(words) + klasses
 
 

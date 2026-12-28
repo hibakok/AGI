@@ -291,6 +291,26 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
                 if status == "мало":
                     return forge_memory.thin_text(subject, asked)
                 return forge_memory.pair_text(subject, remembered, asked)
+    # ЭТАП 468 (знание как тип в переборе — шов ДО гейта 399):
+    # правда ЗНАНИЯ главнее строковых кандидатов гейта тем же
+    # принципом, что форма 462 до строкового поиска. Рана сцены Б
+    # замера probe468_before: гейт разнообразия честно видел ДВЕ
+    # строковых правды («сколько букв а» и др.) — и просил пару,
+    # когда жива ТРЕТЬЯ, знаниевая (отбор класса + счёт): спор
+    # строковых правд был ЛОЖНЫМ, знание разгоняет его до правды.
+    # Шов честен: зовётся ТОЛЬКО когда формы-декларации молчат,
+    # перебор с ЖИВОЙ таблицей нашёл программу — тогда знание
+    # монтируется ДО гейта; молчит — путь побитово прежний
+    # (гейт, двери, отказ) — ни один прежний ответ не меняется.
+    from . import forge_knowledge  # лениво: цикл невозможен
+
+    if forge_knowledge.uses_knowledge(subject, examples, state):
+        from . import forge  # лениво: шов один, импорт лёгок
+
+        forged = forge.try_subject(subject, examples, state, phrase,
+                                   relearned)
+        if forged is not None:
+            return forged
     # ЭТАП 399 — ГЕЙТ РАЗНООБРАЗИЯ ПРИМЕРОВ (рана 4 замера пробы 398
     # из задачи «программа пишет программы»; живые пробы ДО кода —
     # tools/probe399_before.py / probe399b_before.py): батарея,

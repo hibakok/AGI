@@ -105,6 +105,57 @@ def table(state: "AppState") -> Dict[str, str]:
     return result
 
 
+def uses_knowledge(subject: str, examples: List[_Example],
+                   state: "AppState") -> bool:
+    """Правда батареи живёт в ЗНАНИИ? (шов синтеза ДО гейта 399).
+
+    ЭТАП 468 (знание как тип в переборе): перебор цепочек с живой
+    таблицей находит программу с шагом «отбор_класса» — значит,
+    правда батареи ЗНАНИЕВАЯ, и строковые кандидаты гейта
+    разнообразия — совпадения, не смысл (рана сцены Б замера
+    probe468_before: ложный спор «сколько букв а» при живой правде
+    «отбор класса + счёт»). Формы-декларации обязаны молчать
+    (их правда — подсписок входа; здесь — «не их материал»),
+    перебор с таблицей нашёл — True. Знание пусто/молчит — False:
+    путь синтеза побитово прежний (гейт, двери, отказ).
+
+    ГРАНИЦА ЧЕСТНОСТИ (рана окна 468, сцена З): правды ПОДПИСОК
+    («кто летает быстро из …» — связь) шву НЕ принадлежат — их
+    монтирует форма 466 СВОИМ порядком (ниже по конвейеру); шов
+    пускает в кузницу только батареи, чей ответ — НЕ подсписок
+    входа (числа, перевороты, длины), иначе жадный перехват ронял
+    живую дорогу форм знания в суррогат синтеза.
+    """
+    if not knowledge_alive(examples, state):
+        return False
+    if _sublist_of(examples):
+        return False  # правда подсписков — территория форм 462/466
+    from . import forge_search
+
+    know_table = table(state)
+    status, _payload = forge_search.find(
+        subject, examples, knowledge=know_table or None)
+    return status == "ок"
+
+
+def knowledge_alive(examples: List[_Example],
+                    state: "AppState") -> bool:
+    """Материал батареи вообще касается живого знания?
+
+    Грубый честный фильтр шва (дёшево — до перебора): хотя бы одно
+    слово примеров живёт в таблице знания. Ни одного знакомого
+    слова — перебор с таблицей побитово прежний (шаг «отбор_класса»
+    вернёт None на каждом входе), шов не нужен вовсе.
+    """
+    knowledge = table(state)
+    if not knowledge:
+        return False
+    for given, _expected in examples:
+        if any(word in knowledge for word in given.split()):
+            return True
+    return False
+
+
 def is_knowledge(program) -> bool:
     """Программа — форма «знание»? (маркер + запрос класса)."""
     return (isinstance(program, tuple) and len(program) == 2

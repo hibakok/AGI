@@ -50,7 +50,7 @@
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .forge_consts import (MAX_CHAR_CONSTS, MAX_CONSTS,  # 436
                            _subject_numbers, consts_of,
@@ -314,7 +314,8 @@ def _prefer_subject(steps, subject_numbers: set,
 
 def find(subject: str, examples: List[_Example],
          skills: Optional[Tuple[Tuple[str, tuple], ...]] = None,
-         budget: Optional[Tuple[int, int]] = None
+         budget: Optional[Tuple[int, int]] = None,
+         knowledge: Optional[Dict[str, str]] = None
          ) -> Tuple[str, Optional[tuple]]:
     """Поиск программы: («ок», шаги) / («пара», None) /
     («не нашлось», None).
@@ -342,24 +343,46 @@ def find(subject: str, examples: List[_Example],
     потолки живого поиска по умолчанию; ночной возврат к молчаниям
     ищет глубже и шире (те же гейты, тот же канон — растёт только
     бюджет, не честность).
+
+    ЭТАП 468 (знание как тип в переборе): knowledge — живая
+    таблица знания (None — прежний побитово поиск без класса);
+    на время перебора подменяет контекст языка (set_knowledge,
+    тот же честный finally, что bind/unbind) — примитив
+    «отбор_класса» видит таблицу, классы подмешиваются в строковый
+    пул констант (forge_consts). Правда знания честнее строкового
+    суррогата на том же материале (прецедент 462: приоритет знания
+    в порядке поисков решает try_subject).
     """
     bound: List[str] = []
+    from . import forge_lang
+
+    know_set = False
     try:
+        if knowledge:
+            forge_lang.set_knowledge(knowledge)
+            know_set = True
         for name, steps in (skills or ()):
             if name == subject:
                 continue  # сам искомый — не опора себе
             if bind(name, steps):
                 bound.append(" ".join(name.split()))
-        return _find_locked(subject, examples, budget)
+        return _find_locked(subject, examples, budget,
+                            classes=tuple(knowledge.values())
+                            if knowledge else ())
     finally:
         for name in bound:
             unbind(name)
+        if know_set:
+            forge_lang.reset_knowledge()
 
 
 def _find_locked(subject: str, examples: List[_Example],
-                 budget: Optional[Tuple[int, int]] = None
+                 budget: Optional[Tuple[int, int]] = None,
+                 classes: Tuple[str, ...] = ()
                  ) -> Tuple[str, Optional[tuple]]:
-    """Сам поиск (живой словарь составных шагов уже привязан)."""
+    """Сам поиск (живой словарь составных шагов и контекст знания
+    уже привязаны). classes — классы живой таблицы для строкового
+    пула констант (срез forge_consts)."""
     if len(examples) < MIN_EXAMPLES:
         return "мало", None
     if len(set(given for given, _ in examples)) < MIN_EXAMPLES:
@@ -367,7 +390,7 @@ def _find_locked(subject: str, examples: List[_Example],
     if len(set(answer for _, answer in examples)) < MIN_EXAMPLES:
         return "мало", None  # одна правда: совпадение, не смысл (399)
     train = examples[:-1] if len(examples) >= 4 else examples
-    consts = consts_of(subject, examples)
+    consts = consts_of(subject, examples, classes)
     probes = _probes(train)
     tracks = tuple(given for given, _ in train) + tuple(probes)
     expected = [answer for _, answer in train]

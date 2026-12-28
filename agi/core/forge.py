@@ -248,9 +248,23 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
                             truths=tuple(names))
                 return forge_text.pair_text(subject, count, names, asked)
         else:
+            # ЭТАП 468 (фронт «единая петля роста», шаг 4 части 15 —
+            # «знание как тип в переборе»): ТРЕТЬЯ дорога знания —
+            # перебор цепочек С ЖИВОЙ ТАБЛИЦЕЙ. Формы-декларации
+            # (462/465/466) — чистые одношаговки («отбери слова
+            # класса Y»); правда «отбор по классу + переворот/счёт»
+            # (замер ДО — tools/probe468_before.py, все сцены
+            # КРАСНЫЕ) требует КОМПОЗИЦИИ знания с языком: примитив
+            # «отбор_класса» + любые шаги после него. Порядок —
+            # тот же принцип, что 462: правда знания главнее
+            # строкового суррогата (спор строковых правд на сцене Б
+            # был ЛОЖНЫМ спором — жива третья, знаниевая). Таблица
+            # пуста — вызов побитово прежний (knowledge=None).
+            know_table = forge_knowledge.table(state)
             status, payload = forge_search.find(
                 subject, examples, skills=_pillars(state, subject),
-                budget=budget)
+                budget=budget,
+                knowledge=know_table or None)
     if status == "мало":
         if budget is not None:
             memory.mark_night(subject, status, examples, fingerprint)
@@ -399,7 +413,19 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     elif forge_lang.is_branch(program):
         built = (forge_make.build_branch(subject, program, examples))
     else:
-        built = (forge_make.build(subject, program, examples))
+        # ЭТАП 468 (знание как тип в переборе): программа несёт
+        # знание-шаг («отбор_класса») — модуль собирается со СВОИМ
+        # снимком знания (слова примеров, та же валюта, что форма
+        # 462) и флагом KNOWLEDGE: дверь применения (synapply)
+        # передаёт живую таблицу — модуль самодостаточен и живьём
+        # честен одновременно. Без знание-шагов сборка побитово
+        # прежняя (knowledge=None).
+        if any(name == "отбор_класса" for name, _c in program):
+            built = forge_make.build(
+                subject, program, examples,
+                knowledge=forge_knowledge.table(state))
+        else:
+            built = (forge_make.build(subject, program, examples))
     made = state.sandbox.make(built, state)
     if made is None:
         return ("Я нашла программу для «{}» на общем языке, но мои "

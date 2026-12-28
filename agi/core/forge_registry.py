@@ -211,7 +211,20 @@ def restore(sandbox, state=None) -> None:
                 if not steps or any(name not in forge_lang.PRIMITIVES
                                     for name, _consts in steps):
                     continue  # язык менялся — честно мимо
-                blueprint = forge_make.build(subject, steps, examples)
+                # ЭТАП 468 (знание как тип в переборе): плоская запись
+                # с шагом «отбор_класса» собирается со СВОЕЙ живой
+                # таблицей (та же валюта, что формы 462/466: state=None
+                # — честно мимо, без состояния нет живой таблицы).
+                if state is not None and any(
+                        name == "отбор_класса"
+                        for name, _consts in steps):
+                    from . import forge_knowledge
+
+                    blueprint = forge_make.build(
+                        subject, steps, examples,
+                        knowledge=forge_knowledge.table(state))
+                else:
+                    blueprint = forge_make.build(subject, steps, examples)
             if blueprint is None or not immune.admit(blueprint, state):
                 continue  # запись лжёт поведением — честно мимо
             sandbox.make(blueprint)

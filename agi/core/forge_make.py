@@ -99,7 +99,8 @@ def _prims_of(steps) -> str:
     return "\n\n".join(forge_lang.CODE[name] for name in seen)
 
 
-def build(subject: str, steps, examples: List[Tuple[str, str]]):
+def build(subject: str, steps, examples: List[Tuple[str, str]],
+          knowledge=None):
     """Собирает чертёж способности кузницы: Blueprint.
 
     Программа — шаги общего языка с константами (форма, которую нашёл
@@ -109,10 +110,26 @@ def build(subject: str, steps, examples: List[Tuple[str, str]]):
     всегда). Псевдоним-тема — предмет без глагола (cantdo.ask_subject,
     прецедент этапа 312): принятие снимает спрос того же ключа, каким
     его копит реестр не-умений.
+
+    ЭТАП 468 (знание как тип в переборе): программа может нести
+    знание-шаг «отбор_класса» — тогда модуль собирается ПРОИЗВОДНЫМ
+    шаблоном (KNOWLEDGE=True, вшитый снимок слов примеров — та же
+    валюта, что форма 462: модуль проверяется на своей логике, файл
+    не растёт с памятью): solve подменяет модульный глобал «знание»
+    перед исполнением цепочки; дверь применения (synapply) передаёт
+    живую таблицу — новый факт виден способности сразу. Без
+    знание-шагов сборка побитово прежняя (путь knowledge=None).
     """
     from . import cantdo  # лениво: ворота темы, цикл порвать нельзя
     from .blueprint import Blueprint
 
+    if knowledge and any(name == "отбор_класса"
+                         for name, _consts in steps):
+        # Гигиена потолка (этап 468): знание-сборка вынесена в
+        # forge_knowmake (прецедент — forge_templates, этап 434).
+        from .forge_knowmake import build_with_knowledge
+
+        return build_with_knowledge(subject, steps, examples, knowledge)
     code = TEMPLATE
     code = code.replace("@subject@", subject)
     code = code.replace("@steps@", _steps_literal(steps))
@@ -463,6 +480,8 @@ def build_branch(subject: str, branch, examples: List[Tuple[str, str]]):
     aliases = () if not theme or theme == subject else (theme,)
     return Blueprint(subject, aliases, code, tuple(checks),
                      example=examples[0][0])
+
+
 # песочницы: монтируются только СВОИ файлы), протокол ask/render —
 # дословно протокол синтезированных способностей (этапы 156/311/326/
 # 350: предмет до двоеточия узнаётся в любой записи, голая форма
