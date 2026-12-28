@@ -2,14 +2,18 @@
 """Поток опыта — единая предсказывающая модель: пакеты кирпичиков.
 
 Единственный обучаемый субстрат, который видит ВЕСЬ опыт системы
-одной валютой токенов и учится предсказывать следующий токен. Слои
-вниз: config (размеры) -> tokens (словарь) -> linalg (математика) ->
-grads (параметры, Адам) -> block (слой) -> model (сеть) -> train
-(обучение) -> store (хранение) -> stream (фасад). Импортирует только
+одной валютой токенов и учится предсказывать следующий токен. Живая
+модель — СЧЁТ (counter.py, cstore.py: учение счётом за один проход);
+слои вниз: config (размеры) -> tokens (словарь) -> counter (счёт) ->
+cstore (хранение) -> stream (фасад). Нейронная лаборатория (linalg,
+grads, block, model, train, store, bit*) остаётся для опытов и
+проверок этапов 475–477, в живом потоке не работает. Импортирует только
 agi.system по смыслу (не знает ни core, ни console). Архитектура и
 планы — docs/Поток.md.
 """
 from .config import DEFAULT, TINY, Config
+from .counter import Counter
 from .stream import Stream, profile, turns_of
 
-__all__ = ["Config", "DEFAULT", "TINY", "Stream", "profile", "turns_of"]
+__all__ = ["Config", "Counter", "DEFAULT", "TINY", "Stream", "profile",
+           "turns_of"]

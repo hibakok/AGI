@@ -49,10 +49,15 @@ def check_gradient() -> None:
     """Обратный ход: аналитический градиент совпадает с конечной разностью."""
     import random
 
+    from agi.stream.grads import Adam
+    from agi.stream.model import Net
+
     rng = random.Random(7)
     stream = Stream(MICRO)
-    stream.turn("а б", "в г")          # создаёт сеть и словарь
-    net = stream.net
+    stream.turn("а б", "в г")          # словарь (живой поток с этапа 478 — счёт)
+    net = Net(MICRO, stream.vocab.size(), rng)   # лабораторная нейронная модель
+    net.vocab_prior = stream.vocab
+    opt = Adam(net.params, net.emb, MICRO.lr, MICRO.clip, net.bias)
     ids = [stream.vocab.id_of(one) for one in ("а", "б", "в", "г")]
     ids = [1] + ids[:2] + [3, 2] + ids[2:] + [3]
 
@@ -65,7 +70,7 @@ def check_gradient() -> None:
 
     def check_grad(param, index: tuple, name: str) -> None:
         """Аналитический градиент одного веса против конечной разности."""
-        stream.opt.zero()
+        opt.zero()
         loss_now()
         analytic = param.g[index[0]][index[1]]
         before = param.w[index[0]][index[1]]

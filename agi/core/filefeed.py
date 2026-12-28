@@ -73,6 +73,7 @@ from ..perception import video
 from ..system import files, paths
 from . import embedtext, factkind, imagefeed, jsonfeed, passage, soundfeed, tabfeed, videofeed
 from .state import AppState
+from . import streammind
 
 # Какой файл шаг 1 понимает: текстовый (.txt, любой регистр). Формат
 # узнаётся по имени без чтения содержимого — мгновенно и честно;
@@ -193,6 +194,8 @@ def _read_one(path: Path, stamp: Tuple[int, float],
     sents = passage.sentences(content)
     start = state.feed.position(path.name, size, mtime)
     fed, nxt, more = embedtext.feed_portion(state.embed, sents, start)
+    if fed:
+        streammind.hear_material(state, ". ".join(sents[start:nxt]))
     if more:
         state.feed.note_portion(path.name, size, mtime, nxt)
     else:

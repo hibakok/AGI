@@ -17,9 +17,12 @@ Background.stop (завершить поток), Background._loop (тело по
 from __future__ import annotations
 
 import threading
+import time
 from typing import Optional
 
 FLUSH_EVERY = 300     # фоновых шагов между записями модели на диск
+PACE = 0.2            # пауза после шага «сна»: счёт усваивает опыт сразу,
+                      # сон лишь меряет удержание и режет память — гнать нечего
 IDLE_SLEEP = 0.2      # секунд сна, когда опыта ещё мало для окна
 JOIN_SECONDS = 5.0    # сколько ждать рабочий поток при завершении
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
@@ -70,7 +73,11 @@ class Background:
             self._thread.join(JOIN_SECONDS)
 
     def _loop(self) -> None:
-        """Тело потока: шаг обучения, пока разрешено; пауза — модель не трогается."""
+        """Тело потока: шаг «сна» (удержание, обрезка памяти), пока разрешено.
+
+        Счётная модель усваивает опыт в момент оборота; паузы диалога
+        отданы сну: замер удержания на старых окнах и обрезка памяти.
+        """
         stream = self.stream
         while True:
             with self._lock:
@@ -105,4 +112,5 @@ class Background:
                 except OSError:
                     pass
             self._idle.set()
+            time.sleep(PACE)   # модель свободна; темп сна — 5 шагов в секунду
         self._idle.set()

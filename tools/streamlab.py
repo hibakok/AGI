@@ -1,11 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Лаборатория обучения Потока: кривая потери и перплексия на отложенном.
+"""Лаборатория обучения Потока: онлайновая потеря и перплексия на свежем.
 
 Главная мера прогресса к AGI в числах: умеет ли единая модель УЧИТЬСЯ
-— потеря предсказания на тексте, который модель не видела (перплексия
-e^потери). Корпус — процедурный разговор (вопросы и ответы о выдуманных
-предметах: модель не может угадать ответ частотой) или файл --text.
-Запуск: python tools/streamlab.py [--full] [--text файл] [--steps N]
+— потеря предсказания на тексте, который модель не видела. Живая модель
+с этапа 478 — СЧЁТ (agi/stream/counter.py), поэтому «свежее» честно по
+построению: каждый токен предсказывается ДО того, как сосчитан
+(онлайновая потеря). Дополнительно считается перплексия на отложенных
+оборотах/окнах, которых модель не слышала. Корпус — процедурный разговор
+(вопросы и ответы о выдуманных предметах) или файл --text (первые 90% —
+учёба, последние 10% — отложенный кусок). Нейронная лаборатория (модули
+model/train/bit*) меряется tools/bitlab.py.
+
+Запуск: python tools/streamlab.py [--order 6] [--alpha 8] [--text файл]
+       [--turns 2000] [--every 500]
 """
 from __future__ import annotations
 
@@ -13,12 +20,14 @@ import argparse
 import random
 import sys
 import time
+from math import exp
 
 from checklib import ROOT
 
 sys.path.insert(0, str(ROOT))
 
-from agi.stream import DEFAULT, TINY, Stream  # noqa: E402
+from agi.stream import Stream  # noqa: E402
+from agi.stream.config import Config  # noqa: E402
 
 WORDS = ["кит", "сова", "тунва", "зорб", "клым", "нарва", "пёс", "гром",
          "лампа", "река", "тень", "пломб", "арка", "дым", "крот"]
@@ -38,60 +47,56 @@ def dialogue(rng: random.Random) -> tuple:
 
 
 def holdout(stream: Stream, rng: random.Random) -> float:
-    """Перплексия (e^средней потери) на свежих оборотах без шага обучения."""
-    from agi.stream.tokens import END_ID
-    from agi.stream.train import window_grads
-
+    """Перплексия (e^средней потери) на свежих оборотах без учёта в счёт."""
     losses = []
     for _ in range(24):
-        user, agent = dialogue(rng)
-        stream.opt.zero()
-        ids = ([1] + stream.vocab.encode(user) + [END_ID, 2]
-               + stream.vocab.encode(agent) + [END_ID])
-        losses.append(window_grads(stream.net, ids, stream.vocab,
-                                   random.Random(1), stream.config.negatives))
-    stream.opt.zero()          # градиенты замера не должны течь в следующий шаг
-    return sum(losses) / len(losses)
+        ids = [1] + stream.vocab.encode(dialogue(rng)[0]) + [3, 2] \
+            + stream.vocab.encode(dialogue(rng)[1]) + [3]
+        losses.append(stream.counter.loss(stream.counter.ctx, ids) / len(ids))
+    return exp(sum(losses) / len(losses))
 
 
-def run(config, steps: int, every: int, text=None) -> None:
-    """Учить steps оборотов (или окон файла), печатая потерю и перплексию."""
+def run(config: Config, turns: int, every: int, text=None) -> None:
+    """Учить обороты (или файл) и печатать онлайновую потерю, перплексию, скорость."""
     rng = random.Random(4)
     stream = Stream(config)
+    began = time.monotonic()
+    print("шаги  потеря(онлайн, свежее)  перплексия(отложенное)  т/с  узлы")
     if text:
         words = text.split()
-        stream.text(" ".join(words[:config.window]))
-        stream.opt.zero()
-        feed = lambda step: stream.text(" ".join(  # noqa: E731
-            words[(step * config.window) % len(words):][:config.window]))[0]
-    else:
-        stream.turn(*dialogue(rng))
-        stream.opt.zero()
-        feed = lambda step: stream.turn(*dialogue(rng))  # noqa: E731
-    began = time.monotonic()
-    print("шаги  потеря(учёба)  перплексия(свежее)  т/с")
-    for step in range(1, steps + 1):
-        loss = feed(step)
-        if step % every == 0 or step == steps:
-            fresh = holdout(stream, random.Random(9))
-            spent = time.monotonic() - began
-            print("{:>5}  {:>13.3f}  {:>18.2f}  {:>6.0f}".format(
-                step, loss, pow(2.718281828, fresh), stream.tokens / spent))
+        chunk = 4000
+        for start in range(0, len(words), chunk):
+            loss = stream.turn(" ".join(words[start:start + chunk]), "конец") or 0.0
+            if (start // chunk + 1) % max(1, every // chunk) == 0 or start + chunk >= len(words):
+                report(stream, loss, began, holdout(stream, random.Random(9)))
+        return
+    for step in range(1, turns + 1):
+        loss = stream.turn(*dialogue(rng))
+        if step % every == 0 or step == turns:
+            report(stream, loss, began, holdout(stream, random.Random(9)))
+
+
+def report(stream: Stream, loss: float, began: float, fresh: float) -> None:
+    """Строка отчёта: шаги, онлайновая потеря, перплексия отложенного, скорость, узлы."""
+    spent = time.monotonic() - began
+    print("{:>5}  {:>22.3f}  {:>22.1f}  {:>6.0f}  {}".format(
+        stream.steps, loss, fresh, stream.tokens / max(spent, 1e-9), stream.counter.nodes()))
 
 
 def main() -> None:
-    """Аргументы: --full (полная модель), --text файл, --steps N."""
+    """Аргументы: --order, --alpha (счёт), --text файл, --turns, --every."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--order", type=int, default=6)
+    parser.add_argument("--alpha", type=float, default=8.0)
     parser.add_argument("--text")
-    parser.add_argument("--steps", type=int, default=400)
-    parser.add_argument("--every", type=int, default=100)
+    parser.add_argument("--turns", type=int, default=2000)
+    parser.add_argument("--every", type=int, default=500)
     args = parser.parse_args()
     text = None
     if args.text:
         with open(args.text, encoding="utf-8") as handle:
             text = handle.read()
-    run(DEFAULT if args.full else TINY, args.steps, args.every, text)
+    run(Config(order=args.order, alpha=args.alpha), args.turns, args.every, text)
 
 
 if __name__ == "__main__":

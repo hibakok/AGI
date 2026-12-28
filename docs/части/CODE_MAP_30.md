@@ -45,4 +45,4 @@
 | `agi/stream/linalg.py` — `rms` | вектор | число | сумма квадратов функцией C (этап 477) |
 | `tools/bitlab.py`, `tools/stage477_check.py`, `scripts/bench477_primitives.py` | — | — | лаборатория равного времени, 34 проверки, замеры |
 
-(конец; предыдущая часть — docs/части/CODE_MAP_29.md)
+(продолжение — docs/части/CODE_MAP_31.md; предыдущая часть — docs/части/CODE_MAP_29.md)
