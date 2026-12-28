@@ -46,7 +46,7 @@ note_answer — самооценка надёжности): «статус» и 
 from __future__ import annotations
 
 from ..core import (absorbtwin, answerkind, anaphora, embedspeak,
-                    filefeed, forge_feed, mind, slowmap)
+                    filefeed, forge_feed, mind, slowmap, streammind)
 from ..core.state import AppState
 from . import branch_command, commands, learn, reader, remind, route, ui  # route — 288, branch_command — 291
 from .closing import close_gained  # гигиена этапа 288: закрытие — своя семья
@@ -400,6 +400,13 @@ def turn(text: str, state: AppState):
         # Этап 27/30/73 (моменты встречи и фон опыта — гигиена
         # потолка 463: семья одной валюты, кирпичик _meeting_tail).
         reply = _meeting_tail(reply, branch_reason, state)
+        # Этап 475 (Поток — единая предсказывающая модель): оборот
+        # мышления ЦЕЛИКОМ слышит одна обучаемая модель (реплика +
+        # ответ); вывод команд — не речь, поток его не учит. Тот же
+        # шов живёт в пути проверок (tools/checklib.repl_learn).
+        slowmap.timed("поток", state,
+                      lambda: streammind.learn_turn(text, ui.plain(reply),
+                                                    state))
     else:
         # ЭТАП 291 (гигиена потолка 500 строк, прецеденты —
         # reflection.py этапа 173 и route.py этапа 288): оборот

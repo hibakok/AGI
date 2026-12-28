@@ -154,6 +154,10 @@ class Journal:
         """
         return _find(self._lines(), _agent_phrase, words, limit, "")
 
+    def lines(self) -> List[str]:
+        """Окно строк журнала (файл или буфер ОЗУ) — для читателей опыта."""
+        return self._lines()
+
     def _lines(self) -> List[str]:
         """Окно строк журнала: файл (с конца до max_lines) или буфер ОЗУ.
 

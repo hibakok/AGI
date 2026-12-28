@@ -27,7 +27,7 @@ from . import (analogy, associations, chainthink, countlearn, disputesolve,
                gapthink, lessonreply, neurovoice, numbers, opinionbranch,
                perceive, proofthink, recap, recurspeak, reflexes, relforms,
                relthink,
-               reversemind, roles, sandbox, selfask, stated, synapply,
+               reversemind, roles, sandbox, selfask, stated, streammind, synapply,
                synthesis, tailask, text, triples, wordsummary, whythink)
 
 # Псевдонимы этапов 1–246 (та же последовательность кодом).
@@ -483,3 +483,8 @@ def _lesson_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
 # Реестр: порядок ветвей мышления побитово прежний (mind.py до этапа
 # 247, документация — mindorder.ORDER_DOC). Запасной ответ здесь нет:
 # он — отсутствие ответа, живёт в mind._single_answer после цикла.
+
+
+def _stream_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Ответ предсказанием единой обучаемой модели (Поток): молчит без опыта."""
+    return streammind.reply(phrase, state)

@@ -1,8 +1,9 @@
 """Сборка приложения: создаёт состояние и запускает диалог."""
 from __future__ import annotations
 
-from .console import history, learn, remind, repl, ui
-from .core import filefeed, identity, review, slowmap, unknownvalue
+from .console import commands, history, learn, remind, repl, ui
+from .core import (filefeed, identity, review, slowmap, streammind,
+                   unknownvalue)
 from .core.state import AppState
 
 
@@ -148,6 +149,13 @@ def run() -> None:
     forge_line = slowmap.timed(
         "ночная смена кузницы", state,
         lambda: forge_night.practice(state))
+    # Этап 475 (Поток — единая предсказывающая модель): консолидация
+    # при старте — обороты журнала прошлых встреч перечитываются ЕДИНОЙ
+    # обучаемой моделью полными окнами в бюджет секунд (чем длиннее
+    # история, тем больше она видела разговора). Тихая учёба, меряется
+    # часами; баннер молчит — новостей нет.
+    slowmap.timed("поток при старте", state,
+                  lambda: streammind.startup(state, frozenset(commands.INDEX)))
     # Гигиена слепых зон (этап 13): знания могли появиться вне диалога —
     # файлы данных правили вручную, принесли из старой версии или положили
     # файлом опыта. Зоны, на которые теперь есть ответ, закрываются сами
@@ -271,6 +279,9 @@ def run() -> None:
     # Этап 179 (нейро-основа): модель дописывается при прощании —
     # запись ленивая (раз в FLUSH_EVERY реплик), и короткая встреча
     # тоже должна пережить перезапуск (прецедент — stats.flush).
+    # Этап 475 (Поток): та же ленивая честность — модель пишется при
+    # прощании, если училась (переживает перезапуск).
+    streammind.farewell(state)
     state.embed.flush()
     # Этап 302 (символьная модель, столп «Порождение смыслом»):
     # та же ленивая честность — короткая встреча переживает

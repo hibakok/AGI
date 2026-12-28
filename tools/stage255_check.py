@@ -89,8 +89,8 @@ def check_branch_mounted() -> None:
     # этап 421: батарея стала вырожденной ещё эпохой 407; счётчик
     # перегнан за фактом этапа 459 гигиеной этапа 461 — класс раны
     # «проверка ждёт прошлое», урок 424).
-    expect("255-монтаж: состав вырос 43 -> 44 ветвями опыта",
-           len(names) == 44)
+    expect("255-монтаж: состав вырос 45 -> 46 ветвями опыта (463: + самоучитель; 475: + поток)",
+           len(names) == 46)
 
 
 def check_innate_untouched() -> None:
@@ -102,8 +102,8 @@ def check_innate_untouched() -> None:
     state = _fresh()
     _say("посчитай буквы: мир = 3, соль = 4, 12 = 0", state)
     names = mount.names(state)
-    expect("255-инвариант: врождённые 43 ветви — на местах",
-           names[:43] == skillreg.names_innate())
+    expect("255-инвариант: врождённые 45 ветвей — на местах (475: + поток)",
+           names[:45] == skillreg.names_innate())
 
 
 def check_tier_invariant() -> None:

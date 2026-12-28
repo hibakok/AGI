@@ -73,7 +73,7 @@ from .skillbranch import (  # гигиена этапа 379: обёртки — 
     _summary_branch,
     _symbolic_branch, _synapply_branch, _synonym_form_branch,
     _synthesis_branch, _tail_branch, _thinkloop_branch,
-    _selfteach_branch,
+    _selfteach_branch, _stream_branch,
     _why_branch, _why_free_branch,
 )
 BRANCHES: List[Branch] = [
@@ -154,6 +154,10 @@ BRANCHES: List[Branch] = [
     # (голое слово после двух соседей одного класса). Ветки знания
     # молчали — осталась честная гипотеза, как у порождения.
     ("вывод по классу", _classguess_branch),
+    # Этап 475 (Поток — единая предсказывающая модель): ПОСЛЕДНЯЯ ветвь
+    # состава — отвечает предсказанием только там, где все молчат;
+    # пока опыта мало, честно молчит, и ответ прежний (запасной).
+    ("поток", _stream_branch),
 ]
 
 

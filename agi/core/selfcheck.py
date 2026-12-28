@@ -488,6 +488,9 @@ def run_checks() -> List[Check]:
     from .checks_self import run_self_checks
 
     results += run_self_checks()
+    from .checks_stream import run_self_checks as run_stream_checks  # 475: Поток
+
+    results += run_stream_checks()
     return results
 
 

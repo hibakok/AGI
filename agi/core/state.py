@@ -13,6 +13,7 @@ from ..perception.album import Album
 from ..perception.soundlib import SoundLib
 from ..perception.videolib import VideoLib
 from ..system import paths
+from ..stream import Stream, profile
 from ..worlds.player import Player
 from .anaphora import SubjectThread
 from .bio import Bio
@@ -273,6 +274,9 @@ class AppState:
         # в прежнем порядке (гость раньше: guess и absorb уже есть).
         # Ничего кроме места жительства не меняется.
         statepredict.wire(self, ram)
+        # Этап 475 (Поток): единая предсказывающая модель — один обучаемый
+        # ученик на весь опыт; проверки и ОЗУ — малая модель, пользователь — полная.
+        self.stream = Stream(profile(ram), None if ram else paths.data_dir())
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают
