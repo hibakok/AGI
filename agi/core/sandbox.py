@@ -191,7 +191,8 @@ class Sandbox:
         phrase = requestform.single_head(phrase)
         # 1. Принятые кирпичики: фраза их предмета.
         for subject, (module, green) in list(self._mounted.items()):
-            found = sanstext.phrase(module, phrase)
+            # ЭТАП 473: живые таблицы «знание»/«связь» — как synapply
+            found = sanstext.phrase(module, phrase, state)
             if found is None:
                 continue
             return (sanstext.answer(module, subject, green, found),
@@ -203,7 +204,7 @@ class Sandbox:
             probe = self._probe(blueprint)
             if probe is None:
                 continue
-            found = sanstext.phrase(probe, phrase)
+            found = sanstext.phrase(probe, phrase, state)
             if found is None:
                 continue
             made = self.make(blueprint, state)

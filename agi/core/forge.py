@@ -19,14 +19,12 @@
 
 - synthesis.reply, разбор не удался (parse None): после честного
   «мало примеров» synteach — forge.reply пробует свой разбор
-  (предмет + двоеточие + пары «вход = ответ»; материал чисел
-  и списков прежним разбором не брался вовсе);
+  (материал чисел и списков прежним разбором не брался вовсе);
 - synthesis.reply, поиск не нашёл: ДО записи спроса — forge.
   try_subject: нашла — монтаж и ответ; не нашла — прежний отказ.
 
 Кузница пишет программы НАСТОЯЩИМ Python-кодом: ответ монтажа
-показывает solve-строку программы (требование 9 цели — всемогущество
-через программирование: код — артефакт, видимый человеку).
+показывает solve-строку (требование 9 цели: код — артефакт).
 
 Реестр data/forge.json (переживает перезапуск, восстанавливается
 песочницей при первом скане — та же валюта, что data/synthesis.json):
@@ -36,15 +34,13 @@
 
 Кирпичики модуля (по методике: вход, выход, функция):
 
-- parse(phrase) -> (предмет, примеры) / None: просьба с примерами
-  кузницы (свой разбор — шире чисел и списков, та же чистка сторон,
-  что у synparse._clean_example);
+- parse(phrase) -> (предмет, примеры) / None — просьба с примерами
+  кузницы (гигиена потолка — forge_parse, потолки там же);
 - reply(phrase, state) -> (текст, причина, уверенность) / None —
   шов «разбор не удался»;
 - try_subject(subject, examples, state, phrase, relearned, budget) ->
   (текст, причина, уверенность) / None — шов «поиск не нашёл»;
-  budget = (глубина, ширина луча) — глубокий поиск ночной смены
-  (этап 432: тот же монтаж, те же гейты; тексты ответов — forge_text);
+  budget — глубокий поиск ночной смены (432, тексты — forge_text);
 - remember / forget / restore — реестр data/forge.json.
 
 Модуль — ветвь мышления над песочницей (как synthesis над поиском):
@@ -357,6 +353,18 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
             return forge_text.pair_text(subject, count, names, asked)
         if status == "ок":
             program = payload[0]
+    if program is None:
+        # ЭТАП 473 (шаг 5 части 15 — ПРОГРАММЫ, ПИШУЩИЕ ЗНАНИЕ):
+        # ПЯТАЯ дорога — ГИПОТЕЗА КЛАССА ИЗ МАТЕРИАЛА. Строковые
+        # правды молчат, а ответ — подсписок входа: правда — отбор
+        # по неизвестному классу; кузница ВЫВОДИТ класс из примеров
+        # и САМА пишет знание. ПОСЛЕ строк (выведенный слабее
+        # строки), ДО мета-поиска ночи; гейты — forge_hypo.
+        from . import forge_hypo
+
+        hypo = forge_hypo.find(subject, examples, state)
+        if hypo is not None:
+            program = hypo[1]  # («гипотеза», (класс, члены))
     if program is None and budget is not None:
         # ЭТАП 435 (шаг 5б задачи «генеральный синтез» — мета-поиск
         # недостающего куска): цепочка, развилка и «каждый» молчат
@@ -396,6 +404,17 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
     from . import forge_lang  # форма программы: цепочка, развилка, каждый, фильтр
     from .forge_each import is_each
     from .forge_filter import is_filter
+    from . import forge_hypo  # ЭТАП 473: гипотеза класса из материала
+    # ЭТАП 473: гипотеза монтируется ФОРМОЙ «знание» (монтаж один,
+    # реестр один). Посадка тройками «вывод» — ДО сборки: снимок
+    # чертежа и экран иммунитета видят ЖИВУЮ таблицу с гипотезой;
+    # монтаж не встал — откат (rollback), память не отравлена.
+    hypo_program = None
+    planted: List[str] = []
+    if forge_hypo.is_hypothesis(program):
+        hypo_program = program
+        planted = forge_hypo.plant(hypo_program, state)
+        program = forge_hypo.knowledge_program(program)
     if is_each(program):
         built = forge_make.build_each(subject, program, examples)
     elif is_filter(program):
@@ -428,6 +447,7 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
             built = (forge_make.build(subject, program, examples))
     made = state.sandbox.make(built, state)
     if made is None:
+        forge_hypo.rollback(planted, state)  # гипотеза не встала
         return ("Я нашла программу для «{}» на общем языке, но мои "
                 "проверки на ней не стали зелёными — не принимаю её "
                 "в себя: способность с красными проверками была бы "
@@ -449,33 +469,16 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
 
     revisits = forge_grow.revisits(subject, state)
     grown_answers = forge_grow.grew(subject, examples, state)
-    mount = forge_text.relearn_text(subject, program, examples, green) \
-        if relearned else forge_text.mount_text(subject, program,
-                                                examples, green)
-    return _with_grown(mount, revisits, grown_answers)
-
-
-def _with_grown(mount: Tuple[str, str, str], revisits,
-                grown: List[Tuple[str, str, str]]
-                ) -> Tuple[str, str, str]:
-    """Ответ монтажа + строки возврата молчаний (этап 430).
-
-    Монтаж — не только предмет способности, но и возврат выросшего
-    языка к прежним молчаниям (grew): строка меры («вернулась к N
-    прежним молчаниям») и строки каждого возврата дописываются к
-    тексту ответа. Причины и уверенность — монтажа (возврат —
-    работа того же контура, его линии несут свои «почему» в тексте).
-    Пустой возврат — ответ монтажа побитово прежний.
-    """
-    if revisits is None and not grown:
-        return mount
-    lines = []
-    if revisits is not None:
-        lines.append("Язык моих опор вырос — я вернулась к {} прежним "
-                     "молчаниям.".format(revisits))
-    for text, _reason, _confidence in grown:
-        lines.append(text)
-    return (mount[0] + "\n" + "\n".join(lines), mount[1], mount[2])
+    # ЭТАП 473: гипотеза помечена честно (вывод, не факт)
+    if hypo_program is not None:
+        mount = forge_text.hypo_text(subject, hypo_program, examples,
+                                     green)
+    elif relearned:
+        mount = forge_text.relearn_text(subject, program, examples,
+                                        green)
+    else:
+        mount = forge_text.mount_text(subject, program, examples, green)
+    return forge_text.with_grown(mount, revisits, grown_answers)
 
 
 def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:

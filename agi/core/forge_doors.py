@@ -144,7 +144,8 @@ def split(phrase: str, wide: bool = False):
     на оба режима).
     """
     from .forge import MAX_SUBJECT_WORDS
-    from .synapply import ASK_WORDS, CONTAINERS, MATERIAL_CAP
+    from .synapply import (ASK_WORDS, CONTAINERS, MATERIAL_CAP,
+                           PREPOSITIONS)
     from . import text as textutil
 
     norm = textutil.normalize(phrase)
@@ -172,6 +173,26 @@ def split(phrase: str, wide: bool = False):
         if words[index] in CONTAINERS:
             continue  # связка — не материал и не тема
         if not seen_theme:
+            # ЭТАП 473 (широкий разрез СПИСКА; фронт «единая петля
+            # роста», шаг 5): кандидат в тему, перед которым ПРЕДЛОГ
+            # и за которым НЕ-контейнер, — не тема, а ГОЛЫЙ СПИСОК
+            # материала: просьба «пёстры из зола крап бусина» прежде
+            # резалась на предмет «пёстры из зола» + материал
+            # «крап бусина» (тема съедала первое слово списка —
+            # пары накапливались под РАЗНЫЕ предметы, батарея
+            # не собиралась ВООБЩЕ). Канон побитово жив: «сколько
+            # сумма у 7 и 8» — тема «сумма» ДО предлога; «буквы по
+            # алфавиту слова М» — за «по» не-контейнер
+            # «алфавиту», но за НИМ контейнер «слова» (не список —
+            # тема жива); «сложи цифры числа 47» — перед кандидатом
+            # единица «числа», не предлог. Правило ТОЛЬКО широкого
+            # режима: врождённый разрез побитово прежний.
+            if wide and index > 1 \
+                    and words[index - 1] in PREPOSITIONS \
+                    and index + 1 < len(words) \
+                    and words[index + 1] not in CONTAINERS:
+                start = index  # материал — весь список за предлогом
+                break
             seen_theme = True  # первое не-контейнерное — тема…
             theme_index = index
             continue
@@ -190,3 +211,38 @@ def split(phrase: str, wide: bool = False):
     if not 1 <= len(subject.split()) <= MAX_SUBJECT_WORDS:
         return None
     return subject, " ".join(material)
+
+def request_subject(phrase: str, state) -> Optional[str]:
+    """Фраза — ИЗВЕСТНАЯ кузнице просьба? Предмет корма / None.
+
+    ЭТАП 472 (живые двери-2): живое доказательство просьбы — ПАРА
+    (философия 471: правка человека и есть голос опыта): предмет
+    ШИРОКОГО разреза этой фразы уже живёт в корме хотя бы с одной
+    парой — форма речи доказана опытом, её дом — кузница, не
+    выслушивание связей. Ворота головы (защита канона): голова
+    фразы просьбенная — повелительная (requestform.request_head —
+    один источник на всю просьбу), слово-единица вычислений
+    (synapply.UNIT_WORDS: «буквы по алфавиту слова X») ИЛИ класс-
+    слово формы выбора (ЭТАП 473: предмет кончается списковым
+    предлогом «из» — «пёстры из зола крап бусина», один источник
+    с формой самоучителя FROM_WORD; рана каскада probe473: без
+    гейта повтор просьбы СЪЕДАЛСЯ уроком связей — «из» становилась
+    связью). Канон 472 жив: «кот ест рыбу» предлогом не кончается,
+    ложная пара под «кот ест» учение связей не глушит.
+    """
+    found = split(phrase, wide=True)  # разрез своего модуля
+    if found is None:
+        return None
+    subject, _material = found
+    if not state.forgefeed.pairs_of(subject):
+        return None  # форма ещё не доказана парой — гейт не стреляет
+    from . import requestform, synapply, text  # лениво
+
+    words = text.normalize(phrase).split()
+    if requestform.request_head(phrase) or words[0] in synapply.UNIT_WORDS:
+        return subject
+    from .forge_selfteach import FROM_WORD  # один источник «из»
+
+    if subject.split() and subject.split()[-1] == FROM_WORD:
+        return subject
+    return None

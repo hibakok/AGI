@@ -54,7 +54,7 @@ def reason(subject: str, green: int) -> str:
 
 
 def phrase(module: types.ModuleType,
-           phrase: str) -> Optional[Tuple[str, str, str]]:
+           phrase: str, state=None) -> Optional[Tuple[str, str, str]]:
     """Фраза глазами кирпичика: (вид, разбор, текст ответа) / None.
 
     Три протокола семейств кирпичиков (этап 129: каталог вырос
@@ -70,6 +70,17 @@ def phrase(module: types.ModuleType,
       песочница честно передаёт его целиком.
     None — фраза не про этот предмет: кирпичик не перехватывает
     чужие просьбы и вопросы (изоляция семейств).
+
+    ЭТАП 473 (фронт «единая петля роста», шаг 5 — «программы,
+    пишущие знание»; рана каскада probe473, сцена Г): модуль формы
+    «знание»/«связь» получает ЖИВУЮ таблицу вторым аргументом render
+    (_tables — та же валюта, что дверь применения synapply.apply):
+    прежде render без таблицы честно молчал, и форма «знание»
+    с головой БЕЗ врождённых слов (класс-слово + «из») не
+    применялась НИ ОДНОЙ дверью — свежая просьба падала в «знакомые
+    слова», применение выученного умирало. state=None (проверки
+    мастерской) — прежний уровень побитово: без таблицы кирпичик
+    честно молчит.
     """
     if hasattr(module, "expression"):
         found = module.expression(phrase)
@@ -80,6 +91,14 @@ def phrase(module: types.ModuleType,
     subject = module.ask(phrase)
     if subject is None:
         return None
+    tables = _tables(module, state)
+    # ЭТАП 473 (граница канона, окна 463-466): ASK-голова формы
+    # «знание»/«связь» — дом ДВЕРИ ПРИМЕНЕНИЯ (synapply): её ответ
+    # честно оборачивает источник («применён»), песочница чужой
+    # дом не перехватывает. Головы без врождённых слов (класс-слово
+    # + «из», слова-единицы) применяются здесь — их двери нет.
+    if tables and _ask_headed(phrase):
+        return None
     # ЭТАП 462 (форма «знание»): render без живого знания честно
     # молчит (None) — молчание кирпичика значит «не моя фраза»,
     # мышление идёт прежним порядком (раньше None печатался бы
@@ -88,12 +107,42 @@ def phrase(module: types.ModuleType,
         # Составная просьба: кортеж значений идёт в render
         # целиком — состав у семейства свой (этап 129: обобщение
         # протокола этапа 128 с двух значений на любую длину).
-        rendered = module.render(*subject)
+        rendered = module.render(*subject, **tables)
     else:
-        rendered = module.render(subject)
+        rendered = module.render(subject, **tables)
     if rendered is None:
         return None
     return ("текст", subject, rendered)
+
+
+def _ask_headed(phrase: str) -> bool:
+    """Фраза начинается головой применения (ASK_WORDS)?"""
+    from . import synapply, text  # лениво: без цикла импортов
+
+    words = text.normalize(phrase).split()
+    return bool(words) and words[0] in synapply.ASK_WORDS
+
+
+def _tables(module: types.ModuleType, state) -> dict:
+    """Живые таблицы формы «знание»/«связь» для render / {} (473).
+
+    Одна валюта с дверью применения (synapply.apply): модуль,
+    читающий знание или связи, получает живую таблицу вторым
+    аргументом. Чужой модуль (без флагов формы) — пустой словарь:
+    вызов render побитово прежний. state=None — таблиц нет
+    (проверки мастерской: без таблицы кирпичик честно молчит).
+    """
+    if state is None:
+        return {}
+    if getattr(module, "KNOWLEDGE", False):
+        from . import forge_knowledge
+
+        return {"знание": forge_knowledge.table(state)}
+    if getattr(module, "RELATION", False):
+        from . import forge_relations
+
+        return {"связи": forge_relations.table(state)}
+    return {}
 
 
 def answer(module: types.ModuleType, subject: str, green: int,

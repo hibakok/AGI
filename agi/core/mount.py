@@ -95,7 +95,7 @@ def _subject_reply(subject: str, phrase: str,
     mounted = state.sandbox.mounted_module(subject)
     if mounted is None:
         return None
-    found = sanstext.phrase(mounted, phrase)
+    found = sanstext.phrase(mounted, phrase, state)  # таблицы 473
     if found is None:
         return None
     green = state.sandbox.checks_of(subject)
