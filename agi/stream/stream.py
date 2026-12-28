@@ -72,8 +72,9 @@ class Stream:
         """Сеть и оптимизатор создаются при первом шаге, словарь достраивается."""
         if self.net is None:
             self.net = Net(self.config, self.vocab.size(), self.rng)
+            self.net.vocab_prior = self.vocab
             self.opt = Adam(self.net.params, self.net.emb,
-                            self.config.lr, self.config.clip)
+                            self.config.lr, self.config.clip, self.net.bias)
         self.net.emb.grow(self.vocab.size(), self.rng)
 
     def context(self, text: str) -> List[int]:

@@ -33,16 +33,23 @@ def weights_of(net) -> List[float]:
             flat.extend(row)
     for row in net.emb.w:
         flat.extend(row)
+    for row in net.bias.w:            # этап 477: смещение головки — после вложения
+        flat.extend(row)
     return flat
 
 
 def weights_into(net, flat: List[float]) -> bool:
-    """Разложить плоский список по весам; False — число не сошлось."""
+    """Разложить плоский список по весам; False — число не сошлось.
+
+    Файл без смещения (записан до этапа 477) читается тоже: смещение
+    остаётся нулями — прежний опыт не пропадает.
+    """
     expected = 0
     for p in net.params:
         expected += len(p.w) * len(p.w[0])
     expected += len(net.emb.w) * net.emb.cols
-    if len(flat) != expected:
+    plain = len(flat) == expected
+    if not plain and len(flat) != expected + len(net.bias.w):
         return False
     at = 0
     for param in net.params:
@@ -54,6 +61,10 @@ def weights_into(net, flat: List[float]) -> bool:
     for row in net.emb.w:
         for j in range(len(row)):
             row[j] = flat[at]
+            at += 1
+    if not plain:
+        for row in net.bias.w:
+            row[0] = flat[at]
             at += 1
     return True
 

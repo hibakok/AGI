@@ -52,10 +52,13 @@ def _position_grads(net: Net, h: List[float], x: List[float],
     """
     emb = net.emb
     rows = emb.w
+    bias = getattr(net, "bias", None)
     negs, weights = sample_negatives(vocab, rng, target, negatives)
-    scores = [dot(h, rows[target])]
+    scores = [dot(h, rows[target]) + vocab.log_prior(target)
+              + (bias.w[target][0] if bias else 0.0)]
     for neg in negs:
-        scores.append(dot(h, rows[neg]))
+        scores.append(dot(h, rows[neg]) + vocab.log_prior(neg)
+                      + (bias.w[neg][0] if bias else 0.0))
     top = max(scores)
     exps = [exp(score - top) for score in scores]
     total = exps[0]
@@ -67,6 +70,8 @@ def _position_grads(net: Net, h: List[float], x: List[float],
     grad_row = emb.touch(target)
     for j, value in enumerate(h):
         grad_row[j] += slope * value
+    if bias:
+        bias.touch(target)[0] += slope
     for k, neg in enumerate(negs):
         if weights[k] <= 0.0:
             continue
@@ -76,6 +81,8 @@ def _position_grads(net: Net, h: List[float], x: List[float],
         grad_row = emb.touch(neg)
         for j, value in enumerate(h):
             grad_row[j] += push * value
+        if bias:
+            bias.touch(neg)[0] += push
     gn_grad = net.gn.g[0]
     for j, value in enumerate(rmsnorm_gain(x, dh)):
         gn_grad[j] += value

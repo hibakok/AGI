@@ -4,8 +4,8 @@
 Вход — номера токенов; выход — скрытые состояния (после финальной
 нормы) и кэши слоёв, либо порождённые номера с их вероятностями.
 Выходная головка привязана к вложению: логит слова — скалярное
-произведение скрытого состояния со строкой вложения (одна матрица на
-вход и выход — меньше памяти и счёта).
+произведение скрытого состояния со строкой вложения плюс смещение слова
+(этап 477: без смещения частоты слов осваиваются медленно).
 
 Кирпичики: Net.params (всё для оптимизатора), Net.run (номера ->
 скрытые состояния, кэши, состояния слоёв), Net.logits (скрытое ->
@@ -34,6 +34,7 @@ class Net:
         self.d = config.d
         scale = 1.0 / sqrt(config.d)
         self.emb = Emb(vocab_size, config.d, scale, rng)
+        self.bias = Emb(vocab_size, 1, 0.0, rng)     # смещение головки: нули
         self.pos = Param(config.window, config.d, scale, rng)
         self.blocks = [Block(config.d, config.dff, config.heads, rng)
                        for _ in range(config.layers)]
@@ -75,9 +76,13 @@ class Net:
         return hidden, caches, (saved, pre)
 
     def logits(self, h: List[float], limit: Optional[int] = None) -> List[float]:
-        """Оценки слов: h·строка вложения, по всем номерам до limit."""
+        """Оценки слов: h·строка вложения + смещение, по всем номерам до limit."""
         rows = self.emb.w if limit is None else self.emb.w[:limit]
-        return [sum(map(mul, row, h)) for row in rows]
+        bias = self.bias.w
+        prior = getattr(self, "vocab_prior", None)   # Vocab: априорная частота
+        return [sum(map(mul, row, h)) + bias[i][0]
+                + (prior.log_prior(i) if prior is not None else 0.0)
+                for i, row in enumerate(rows)]
 
     def generate(self, ctx: List[int], max_len: int, stop: int,
                  forbid, limit: int):

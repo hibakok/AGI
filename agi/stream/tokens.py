@@ -10,12 +10,14 @@
 
 Кирпичики: tokenize (текст -> слова), Vocab.id_of (слово -> номер),
 Vocab.encode (текст -> номера), Vocab.word_of (номер -> слово или None),
-Vocab.count (учёт встреч для негативного сэмплирования), to_json/from_json.
+Vocab.count (учёт встреч для негативного сэмплирования), Vocab.log_prior
+(априорный логит частоты), to_json/from_json.
 """
 from __future__ import annotations
 
 import re
 import zlib
+from math import log
 from typing import Dict, List, Optional
 
 from .config import Config
@@ -51,6 +53,7 @@ class Vocab:
         self._table: List[int] = []
         self._table_at = 0
         self._pow: Dict[int, float] = {}   # номер -> счёт^0.75 (веса сэмплирования)
+        self._logn: Dict[int, float] = {}  # номер -> ln(счёт + 1/2) для априорной частоты
         self.pow_total = 0.0
 
     def size(self) -> int:
@@ -102,6 +105,7 @@ class Vocab:
             now = (before + 1) ** 0.75
             powers[index] = now
             self.pow_total += now - was
+            self._logn.pop(index, None)
         self.total += len(ids)
         if self.total >= self._table_at:
             self._rebuild_table()
@@ -115,6 +119,19 @@ class Vocab:
             table.extend([index] * reps)
         self._table = table or [PAD_ID]
         self._table_at = max(64, int(self.total * 1.3))
+
+    def log_prior(self, index: int) -> float:
+        """Априорный логит номера: ln частоты со сглаживанием (этап 477).
+
+        Частота берётся из счётчиков встреч (те же данные, что и сэмплы
+        негативов), поэтому модель начинает с базовой линии частот слов
+        и учится отклонению от неё — контексту. Счёт нулевой — как
+        половина встречи.
+        """
+        value = self._logn.get(index)
+        if value is None:
+            value = self._logn[index] = log(self._counts.get(index, 0) + 0.5)
+        return value - log(self.total + 0.5 * self.size())
 
     def weight_of(self, index: int) -> float:
         """Вероятность номера в таблице сэмплирования (счёт^0.75 / сумма)."""
@@ -146,6 +163,7 @@ class Vocab:
             vocab.total = int(data["total"])
             vocab._pow = {k: v ** 0.75 for k, v in vocab._counts.items()}
             vocab.pow_total = sum(vocab._pow.values())
+            vocab._logn = {}
         except (KeyError, TypeError, ValueError):
             return cls(config)
         return vocab

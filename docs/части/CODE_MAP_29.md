@@ -72,4 +72,4 @@
 | `agi/console/repl.py` — `run` | — | — | resume до чтения строки, pause после |
 | `tools/stage476_check.py`, `scripts/bench476_*.py`, `scripts/этап476_порядок.py` | — | — | проверки, замеры, наведение порядка |
 
-(конец; предыдущая часть — docs/части/CODE_MAP_28.md)
+(продолжение — docs/части/CODE_MAP_30.md)

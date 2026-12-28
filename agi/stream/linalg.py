@@ -50,7 +50,7 @@ def dot(a, b) -> float:
 
 def rms(x) -> float:
     """Среднеквадратичная длина вектора."""
-    return sqrt(sum(a * a for a in x) / len(x) + 1e-6)
+    return sqrt(sum(map(mul, x, x)) / len(x) + 1e-6)
 
 
 def rmsnorm(x, g):
