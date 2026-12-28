@@ -53,27 +53,27 @@ def _state():
 
 def _teach(state) -> None:
     """Живая память: определения выдуманных героев."""
-    repl_turn("нарв это флем", state)
-    repl_turn("веск это флем", state)
-    repl_turn("тольм это зорб", state)
+    repl_turn("сульм это мард", state)
+    repl_turn("вэрн это мард", state)
+    repl_turn("кель это пруф", state)
 
 
 def scene_reverse_answer() -> None:
     """Лечение: обратный вопрос — самоответ + самопара (рана Б)."""
     state = _state()
     _teach(state)
-    reply = repl_turn("кто флем из нарв веск тольм", state)
+    reply = repl_turn("кто мард из сульм вэрн кель", state)
     first = reply.splitlines()[0]
     tail = first.rsplit(":", 1)[-1].lower()
     expect("465-А: самоответ обратного вопроса звучит",
-           "нарв" in tail and "веск" in tail
-           and "тольм" not in tail, first[:70])
-    pairs = state.forgefeed.pairs_of("кто флем из")
+           "сульм" in tail and "вэрн" in tail
+           and "кель" not in tail, first[:70])
+    pairs = state.forgefeed.pairs_of("кто мард из")
     expect("465-А: самопара в корме",
-           pairs == [("нарв веск тольм", "нарв веск")],
+           pairs == [("сульм вэрн кель", "сульм вэрн")],
            "пары: {!r}".format(pairs))
     expect("465-А: монтаж на одной паре молчит (мало)",
-           "кто флем из" not in state.sandbox.subjects(),
+           "кто мард из" not in state.sandbox.subjects(),
            "смонтировано на одной паре — гейты обойдены!")
 
 
@@ -81,17 +81,17 @@ def scene_reverse_mount() -> None:
     """Лечение: обратная способность монтируется без человека."""
     state = _state()
     _teach(state)
-    repl_turn("кто флем из нарв веск тольм", state)
-    reply = repl_turn("кто флем из тольм нарв", state)
+    repl_turn("кто мард из сульм вэрн кель", state)
+    reply = repl_turn("кто мард из кель сульм", state)
     expect("465-Б: монтаж САМА после двух самопар",
-           "кто флем из" in state.sandbox.subjects(),
+           "кто мард из" in state.sandbox.subjects(),
            "способность не смонтирована")
     expect("465-Б: текст монтажа дописан к обороту",
            "НАШЛА" in reply, reply[:90])
     # Применение на СВЕЖЕМ материале — выученной способностью.
-    fresh = repl_turn("кто флем из тольм веск нарв", state)
+    fresh = repl_turn("кто мард из кель вэрн сульм", state)
     expect("465-Б: свежий материал — применением",
-           "применён" in fresh and "веск нарв" in fresh, fresh[:80])
+           "применён" in fresh and "вэрн сульм" in fresh, fresh[:80])
     expect("465-Б: учитель молчит (ученик вырос)",
            "моего знания" not in fresh.lower(), fresh[:80])
 
@@ -102,17 +102,17 @@ def scene_two_heads() -> None:
     _teach(state)
     # Прямая голова (463) и обратная (465): разные предметы,
     # один и тот же отбор по классу — правда знания одна.
-    straight = repl_turn("какие флем из нарв веск тольм", state)
-    reverse = repl_turn("кто флем из нарв веск тольм", state)
+    straight = repl_turn("какие мард из сульм вэрн кель", state)
+    reverse = repl_turn("кто мард из сульм вэрн кель", state)
     tail_s = straight.splitlines()[0].rsplit(":", 1)[-1].lower()
     tail_r = reverse.splitlines()[0].rsplit(":", 1)[-1].lower()
     expect("465-В: прямая голова — тот же отбор",
-           "нарв веск" in tail_s, straight[:70])
+           "сульм вэрн" in tail_s, straight[:70])
     expect("465-В: обратная голова — тот же отбор",
-           "нарв веск" in tail_r, reverse[:70])
+           "сульм вэрн" in tail_r, reverse[:70])
     expect("465-В: предметы разные (темы отдельны)",
-           state.forgefeed.pairs_of("какие флем из")
-           and state.forgefeed.pairs_of("кто флем из"),
+           state.forgefeed.pairs_of("какие мард из")
+           and state.forgefeed.pairs_of("кто мард из"),
            "темы не разделились")
 
 
@@ -122,14 +122,14 @@ def scene_teacher_silent() -> None:
 
     state = _state()
     _teach(state)
-    examples = [("нарв веск тольм", "нарв веск"),
-                ("тольм нарв", "нарв")]
-    forge.try_subject("кто флем из", examples, state)
+    examples = [("сульм вэрн кель", "сульм вэрн"),
+                ("кель сульм", "сульм")]
+    forge.try_subject("кто мард из", examples, state)
     expect("465-Г: тема смонтирована (подготовка)",
-           "кто флем из" in state.sandbox.subjects(), "нет монтажа")
+           "кто мард из" in state.sandbox.subjects(), "нет монтажа")
     from agi.core import forge_selfteach
 
-    found = forge_selfteach.theme("кто флем из нарв веск тольм", state)
+    found = forge_selfteach.theme("кто мард из сульм вэрн кель", state)
     expect("465-Г: theme молчит на смонтированной теме",
            found is None, "разобрал смонтированную: {!r}".format(found))
 
@@ -138,18 +138,18 @@ def scene_dead_class() -> None:
     """Чистота: неживой класс и пустой отбор — молчание."""
     state = _state()
     _teach(state)
-    reply = repl_turn("кто зурн из нарв веск", state)
+    reply = repl_turn("кто зурн из сульм вэрн", state)
     expect("465-Д: неживой класс — самоучитель молчит",
            "моего знания" not in reply.lower(), reply[:70])
     expect("465-Д: пары не пишутся",
            not state.forgefeed.pairs_of("кто зурн из"),
            "пара на выдуманном классе!")
     # Пустой отбор: класс жив, слов его класса в материале нет.
-    reply2 = repl_turn("кто зорб из нарв веск", state)
+    reply2 = repl_turn("кто пруф из сульм вэрн", state)
     expect("465-Д: пустой отбор — честное молчание",
            "моего знания" not in reply2.lower(), reply2[:70])
     expect("465-Д: пустой отбор — пары нет",
-           not state.forgefeed.pairs_of("кто зорб из"),
+           not state.forgefeed.pairs_of("кто пруф из"),
            "пара пустого отбора!")
 
 
@@ -157,11 +157,11 @@ def scene_no_from() -> None:
     """«кто»-вопрос без «из» — не форма выбора: прежний путь жив."""
     state = _state()
     _teach(state)
-    reply = repl_turn("кто флем", state)
+    reply = repl_turn("кто мард", state)
     expect("465-Е: без «из» — самоучитель молчит",
            "моего знания" not in reply.lower(), reply[:70])
     expect("465-Е: пары нет",
-           not state.forgefeed.pairs_of("кто флем"),
+           not state.forgefeed.pairs_of("кто мард"),
            "пара без формы!")
 
 
@@ -169,12 +169,12 @@ def scene_straight_463() -> None:
     """Контроль: прямая правда 463 жива (побитово)."""
     state = _state()
     _teach(state)
-    reply = repl_turn("какие флем из нарв веск тольм", state)
+    reply = repl_turn("какие мард из сульм вэрн кель", state)
     expect("465-Ж: «какие X из …» — самоответ как прежде",
-           "нарв веск" in reply.lower(), reply[:70])
-    pairs = state.forgefeed.pairs_of("какие флем из")
+           "сульм вэрн" in reply.lower(), reply[:70])
+    pairs = state.forgefeed.pairs_of("какие мард из")
     expect("465-Ж: пары прямой правды пишутся",
-           pairs == [("нарв веск тольм", "нарв веск")],
+           pairs == [("сульм вэрн кель", "сульм вэрн")],
            "пары: {!r}".format(pairs))
 
 
@@ -218,8 +218,8 @@ def scene_forge_alive() -> None:
                result[0][:60] if result else None))
     state2 = _state()
     _teach(state2)
-    examples2 = [("нарв веск тольм", "нарв веск"), ("тольм нарв", "нарв")]
-    found = forge_knowledge.find("кто флем из", examples2, state2)
+    examples2 = [("сульм вэрн кель", "сульм вэрн"), ("кель сульм", "сульм")]
+    found = forge_knowledge.find("кто мард из", examples2, state2)
     expect("465-К: форма знания 462 находит правду (тот же отбор)",
            found is not None and found[0] == "ок",
            "форма молчит: {!r}".format(found))
@@ -243,7 +243,7 @@ def scene_fresh_memory() -> None:
     from agi.core import forge_selfteach
 
     state = _state()  # свежая память: троек нет
-    found = forge_selfteach.theme("кто флем из нарв веск тольм", state)
+    found = forge_selfteach.theme("кто мард из сульм вэрн кель", state)
     expect("465-М: свежая память — theme молчит (знания нет)",
            found is None, "разобрал без знания: {!r}".format(found))
 

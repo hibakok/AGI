@@ -163,6 +163,15 @@ def practice(state) -> Optional[str]:
     прежнего отпечатка возвращаются ночи (словарь вырос — прежняя
     «deep»-пометка честно слепнет), следующая смена с новым
     примитивом в переборе находит правду и монтирует.
+
+    ЭТАП 467 (остаток шага 6 фронта — НОЧНАЯ САМОПРАКТИКА):
+    после прошлого и посева — БУДУЩЕЕ. Самодрил (forge_selfdrill)
+    строит вопросы ИЗ ЖИВОГО знания (темы, где знание есть, а
+    умения нет), самопары пишет той же валютой (selftaught=True),
+    монтаж — той же петлёй (гейты не ведают, кто дал пару).
+    Порядок честен: сначала прошлые молчания (обязательства),
+    затем примитивы языка, затем НОВЫЕ темы из знания — ночь
+    закрывает долги, прежде чем открыть новые горизонты.
     """
     from . import forge, forge_grow, forge_memory
 
@@ -193,15 +202,23 @@ def practice(state) -> Optional[str]:
         # ЭТАП 436 (сеятель): глубокий поиск смолчал — «deep»-молчания
         # честно стоят посева (правды в языке нет — язык сам растёт).
         seed_line = _seed_line(state)
+        # ЭТАП 467 (ночная самопрактика): и на ОДНОЙ смене с
+        # молчаниями рост из живого знания честен — баннеры
+        # складываются строками (сначала долги прошлым встречам,
+        # затем новые горизонты знания).
+        from . import forge_selfdrill
+
+        drill_line = forge_selfdrill.practice(state)
+        lines = [line for line in (seed_line, drill_line) if line]
         if not attempted:
-            return seed_line
+            return "\n".join(lines) if lines else None
         if not mounted:
             base = ("Пока вас не было: я сама вернулась к {} своим "
                     "молчаниям ночным поиском (глубина и якорь конца) — ни одно "
                     "пока не "
                     "раскрылось (предел записан: этот язык я уже "
                     "пробовала).".format(attempted))
-            return base if seed_line is None else base + "\n" + seed_line
+            return base + ("\n" + "\n".join(lines) if lines else "")
         if len(mounted) == 1:
             base = ("Пока вас не было: я сама вернулась к своему молчанию "
                     "«{}» — ночная смена нашла его правду (глубина или якорь "
@@ -213,8 +230,17 @@ def practice(state) -> Optional[str]:
                     "ночным поиском — {} раскрылись и приняты в меня: {}."
                     .format(attempted, len(mounted),
                             ", ".join("«{}»".format(one) for one in mounted)))
-        return base if seed_line is None else base + "\n" + seed_line
-    return None
+        return base + ("\n" + "\n".join(lines) if lines else "")
+    # ЭТАП 467 (ночная самопрактика): молчаний нет — но рост жив,
+    # если знание живо. Самодрил строит вопросы из живого знания
+    # (несмонтированные темы без живого корма) и монтирует той же
+    # петлёй; баннер честно складывается строками обоих потоков.
+    from . import forge_selfdrill
+
+    drill_line = forge_selfdrill.practice(state)
+    if drill_line is None:
+        return None
+    return drill_line
 
 
 def _seed_line(state) -> Optional[str]:

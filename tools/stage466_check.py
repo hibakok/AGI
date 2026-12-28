@@ -157,9 +157,9 @@ def scene_find_and_serialization() -> None:
     # Приоритет: классы главнее связей — «знание» ищется ПЕРВЫМ.
     state2 = _state()
     _teach(state2)
-    repl_turn("нарв это флем", state2)  # классы живы и со связями
-    examples_class = [("нарв веск", "нарв"), ("веск нарв", "веск")]
-    found_class = forge_relations.find("какие флем из", examples_class,
+    repl_turn("парда это свирн", state2)  # классы живы и со связями
+    examples_class = [("парда волк", "парда"), ("волк парда", "волк")]
+    found_class = forge_relations.find("какие свирн из", examples_class,
                                        state2)
     expect("466-Д: классовая правда не монтируется формой «связь»",
            found_class is None, "форма связей съела классы: {!r}".format(
@@ -188,16 +188,16 @@ def scene_dead_link() -> None:
 def scene_straight_forms_alive() -> None:
     """Контроль: формы 462/463/465 живы (побитово)."""
     state = _state()
-    repl_turn("нарв это флем", state)
-    repl_turn("веск это флем", state)
-    repl_turn("тольм это зорб", state)
-    reply = repl_turn("какие флем из нарв веск тольм", state)
+    repl_turn("парда это свирн", state)
+    repl_turn("волк это свирн", state)
+    repl_turn("лис это мурк", state)
+    reply = repl_turn("какие свирн из парда волк лис", state)
     expect("466-Ж: «какие X из …» — самоответ как прежде",
-           "нарв веск" in reply.lower(), reply[:70])
-    reply2 = repl_turn("кто флем из нарв веск тольм", state)
+           "парда волк" in reply.lower(), reply[:70])
+    reply2 = repl_turn("кто свирн из парда волк лис", state)
     tail = reply2.splitlines()[0].rsplit(":", 1)[-1].lower()
     expect("466-Ж: «кто X из …» — самоответ как прежде",
-           "нарв веск" in tail, reply2[:70])
+           "парда волк" in tail, reply2[:70])
 
 
 def scene_relation_question_alive() -> None:
