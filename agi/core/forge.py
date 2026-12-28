@@ -187,7 +187,7 @@ def try_subject(subject: str, examples: List[_Example], state: AppState,
         fast = forge_grow.fast_path(subject, examples, state)
         if fast is not None:
             return fast
-    fingerprint = forge_grow.fingerprint(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox, state)
     memory = forge_memory.load(state.sandbox)
     if subject in state.sandbox.subjects():
         if _already(subject, examples, state):

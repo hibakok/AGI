@@ -363,7 +363,7 @@ def reply(subject: str, examples: List[Tuple[str, str]],
     from . import forge_grow, forge_memory
 
     memory = forge_memory.load(state.sandbox)
-    fingerprint = forge_grow.fingerprint(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox, state)
     memory.note(subject, "пара", examples, fingerprint,
                 truths=tuple(found))
     return ("Ваши примеры подходят не одной моей догадке — их {} ({}). "

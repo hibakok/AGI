@@ -131,7 +131,7 @@ def refuse_tree(state, subject, examples, phrase: str
     asked = state.cantdo.note(cantdo.ask_subject(subject) or subject)
     state.gaps.resolve(phrase)
     memory = forge_memory.load(state.sandbox)
-    fingerprint = forge_grow.fingerprint(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox, state)
     memory.note(subject, "пара", examples, fingerprint)
     return ("Ваши примеры делятся на случаи, и один случай держит "
             "только одну пару — на ней сходятся разные мои догадки, "

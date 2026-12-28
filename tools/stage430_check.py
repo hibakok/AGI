@@ -117,9 +117,9 @@ def check_fingerprint_grows() -> None:
     from agi.core import forge_grow
 
     state = _fresh()
-    before = forge_grow.fingerprint(state.sandbox)
+    before = forge_grow.fingerprint(state.sandbox, state)
     _say(PILLAR_TEACH, state)
-    after = forge_grow.fingerprint(state.sandbox)
+    after = forge_grow.fingerprint(state.sandbox, state)
     expect("430-рана-2: монтаж растит отпечаток",
            after[0] == before[0] + 1, "{} -> {}".format(before, after))
 
@@ -151,7 +151,7 @@ def check_silence_blinds() -> None:
     subject = ROUTE_TEACH.split(":")[0]
     expect("430-повтор: запись жива (отпечаток тот же)",
            memory.get(subject,
-                      forge_grow.fingerprint(state2.sandbox))
+                      forge_grow.fingerprint(state2.sandbox, state2))
            is not None, "записи нет")
     # Рост состоялся, возврат перечитал молчание и не нашёл: запись
     # теперь НОВОГО отпечатка — третья встреча (язык того же размера)

@@ -117,10 +117,16 @@ def mount_text(subject: str, steps, examples: List[_Example],
 
 def relearn_text(subject: str, steps, examples: List[_Example],
                  green: int) -> Tuple[str, str, str]:
-    """Ответ о переученной программе: было/стало — откат не молчалив."""
+    """Ответ о переученной программе: было/стало — откат не молчалив.
+
+    ЭТАП 469 (каскад, вскрыт разведкой tools/explore470_relearn.py):
+    format-строка несла ДВА слота при ОДНОМ аргументе — IndexError
+    валил всю реплику; путь был недостижим до шва деклараций
+    (relearned=True + монтаж кузницей — прежние сцены не гоняли).
+    """
     text, reason, confidence = mount_text(subject, steps, examples, green)
     return ("Моя прежняя программа «{}» не воспроизводила новые "
-            "примеры — я сняла её и {}".format(subject)
+            "примеры — я сняла её и ".format(subject)
             + text[len("Такой способности у меня не было — и "):],
             reason.replace("найден поиском кузницы",
                            "перепринят поиском кузницы"),

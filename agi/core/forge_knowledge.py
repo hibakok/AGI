@@ -61,6 +61,11 @@ explore462_surrogate.py): кузница — единственный орган
   исполнение (живой отбор);
 - find(subject, examples, state) -> («ок», программа) /
   («пара», (N, имена)) / None — поиск класса по примерам;
+- uses_knowledge(subject, examples, state) -> bool — шов синтеза
+  ДО гейта 399 (468): правда батареи — знание-композиция;
+  (шов деклараций 469 — declares_knowledge — живёт в своём
+  модуле agi/core/forge_declare.py: гигиена потолка 500 строк,
+  прецедент gapnote 463);
 - name(program) -> str — имя для человека («знание: класс «класс»»);
 - to_json(program) / from_json(data) — сериализация реестра;
 - build_knowledge(subject, program, examples) -> Blueprint —

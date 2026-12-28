@@ -175,7 +175,7 @@ def practice(state) -> Optional[str]:
     """
     from . import forge, forge_grow, forge_memory
 
-    fingerprint = forge_grow.fingerprint(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox, state)
     memory = forge_memory.load(state.sandbox)
     queue = _ordered(memory, fingerprint)
     seed_line = None

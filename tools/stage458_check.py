@@ -249,7 +249,7 @@ def check_gate_refusal_seen() -> None:
         # Очередь ночи видит его (worth того же языка без deep).
         from agi.core import forge_grow
 
-        fp = forge_grow.fingerprint(state.sandbox)
+        fp = forge_grow.fingerprint(state.sandbox, state)
         queue = forge_night._ordered(memory, fp)
         expect("очередь ночи: молчание отказа в очереди",
                any(subject == "сколько раз кот"

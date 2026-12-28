@@ -95,7 +95,7 @@ def scene_b() -> None:
 
     memory = forge_memory.load(state.sandbox)
     subject = X_TEACH.split(":")[0]
-    entry = memory.get(subject, forge_grow.fingerprint(state.sandbox))
+    entry = memory.get(subject, forge_grow.fingerprint(state.sandbox, state))
     third = _say(X_TEACH, state)
     print("СЦЕНА B (рост языка против отпечатка):")
     print("  монтаж опоры: {}".format(

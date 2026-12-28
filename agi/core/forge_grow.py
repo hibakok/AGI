@@ -63,9 +63,10 @@
 
 Кирпичики модуля (по методике: вход, выход, функция):
 
-- fingerprint(sandbox) -> (число опор, число примитивов) — живой
-  отпечаток языка: принятые кузничные умения песочницы + словарь
-  примитивов;
+- fingerprint(sandbox, state=None) -> (число опор, число
+  примитивов, crc классов, crc связей) — живой отпечаток языка
+  И знания: принятые кузничные умения песочницы + словарь
+  примитивов + таблицы форм (469: учить факт = менять отпечаток);
 - grew(subject, examples, state) -> [(текст, причина, уверенность)]
   / [] — монтаж «subject» случился: перечитать живые молчания,
   вернуть поиск для каждой (ответы — как ответы кузницы; [] —
@@ -169,8 +170,9 @@ def _pillar_steps(module) -> Optional[tuple]:
     return tuple(out)
 
 
-def fingerprint(sandbox) -> tuple:
-    """Живой отпечаток языка: (число опор, число примитивов).
+def fingerprint(sandbox, state=None) -> tuple:
+    """Живой отпечаток языка И знания: (опоры, примитивы,
+    классы, связи).
 
     Опоры — ПРИНЯТЫЕ умения песочницы, чьи программы выразимы
     шагами языка кузницы (кузничные STEPS напрямую, синтезные —
@@ -179,6 +181,16 @@ def fingerprint(sandbox) -> tuple:
     ФАКТОМ песочницы, не привязками, живущими только внутри
     поиска: монтаж любой переводимой опоры меняет отпечаток
     в тот же оборот.
+
+    ЭТАП 469 (рана-2 замера probe469_before, сцена Б): знание —
+    часть живого языка форм: таблицы классов (462) и связей
+    (466) входят в отпечаток crc32. Учить факт = менять
+    отпечаток = будить спящие молчания (прежнее «не нашлось»
+    могло стать неправдой РОСТОМ ЗНАНИЯ — быстрый путь памяти
+    возвращал просроченный отказ ДО того, как формы-декларации
+    видели батарею). state=None — внешний инструмент без
+    состояния: знание честно нулевое (отпечаток 4-местный
+    всегда — записи сравнимы между всеми точками вызова).
     """
     from . import forge_lang
 
@@ -191,7 +203,35 @@ def fingerprint(sandbox) -> tuple:
         module = sandbox.mounted_module(name)
         if _pillar_steps(module) is not None:
             pillars += 1
-    return (pillars, len(forge_lang.PRIMITIVES))
+    know = links = 0
+    if state is not None:
+        from . import forge_knowledge, forge_relations
+
+        know = _table_crc(forge_knowledge.table(state))
+        links = _table_crc(forge_relations.table(state))
+    return (pillars, len(forge_lang.PRIMITIVES), know, links)
+
+
+def _table_crc(table) -> int:
+    """Детерминированный отпечаток таблицы знания: crc32.
+
+    Встроенный hash() строк рандомизирован между процессами
+    (PYTHONHASHSEED), а отпечаток живёт в JSON между
+    перезапусками — только crc32. Нормализация: все уровни
+    отсортированы — порядок записи фактов отпечатка не меняет
+    (одна и та же правда — один отпечаток), рост/смена состава
+    меняет.
+    """
+    import zlib
+
+    def _norm(value):
+        if isinstance(value, dict):
+            return sorted((_norm(k), _norm(v)) for k, v in value.items())
+        if isinstance(value, (list, tuple, set)):
+            return sorted(_norm(one) for one in value)
+        return value
+
+    return zlib.crc32(repr(_norm(table)).encode("utf-8"))
 
 
 def _mount_text(subject: str, fresh: bool) -> Tuple[str, str, str]:
@@ -295,7 +335,7 @@ def fast_path(subject: str, examples: List[_Example], state
     from . import forge_memory
 
     sandbox = state.sandbox
-    fingerprint_ = fingerprint(sandbox)
+    fingerprint_ = fingerprint(sandbox, state)
     memory = forge_memory.load(sandbox)
     remembered = memory.get(subject, fingerprint_)
     if remembered is None or memory.answered(subject, examples) \

@@ -207,9 +207,9 @@ def check_not_a_pillar() -> None:
         before = None
         from agi.core import forge_grow
 
-        before = forge_grow.fingerprint(state.sandbox)
+        before = forge_grow.fingerprint(state.sandbox, state)
         repl_turn(A_TEACH, state)
-        after = forge_grow.fingerprint(state.sandbox)
+        after = forge_grow.fingerprint(state.sandbox, state)
         expect("434-граница: монтаж формы НЕ растит отпечаток опор",
                after[0] == before[0], "{} -> {}".format(before, after))
         from agi.core import forge

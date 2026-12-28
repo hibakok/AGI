@@ -269,7 +269,7 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     if not relearned:
         from . import forge_grow, forge_memory
 
-        fingerprint = forge_grow.fingerprint(state.sandbox)
+        fingerprint = forge_grow.fingerprint(state.sandbox, state)
         memory = forge_memory.load(state.sandbox)
         remembered = memory.get(subject, fingerprint)
         # Пользователь ответил на просьбу пары (материал богаче
@@ -302,9 +302,24 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
     # перебор с ЖИВОЙ таблицей нашёл программу — тогда знание
     # монтируется ДО гейта; молчит — путь побитово прежний
     # (гейт, двери, отказ) — ни один прежний ответ не меняется.
-    from . import forge_knowledge  # лениво: цикл невозможен
+    # ЭТАП 469 (задел 468 — суррогат в дверях, вторая половина
+    # шва): правда ПОДСПИСКОВЫХ батарей («кто летает быстро из …»
+    # — связь 466 / класс 462) тоже главнее строковых дверей:
+    # раньше двери монтировали суррогат («первое слово» на
+    # примерах, где ответы случайно первые) раньше живой формы
+    # знания — форма жила ниже конвейера и до батареи не дошла
+    # (замер probe469_before, сцена А; лгущий монтаж — рана).
+    # declares_knowledge (модуль forge_declare — гигиена потолка
+    # forge_knowledge, прецедент gapnote 463) пускает в кузницу
+    # батарею, чей ответ — подсписок И живая форма заявляет «ок»
+    # (конкретную правду); спор («пара») и молчание — двери
+    # работают как раньше (побитово; сцена В замера — чисто
+    # строчная батарея).
+    from . import forge_declare, forge_knowledge  # лениво
 
-    if forge_knowledge.uses_knowledge(subject, examples, state):
+    if forge_knowledge.uses_knowledge(subject, examples, state) \
+            or forge_declare.declares_knowledge(subject, examples,
+                                                state):
         from . import forge  # лениво: шов один, импорт лёгок
 
         forged = forge.try_subject(subject, examples, state, phrase,

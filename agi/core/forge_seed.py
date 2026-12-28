@@ -240,7 +240,7 @@ def _grow_scount(state) -> Optional[Tuple[str, str]]:
     """
     from . import forge_grow, forge_memory, forge_vocab
 
-    fingerprint = forge_grow.fingerprint(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox, state)
     memory = forge_memory.load(state.sandbox)
     seeds = []
     for subject, entry in memory.deep_silences():
@@ -299,7 +299,7 @@ def _grow_wcount(state) -> Optional[Tuple[str, str]]:
     """
     from . import forge_grow, forge_memory, forge_vocab
 
-    fingerprint = forge_grow.fingerprint(state.sandbox)
+    fingerprint = forge_grow.fingerprint(state.sandbox, state)
     memory = forge_memory.load(state.sandbox)
     seeds = []
     for subject, entry in memory.deep_silences():
