@@ -155,9 +155,11 @@ def repl_learn(phrase: str, state) -> tuple:
     absorbtwin.note_tail(state, kind)
     if mind.no_answer(branch_reason):
         reply = repl.note_gap(phrase, reply, branch_reason, state)
-        # ЭТАП 454: провал вопроса-вычисления — ждущий вопрос корма
-        # (тот же шов, что у живой реплики repl.turn).
-        forge_feed.note_failure(phrase, branch_reason, state)
+    # ЭТАП 471 (живые двери кузницы): тот же шов, что у живой
+    # реплики repl.turn — провал и честного «не умею» (teachable
+    # причины «не-умение:») ждёт правку человека кормом; ворота
+    # решает сам мост (teachable внутри note_failure).
+    forge_feed.note_failure(phrase, branch_reason, state)
     # Этап 69 (ступень R5 — взятие): знание из потока закрывает слепые
     # зоны — тот же кирпичик цикла диалога, что и в живой реплике
     # (внутри — и сверка урока этапа 235: путь живой реплики один).
