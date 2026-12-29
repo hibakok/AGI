@@ -7,7 +7,8 @@
 молчит, опыт достаточен и модель уверена в каждом слове; ответ честно
 назван предсказанием, а не знанием (слепая зона фразы живёт).
 
-Кирпичики: learn_turn (оборот -> потеря), recall_reply (фраза -> ответ по
+Кирпичики: learn_turn (оборот -> потеря), trunk_reply (фраза -> признание
+услышанного или тема по памяти эпизодов), recall_reply (фраза -> ответ по
 памяти эпизодов), hear_material (текст файла
 опыта -> счёт без замера), startup (журнал -> обороты в поток),
 background_resume/background_pause (паузы диалога обращаются в «сон»
@@ -20,7 +21,7 @@ from __future__ import annotations
 import os
 from typing import List, Optional, Tuple
 
-from ..stream import recall
+from ..stream import recall, trunk
 from ..stream.stream import turns_of
 READY_STEPS = 12      # шагов обучения до первого ответа предсказанием
 READY_TOKENS = 100    # услышанных токенов до первого ответа
@@ -32,6 +33,7 @@ TEST_BUDGET = 0.0     # в проверках мастерской (AGI_STREAM_T
 REASON = "по предсказанию потока"
 KIND = "поток"
 KIND_MEMORY = "память"
+KIND_TRUNK = "ствол"
 TIGHT = frozenset(".,!?;:")   # знаки, прилипающие к предыдущему слову
 
 
@@ -164,15 +166,67 @@ def reply(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
             confidence, KIND)
 
 
+def trunk_reply(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Ответ ствола памяти: (текст, причина, уверенность, вид) или None.
+
+    Этап 483: утверждение и тема слышатся ОБУЧАЕМОЙ памятью раньше
+    рукописных слушателей (agi/stream/trunk.py). Формы, которые ствол
+    уступает инструментам: вопрос без знака «?» (вопросное слово в любом
+    месте — questionspot.question_at: «что такое москва», «сколько стоит
+    кофе!» — без ответа такая фраза падает в запасной ответ и честно
+    становится пробелом карты незнания), мнение глаголом («я люблю кофе»
+    — opinionhear.verb_led), перемена мнения («передумал: …» —
+    opinion.rethink), точная оценка последним словом («мёд вкусный» —
+    EVAL_WORDS), просьба рассказать («расскажи про …» — LEAD), просьба
+    повелительным глаголом (requestform), врождённый рефлекс («до
+    свидания», «спасибо» — reflexes) и точная форма определения («x это
+    y», «x — y» — stated.statement). Тема отвечает и в уступленных
+    формах. Признанное услышанное знанием не отвечает
+    (answerkind.heard_only): кандидат связей, записанный выслушиванием,
+    остаётся жить, а пробелом карты незнания фраза не становится.
+    Авария памяти не рвёт диалог.
+    """
+    from . import opinionhear, questionspot, requestform, stated, text   # швы ядра: формы, которые ствол уступает инструментам
+
+    stream = state.stream
+    asked = (text.asked(phrase)
+             or questionspot.question_at(text.normalize(phrase).split()) is not None)
+    words = opinionhear.normalize_lead(phrase).split()
+    from . import opinion, reflexes   # швы ядра: перемена мнения и врождённые рефлексы — их дороги
+
+    opinion_form = (opinionhear.verb_led(phrase) or opinion.rethink(phrase) is not None
+                    or (bool(words) and words[-1] in opinionhear.EVAL_WORDS)
+                    or (bool(text.normalize(phrase).split())
+                        and text.normalize(phrase).split()[0] in opinionhear.LEAD))
+    words_set = set(text.normalize(phrase).split())
+    reflex_form = any(reflexes._matches(one, words_set) for one in reflexes.REFLEXES)
+    tool_form = (asked or opinion_form or reflex_form
+                 or requestform.request_head(phrase) or stated.statement(phrase) is not None)
+    try:
+        found = trunk.respond(stream.episodes, phrase, stream.vocab, stream.matcher,
+                              allow_ack=not tool_form, question_word=stream.question_word,
+                              innate=stream.link_words)
+    except (MemoryError, OverflowError, ValueError):
+        return None
+    if found is None:
+        return None
+    text = found.text(stream.vocab)
+    if not text:
+        return None
+    return text, found.reason(), found.confidence(), KIND_TRUNK
+
+
 def recall_reply(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Ответ по памяти эпизодов: (текст, причина, уверенность, вид) или None.
 
-    Вопрос согласовывается с услышанными предложениями (agi/stream/recall.py);
+    Вопрос ведёт ствол памяти (agi/stream/trunk.question): наследование по
+    классу, тема, затем заполнение/подтверждение/поправка (recall.py);
     молчит, когда память не находит согласия. Авария памяти не рвёт диалог.
     """
     stream = state.stream
     try:
-        found = recall.ask(stream.episodes, phrase, stream.vocab, stream.matcher)
+        found = trunk.question(stream.episodes, phrase, stream.vocab, stream.matcher,
+                               stream.question_word, stream.link_words)
     except (MemoryError, OverflowError, ValueError):
         return None
     if found is None:

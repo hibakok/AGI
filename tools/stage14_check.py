@@ -48,7 +48,7 @@ def check_zones_filter() -> None:
     # фразы вне досягаемости выучивания связей.
     many = AppState(ram=True)
     for index in range(learn.TOP_LIMIT + 1):
-        repl_learn("загадка {}".format(index), many)
+        repl_learn("что такое загадка {}".format(index), many)   # этап 483: зона — вопрос без ответа
     report = commands.try_handle("чему научиться", many)
     expect("фильтр: подсказка при большом списке",
            "Зон много" in report and "чему научиться <слово>" in report,

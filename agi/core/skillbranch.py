@@ -417,55 +417,6 @@ def _classguess_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]
     return found
 
 
-def _spoken_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
-    """Порождение из нейро-основы: догадка словами опыта (этап 190)."""
-    spoken = embedspeak.reply(phrase, state)
-    if spoken is None:
-        return None
-    return spoken[0], spoken[1], spoken[2], "нейро-генерация"
-
-
-def _symbolic_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
-    """Порождение символами: связка слов из распределения опыта (этап 355).
-
-    Фронт «символьная модель без голоса» (ревизия 149 разбора):
-    символьная модель (этап 302) училась каждым живым оборотом,
-    но ни одна ветвь мышления её не спрашивала. Ветвь — ПОСЛЕ
-    словесного порождения: где догадка целыми словами молчит,
-    звучит связка, порождённая символами (neurovoice.reply);
-    ворота и свёрка — один протокол догадок (embedspeak.guess).
-    """
-    spoken = neurovoice.reply(phrase, state)
-    if spoken is None:
-        return None
-    return spoken[0], spoken[1], spoken[2], "нейро-генерация"
-
-
-def _recurrent_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
-    """Порождение из состояния: связка слов рекуррентного субстрата
-    (ЭТАП 395 — шаг 7 задачи «рекуррентный субстрат», монтаж
-    порождения из состояния; живая проба ДО кода — tools/
-    probe395_before.py, сцены А–Г).
-
-    Фронт планов части 11 (столп «Самоулучшение структуры»):
-    субстрат (этапы 387–393) предсказывал хвостовую правду
-    с первой встречи (проба 394), но ни одна ветвь мышления
-    его не спрашивала — вопрос «акула дышит чем» получал тишину
-    запасного ответа ПРИ ЖИВОМ foresee ['жабрами'] (рана «измеритель,
-    не разум», повторение ревизии 5). Ветвь — ПОСЛЕ связки
-    символов: иерархия дверей — иерархия встреч (слово индексов
-    главнее обобщения, обобщение главнее сходимости форм,
-    состояние — честнейшая: чужой субъект молчит, вердикт 394).
-    Ворота и свёрка — один протокол догадок (embedspeak.guess:
-    пол меры speak_floor, вопросная обвязка ASK_TAIL, эхо —
-    recurspeak.speak).
-    """
-    spoken = recurspeak.reply(phrase, state)
-    if spoken is None:
-        return None
-    return spoken[0], spoken[1], spoken[2], "нейро-генерация"
-
-
 def _associations_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Группа смысла по опыту: поле, соседи, знакомые слова, аналогия (этапы 12–179)."""
     return associations.reply(phrase, state)
@@ -483,13 +434,3 @@ def _lesson_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
 # Реестр: порядок ветвей мышления побитово прежний (mind.py до этапа
 # 247, документация — mindorder.ORDER_DOC). Запасной ответ здесь нет:
 # он — отсутствие ответа, живёт в mind._single_answer после цикла.
-
-
-def _stream_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
-    """Ответ предсказанием единой обучаемой модели (Поток): молчит без опыта."""
-    return streammind.reply(phrase, state)
-
-
-def _recall_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
-    """Ответ по быстрой памяти эпизодов (согласка вопроса с услышанным)."""
-    return streammind.recall_reply(phrase, state)

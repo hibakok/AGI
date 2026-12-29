@@ -58,10 +58,45 @@ class Pairing:
             left, right = -1, len(self.heard)
         return left + 1, right
 
+    def region(self, at: int) -> Tuple[int, int]:
+        """Отрезок эпизода, отвечающий слову вопроса at (публичный вид _region)."""
+        return self._region(at)
+
+    def filler_runs(self) -> List[List[int]]:
+        """Ответ на спрос ЦЕЛЫМИ отрезками эпизода (слова подряд): [[в, океане]], [[киты], [дельфины]].
+
+        Слова одного отрезка — одна фраза ответа («в океане»), а не список слов.
+        """
+        return [[self.heard[j] for j in run] for run in self._runs()]   # позиции -> номера слов
+
+    def _runs(self) -> List[Tuple[int, ...]]:
+        gaps = self.gaps()
+        unclosed = [j for j in range(len(self.heard)) if j not in self._s_at]
+        if len(gaps) == 1 and len(unclosed) > 1 and unclosed[-1] - unclosed[0] == len(unclosed) - 1:
+            return [tuple(unclosed)]
+        runs: List[Tuple[int, ...]] = []
+        for at in gaps:
+            start, end = self._region(at)
+            runs.append(tuple(j for j in range(start, end) if j not in self._s_at))
+        runs = [run for run in runs if run]
+        if not runs:
+            return [tuple(unclosed)]
+        return runs
+
     def fillers(self) -> List[int]:
-        """Слова эпизода — ответ на спрос: в отрезках запросов, иначе все незакрытые."""
+        """Слова эпизода — ответ на спрос: один сплошной отрезок незакрытых слов — целиком; иначе отрезки запросов, иначе все незакрытые.
+
+        Этап 483: один спрос и все незакрытые слова эпизода стоят подряд —
+        это и есть ответ, где бы он ни стоял («где живут киты?» ->
+        «киты живут в океане» -> «в океане»): прежнее правило соседства
+        искало ответ только МЕЖДУ согласованными словами и молчало.
+        """
+        gaps = self.gaps()
+        unclosed = [j for j in range(len(self.heard)) if j not in self._s_at]
+        if len(gaps) == 1 and len(unclosed) > 1 and unclosed[-1] - unclosed[0] == len(unclosed) - 1:
+            return [self.heard[j] for j in unclosed]
         out: List[int] = []
-        for at in self.gaps():
+        for at in gaps:
             start, end = self._region(at)
             out.extend(self.heard[j] for j in range(start, end)
                         if j not in self._s_at and self.heard[j] not in out)

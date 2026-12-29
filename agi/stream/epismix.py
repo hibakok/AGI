@@ -20,24 +20,33 @@ class EpisMix:
     """Примесь фасада: всё, что соединяет эпизоды с оборотом диалога."""
 
     def _episodes_init(self) -> None:
-        """Создать пустую память и сверку слов по текущему словарю."""
+        """Создать пустую память и сверку слов по текущему словарю.
+
+        question_word — словарь вопросных слов ядра (этап 483; шов ставит
+        agi/core/state.py): по нему предложение без «?» узнаётся вопросом.
+        """
         self.episodes = Episodes()
         self.matcher = Matcher(self.vocab)
+        self.question_word = None
+        self.link_words = None       # врождённые слова-связки ядра («это», «—»), этап 483
 
     def _remember_episodes(self, user_text: str, agent_text: str) -> None:
         """Услышать оборот памятью эпизодов: реплика человека и ответ программы."""
-        self.episodes.hear(user_text, USER, self.vocab, self.matcher)
+        self.episodes.hear(user_text, USER, self.vocab, self.matcher, self.question_word)
         self.episodes.hear(agent_text, AGENT, self.vocab, self.matcher)
 
     def _episodes_json(self) -> dict:
         """Память как данные файла stream.json: эпизоды и рамки."""
-        return {"episodes": self.episodes.to_json(), "frames": self.episodes.frames.to_json()}
+        return {"episodes": self.episodes.to_json(), "frames": self.episodes.frames.to_json(),
+                "tally": self.episodes.tally_json()}
 
     def _episodes_load(self, data: dict) -> None:
         """Прочитать память из данных файла; сверка слов — по прочитанному словарю."""
         stored = data.get("memory", {})
         self.episodes = Episodes.from_json(stored.get("episodes", []), self.vocab)
         self.episodes.frames = Frames.from_json(stored.get("frames", []))
+        if "tally" in stored:   # файлы до этапа 483 без счёта: слова вопросов выучиваются заново
+            self.episodes.load_tally(stored["tally"])
         self.matcher = Matcher(self.vocab)
 
     def _episodes_line(self) -> str:

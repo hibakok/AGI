@@ -44,6 +44,7 @@ from .owngoals import OwnGoals
 from .pending import Pending
 from .reach import Fresh
 from .relationlisten import Relations
+from .roleparse import QUESTION_WORDS
 from .askforms import Turns
 from .absorb import PredictStore
 from .absorbtwin import TwinStore
@@ -277,6 +278,11 @@ class AppState:
         # Этап 475 (Поток): единая предсказывающая модель — один обучаемый
         # ученик на весь опыт; проверки и ОЗУ — малая модель, пользователь — полная.
         self.stream = Stream(profile(ram), None if ram else paths.data_dir())
+        # Этап 483 (ствол памяти): ядро сообщает Потоку свой словарь
+        # вопросных слов — «сколько стоит кофе!» узнаётся вопросом и без «?».
+        self.stream.question_word = QUESTION_WORDS
+        from .triples import LINK
+        self.stream.link_words = (LINK, "—")   # слова определения: наследование по классу с первого примера
         # Альбом увиденных картинок: «имя -> признаки» в data/album.json
         # (этап 74 docs/ROADMAP.md, ступень R7 — шаг 1: картинка
         # из папки опыта сама становится опытом; признаки переживают

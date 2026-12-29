@@ -172,8 +172,11 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
     # кандидат уходит из склада. Кандидат — только то, что осталось без
     # ответа (как слепая зона: одна философия на оба механизма научения —
     # зона зовёт человека, кандидат ждёт повтора структуры).
+    # Этап 483 (ствол памяти): признанное памятью услышанное знанием не
+    # отвечает — кандидат связей живёт (ждёт повтора структуры, как прежде).
     if not no_answer(reason):
-        state.relations.forget(phrase)
+        if not answerkind.heard_only(reason):
+            state.relations.forget(phrase)
         state.guess.check(phrase, embedspeak.strip_line(reply), ready)
     return reply, reason, confidence
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Dict, Iterable, List, Tuple
 
 from .frames import Frames
-from .stems import RESERVED_WORDS, key_of
+from .stems import RESERVED_WORDS, alike, key_of
 
 USER = 0             # сказал человек
 AGENT = 1            # сказала программа
@@ -32,7 +32,7 @@ MAX_EPISODES = 20000  # потолок памяти; старее десятой
 AGENT_LIMIT = 12     # реплика программы длиннее — не эпизод (это отчёт, не знание)
 MIN_WORDS = 2        # одно слово — не предложение
 BOUNDARIES = (".", "!", "?")
-SOFT = (",", ";", "—", ":", "(", ")")   # знаки, не несущие содержания
+SOFT = (",", ";", ":", "(", ")")   # знаки, не несущие содержания; «—» с этапа 483 — слово (связка «ворона — птица»)
 QUOTES = ("«", "»", '"', "'")           # кавычки: предложение цитирует чужие слова
 
 
@@ -48,6 +48,13 @@ class Episode:
         self.serial = serial
 
 
+def _asks(words: List[int], vocab, question_word) -> bool:
+    """Есть ли в предложении вопросное слово ядра (без словаря — только знак «?»)."""
+    if question_word is None:
+        return False
+    return any(vocab.word_of(one) in question_word for one in words)
+
+
 class Episodes:
     """Память предложений с обратным индексом и счётом слов вопросов."""
 
@@ -58,6 +65,7 @@ class Episodes:
         self._by_stem: Dict[str, set] = {}
         self._in_questions: Dict[int, int] = {}   # слово -> встреч в вопросах
         self._in_statements: Dict[int, int] = {}  # слово -> встреч в утверждениях
+        self._stem_heard: Dict[str, set] = {}     # ключ основы -> слова утверждений (этап 483: «киты» -> «китов»)
         self.serial = 0
         self.forgot = 0
         self.frames = Frames()      # рамки с заполнителями — классы из эпизодов
@@ -66,8 +74,13 @@ class Episodes:
         return len(self._items)
 
     @staticmethod
-    def sentences(text: str, vocab) -> List[Tuple[List[int], bool, bool]]:
-        """Текст -> [(слова предложения, это вопрос, внутри кавычки)]: границы — точка, !, ?."""
+    def sentences(text: str, vocab, question_word=None) -> List[Tuple[List[int], bool, bool]]:
+        """Текст -> [(слова предложения, это вопрос, внутри кавычки)]: границы — точка, !, ?.
+
+        question_word (этап 483) — словарь вопросных слов ядра: предложение
+        с вопросным словом — вопрос и без знака «?» («сколько стоит кофе!»),
+        оно не становится знанием и не цитируется как услышанное.
+        """
         out: List[Tuple[List[int], bool, bool]] = []
         current: List[int] = []
         quoted = False
@@ -75,24 +88,28 @@ class Episodes:
             word = vocab.word_of(one)
             if word in BOUNDARIES:
                 if current:
-                    out.append((current, word == "?", quoted))
+                    out.append((current, word == "?" or _asks(current, vocab, question_word), quoted))
                 current, quoted = [], False
             elif word in QUOTES:
                 quoted = True
             elif word not in SOFT:
                 current.append(one)
         if current:
-            out.append((current, False, quoted))
+            out.append((current, _asks(current, vocab, question_word), quoted))
         return [(words, asked, inside) for words, asked, inside in out if len(words) >= MIN_WORDS]
 
-    def hear(self, text: str, source: int, vocab, matcher=None) -> int:
+    def hear(self, text: str, source: int, vocab, matcher=None, question_word=None) -> int:
         """Услышать текст: утверждения запомнить, вопросы сосчитать. -> сколько запомнено."""
         done = 0
-        for words, asked, quoted in self.sentences(text, vocab):
+        for words, asked, quoted in self.sentences(text, vocab, question_word):
             if source == USER:   # слова вопроса — по речи человека; реплики программы не считают
                 tally = self._in_questions if asked else self._in_statements
                 for one in words:
                     tally[one] = tally.get(one, 0) + 1
+                    if not asked:
+                        word = vocab.word_of(one)
+                        if word is not None:
+                            self._stem_heard.setdefault(key_of(word), set()).add(one)
             if asked or (source == AGENT and (len(words) > AGENT_LIMIT or quoted)):
                 continue         # вопросы — не знания; реплика-цитата — эхо чужих слов
             done += self.remember(words, source, vocab, matcher)
@@ -158,9 +175,52 @@ class Episodes:
         ranked = sorted(hits.items(), key=lambda item: (-item[1], self._items[item[0]].serial))
         return [slot for slot, _ in ranked[:limit]]
 
-    def heard_in_statements(self, one: int) -> int:
-        """Сколько раз слово слышалось в утверждениях."""
-        return self._in_statements.get(one, 0)
+    def items(self) -> List[Episode]:
+        """Все эпизоды в порядке услышанного (читать; менять — только remember)."""
+        return list(self._items)
+
+    def heard_in_statements(self, one: int, vocab=None) -> int:
+        """Сколько раз слово слышалось в утверждениях: само или (с этапа 483) слово с той же основой.
+
+        «киты» услышано — «китов» уже не слово вопроса (прежде считалось
+        только точное равенство номеров, и любая новая форма слова
+        превращала утверждение «у китов есть плавники» в вопрос).
+        """
+        exact = self._in_statements.get(one, 0)
+        if vocab is None:
+            return exact
+        word = vocab.word_of(one)
+        key = key_of(word)
+        if word is None or key is None:
+            return exact
+        for other in self._stem_heard.get(key, ()):
+            if other != one and alike(word, vocab.word_of(other)):
+                return max(exact, 1)
+        return exact
+
+    def tally_json(self) -> list:
+        """Счёт слов вопросов и утверждений как данные файла: [[номер, в вопросах, в утверждениях], ...]."""
+        rows = [[one, self._in_questions.get(one, 0), self._in_statements.get(one, 0)]
+                for one in set(self._in_questions) | set(self._in_statements)]
+        return sorted(rows)
+
+    def load_tally(self, rows) -> None:
+        """Прочитать счёт СЛОВ ВОПРОСОВ (утверждения пересчитаны из эпизодов в from_json).
+
+        С этапа 483 счёт вопросов хранится в файле: прежде после каждого
+        перезапуска слова вопросов («кто», «что») выучивались заново —
+        две встречи нужны было прожить снова. Чужой формат — пустой счёт.
+        """
+        self._in_questions = {}
+        if not isinstance(rows, list):
+            return
+        for row in rows:
+            try:
+                one, asked = int(row[0]), int(row[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if asked:
+                self._in_questions[one] = asked
 
     def heard_in_questions(self, one: int) -> int:
         """Сколько раз слово слышалось в вопросах."""
@@ -197,6 +257,12 @@ class Episodes:
                 continue
             fresh.remember(ids, source, vocab)
             fresh._items[-1].count = max(1, count)
-        fresh._in_questions = {}
+            if source == USER:
+                for one in ids:
+                    word = vocab.word_of(one)
+                    if word is None:
+                        continue
+                    fresh._in_statements[one] = fresh._in_statements.get(one, 0) + fresh._items[-1].count
+                    fresh._stem_heard.setdefault(key_of(word), set()).add(one)
         return fresh
 

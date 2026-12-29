@@ -58,22 +58,21 @@ _lesson = lessonreply.lesson_reply
 _form_lesson = lessonreply.form_reply
 
 
-
+from .neobranch import (  # гигиена этапа 483: двери порождения и памяти — свой модуль
+    _recall_branch, _recurrent_branch, _spoken_branch, _stream_branch,
+    _symbolic_branch, _trunk_branch,
+)
 from .skillbranch import (  # гигиена этапа 379: обёртки — свой модуль
     _associations_branch, _chain_branch, _classguess_branch, _counted_branch,
     _countlearn_branch, _derive_branch, _dispute_branch, _explain_branch,
     _fact_branch, _form_branch, _form_phrase_branch, _gap_branch,
     _inherit_branch, _lesson_branch, _lesson_form_branch, _opinion_branch,
-    _perceive_branch,
-    _proof_branch, _proof_free_branch, _recap_branch,
-    _recurrent_branch, _reflex_branch,
-    _relforms_branch, _relthink_branch, _reverse_branch,
+    _perceive_branch, _proof_branch, _proof_free_branch, _recap_branch,
+    _reflex_branch, _relforms_branch, _relthink_branch, _reverse_branch,
     _reverse_lookup_branch, _roles_branch, _rule_branch, _sandbox_branch,
-    _similar_lesson_branch, _spoken_branch, _stated_branch, _story_branch,
-    _summary_branch,
-    _symbolic_branch, _synapply_branch, _synonym_form_branch,
+    _selfteach_branch, _similar_lesson_branch, _stated_branch,
+    _story_branch, _summary_branch, _synapply_branch, _synonym_form_branch,
     _synthesis_branch, _tail_branch, _thinkloop_branch,
-    _recall_branch, _selfteach_branch, _stream_branch,
     _why_branch, _why_free_branch,
 )
 BRANCHES: List[Branch] = [
@@ -127,10 +126,16 @@ BRANCHES: List[Branch] = [
     # и не связь, и в порядке дорог выслушивания оно шло ПОСЛЕ
     # причин и урока зоны (этапы 253/238), но ДО смысла ролей
     # и связей: ветвь встаёт на то же место порядка мышления.
-    ("мнение", _opinion_branch),
     ("выслушивание", _stated_branch),
     ("восприятие", _perceive_branch),
     ("применение способности", _synapply_branch),
+    # ЭТАП 483 (ствол памяти): утверждение и тема слышатся ОБУЧАЕМОЙ
+    # памятью эпизодов раньше слушателя мнений — «киты дышат лёгкими»
+    # больше не «ваше мнение», а услышанное и запомненное. Ярус 1;
+    # после ветвей-инструментов того же яруса (поправки, игры и
+    # картинки, применение способностей) — их реплики ствол не глотает.
+    ("ствол", _trunk_branch),
+    ("мнение", _opinion_branch),
     # ЭТАП 463 (фронт «единая петля роста», шаг 6 части 15 —
     # САМОУЧИТЕЛЬ): вопрос-выбор по классу («какие X из A B C»)
     # отвечает перебором ЖИВОЙ таблицы знания и

@@ -43,7 +43,7 @@ CLOZE, CONFIRM, CORRECT, INFER, UNKNOWN = "заполнить", "подтвер�
 class Answer:
     """Ответ по памяти: род, заполнители, цитата эпизода, честность."""
 
-    __slots__ = ("mode", "fillers", "quotes", "cover", "exact", "voices", "repeat", "prebuilt", "_reason")
+    __slots__ = ("mode", "fillers", "quotes", "cover", "exact", "voices", "repeat", "prebuilt", "_reason", "runs")
 
     def __init__(self, mode: str, fillers: List[int], quote: str, cover: float,
                  exact: bool, voices: int, repeat: int) -> None:
@@ -56,6 +56,7 @@ class Answer:
         self.repeat = repeat
         self.prebuilt = ""        # готовый текст (вывод через общий пример)
         self._reason = ""
+        self.runs = []            # цельные отрезки ответа (этап 483): [[в, океане]]
 
     def confidence(self) -> str:
         """Уверенность по покрытию вопроса и точности совпадений."""
@@ -70,12 +71,26 @@ class Answer:
                 else "да — я это слышал."
         if self.mode == CORRECT:
             return "я слышал другое: {}".format("; ".join("«{}»".format(one) for one in self.quotes[:3])) + "."
-        if self.mode == INFER:
+        if self.prebuilt:
             return self.prebuilt
         if self.mode == UNKNOWN:
             return "про «{}» я ещё не слышал. знаю: {}".format(
                 " ".join(vocab.word_of(one) or "" for one in self.fillers),
                 "; ".join("«{}»".format(one) for one in self.quotes[:3])) + "."
+        if self.runs:
+            phrases, seen = [], set()
+            for run in self.runs:
+                words = [vocab.word_of(one) or "" for one in run]
+                key = " ".join(stem(one) for one in words)
+                if key and key not in seen:
+                    seen.add(key)
+                    phrases.append(" ".join(words))
+            if not phrases:
+                return ""
+            more = len(phrases) - MAX_FILLERS
+            if more > 0:
+                phrases = phrases[:MAX_FILLERS] + ["и ещё {}".format(more)]
+            return ", ".join(phrases) + "."
         out, seen = [], set()
         for one in self.fillers:
             word = vocab.word_of(one)
@@ -92,7 +107,7 @@ class Answer:
 
     def reason(self) -> str:
         """Откуда ответ: цитата эпизода и доля согласованных слов вопроса."""
-        if self.mode == INFER:
+        if self._reason:
             return self._reason
         if self.mode == UNKNOWN:
             return "по памяти эпизодов: слова вопроса мне незнакомы, названо услышанное о остальном"
@@ -101,10 +116,14 @@ class Answer:
             ", согласных эпизодов: {}".format(self.voices) if self.voices > 1 else "")
 
 
-def ask_words(episodes: Episodes, words: List[int]) -> set:
-    """Позиции слов вопроса: выученные слова вопросов («кто», «что») или ещё не слышанные в утверждениях."""
+def ask_words(episodes: Episodes, words: List[int], vocab=None) -> set:
+    """Позиции слов вопроса: выученные слова вопросов («кто», «что») или ещё не слышанные в утверждениях.
+
+    vocab (этап 483) — слышанное считается и по основе слова («киты»
+    слышано -> «котов» не слово вопроса).
+    """
     return {at for at, one in enumerate(words)
-            if episodes.ask_like(one) or episodes.heard_in_statements(one) == 0}
+            if episodes.ask_like(one) or episodes.heard_in_statements(one, vocab) == 0}
 
 
 def _infer(episodes: Episodes, words: List[int], vocab, matcher: Matcher) -> Optional[Answer]:
@@ -154,10 +173,11 @@ def answer(episodes: Episodes, words: List[int], asked: bool,
     именно они (заполнение). Одно содержание — проверка услышанного: эпизод
     либо подтверждает вопрос целиком, либо поправляет его цитатой.
     """
-    asking = ask_words(episodes, words)
+    asking = ask_words(episodes, words, vocab)
     best: Optional[Answer] = None
     best_score = 0.0
     votes: List[Tuple[int, int]] = []      # (когда услышан эпизод, слово-ответ)
+    run_votes: List[Tuple[int, Tuple[int, ...]]] = []   # (когда услышан, отрезок-ответ) — этап 483
     for slot in episodes.candidates(words, vocab, CANDIDATES):
         episode = episodes.at(slot)
         found = pair(words, episode.ids, matcher)
@@ -172,7 +192,12 @@ def answer(episodes: Episodes, words: List[int], asked: bool,
                 continue     # утверждение без '?' проверять нечего
         elif not asked and not all(episodes.ask_like(words[at]) for at in gaps):
             continue         # утверждение заполняется только выученными словами вопроса
-        if cover < MIN_COVER and not (gaps and cover >= ASK_COVER):
+        # Этап 483: половинного покрытия хватает только вопросу с выученным
+        # словом вопроса; иначе «сколько ног у кита?» склеивалось с «у китов
+        # есть плавники» по основе «кит» и слову «у» и отвечало чужим «есть
+        # плавники». Память молчит — честное «не знаю».
+        if cover < MIN_COVER and not (gaps and cover >= ASK_COVER
+                                      and any(episodes.ask_like(words[at]) for at in gaps)):
             continue
         if not gaps and not asked:
             continue         # повтор утверждения без вопроса — не вопрос; зона живёт
@@ -190,8 +215,10 @@ def answer(episodes: Episodes, words: List[int], asked: bool,
         quote = " ".join(vocab.word_of(one) or "" for one in episode.ids)
         fresh = Answer(mode, [words[at] for at in gaps] if mode == UNKNOWN else extra, quote,
                        cover, found.all_exact(), 1, episode.count)
+        fresh.runs = found.filler_runs()
         if episode.source == USER and mode == CLOZE:
             votes.extend((episode.serial, one) for one in extra)   # согласные голоса — речь человека
+            run_votes.extend((episode.serial, tuple(run)) for run in fresh.runs)
         if best is None or score > best_score:
             best, best_score = fresh, score
         elif best_score - score <= NEAR:
@@ -211,6 +238,14 @@ def answer(episodes: Episodes, words: List[int], asked: bool,
                 seen.add(one)
                 order.append(one)
         best.fillers = order
+        phrases, seen = [], set()
+        for _, run in sorted(run_votes):
+            key = tuple(stem(vocab.word_of(one) or "") for one in run)
+            if key not in seen:
+                seen.add(key)
+                phrases.append(list(run))
+        if phrases:
+            best.runs = phrases[:MAX_FILLERS]
     return best
 
 
