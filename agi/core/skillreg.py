@@ -73,7 +73,7 @@ from .skillbranch import (  # гигиена этапа 379: обёртки — 
     _summary_branch,
     _symbolic_branch, _synapply_branch, _synonym_form_branch,
     _synthesis_branch, _tail_branch, _thinkloop_branch,
-    _selfteach_branch, _stream_branch,
+    _recall_branch, _selfteach_branch, _stream_branch,
     _why_branch, _why_free_branch,
 )
 BRANCHES: List[Branch] = [
@@ -140,6 +140,11 @@ BRANCHES: List[Branch] = [
     # ученик вырос, учитель молчит.
     ("самоучитель", _selfteach_branch),
     ("обратный факт", _reverse_lookup_branch),
+    # ЭТАП 482 (двойная память): быстрая память эпизодов — вопрос
+    # согласовывается с услышанными предложениями (agi/stream/recall.py);
+    # один раз услышанное уже отвечает. Ярус 1 (знание из разговора):
+    # после точных фактов, ДО догадок — память эпизодов честнее генерации.
+    ("память", _recall_branch),
     ("рефлексы", _reflex_branch),
     ("смысл по опыту", _associations_branch),
     ("порождение", _spoken_branch),

@@ -488,3 +488,8 @@ def _lesson_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
 def _stream_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Ответ предсказанием единой обучаемой модели (Поток): молчит без опыта."""
     return streammind.reply(phrase, state)
+
+
+def _recall_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Ответ по быстрой памяти эпизодов (согласка вопроса с услышанным)."""
+    return streammind.recall_reply(phrase, state)

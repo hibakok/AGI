@@ -1,0 +1,45 @@
+# -*- coding: utf-8 -*-
+"""Шов эпизодов в Поток: оборот диалога -> быстрая память предложений.
+
+Фасад Stream наследует эти методы. Состояние: episodes (память,
+episodes.py) и matcher (сходство слов, stems.py) — он привязан к словарю
+и пересоздаётся при чтении словаря с диска.
+
+Кирпичики: _episodes_init (создать память), _remember_episodes (реплика
+человека и ответ программы -> эпизоды), _episodes_json/_episodes_load
+(память <-> данные файла), _episodes_line (строка «статуса»).
+"""
+from __future__ import annotations
+
+from .episodes import AGENT, USER, Episodes
+from .frames import Frames
+from .stems import Matcher
+
+
+class EpisMix:
+    """Примесь фасада: всё, что соединяет эпизоды с оборотом диалога."""
+
+    def _episodes_init(self) -> None:
+        """Создать пустую память и сверку слов по текущему словарю."""
+        self.episodes = Episodes()
+        self.matcher = Matcher(self.vocab)
+
+    def _remember_episodes(self, user_text: str, agent_text: str) -> None:
+        """Услышать оборот памятью эпизодов: реплика человека и ответ программы."""
+        self.episodes.hear(user_text, USER, self.vocab, self.matcher)
+        self.episodes.hear(agent_text, AGENT, self.vocab, self.matcher)
+
+    def _episodes_json(self) -> dict:
+        """Память как данные файла stream.json: эпизоды и рамки."""
+        return {"episodes": self.episodes.to_json(), "frames": self.episodes.frames.to_json()}
+
+    def _episodes_load(self, data: dict) -> None:
+        """Прочитать память из данных файла; сверка слов — по прочитанному словарю."""
+        stored = data.get("memory", {})
+        self.episodes = Episodes.from_json(stored.get("episodes", []), self.vocab)
+        self.episodes.frames = Frames.from_json(stored.get("frames", []))
+        self.matcher = Matcher(self.vocab)
+
+    def _episodes_line(self) -> str:
+        """Строка состояния: сколько предложений помнит быстрая память."""
+        return "эпизодов: {}".format(len(self.episodes))

@@ -89,3 +89,52 @@ stream/deepmix → stream/deep → stream/stream.)
 - `Stream.forecast` — смесь четырёх взглядов (dshare).
 - `Stream.save/load` — stream.deep и dshare/dcursor/depochs/dloss/dretention.
 - `tools/stage481_check.py` (22 проверки), `scripts/bench481_deep.py`.
+
+## Этап 482 — вторая память Потока: эпизоды и заполнение (docs/Поток.md, 6в)
+
+### agi/stream/stems.py — сходство слов по основе
+
+- `alike(a, b)` (два слова -> сходны ли): равны или общий префикс >= 3 знаков и >= половины обоих слов.
+- `stem(word)` (слово -> ключ основы: первые 3 знака длинного слова) — для индекса.
+- `Matcher(vocab)`: `__call__(one, two)` (номера -> сходны ли, с кэшем), `real(one)` (номер -> настоящее слово, не корзина и не маркер).
+
+### agi/stream/episodes.py — память предложений
+
+- `Episodes.sentences(text, vocab)` (текст -> [(слова предложения, это вопрос, внутри кавычки)]).
+- `Episodes.hear(text, source, vocab)` (реплика -> утверждения в память, слова вопросов — в счёт; -> сколько новых).
+- `Episodes.remember(words, source, vocab)` (слова -> новый эпизод или счётчик повтора).
+- `Episodes.candidates(asked, vocab, limit)` (слова вопроса -> эпизоды по слову и основе).
+- `Episodes.heard_in_statements/heard_in_questions(one)` (слово -> сколько раз слышано человеком в утверждениях/вопросах), `ask_like(one)` (слово -> слово ли вопроса: >= 2 вопросов и втрое чаще утверждений).
+- `Episodes.to_json()/from_json(data, vocab)` (память <-> данные файла).
+
+### agi/stream/align.py — согласка без порядка слов
+
+- `pair(asked, heard, matcher)` (вопрос, эпизод -> Pairing): равные слова вперёд, затем сходные по основе.
+- `Pairing.cover()/heard_cover()` (доля закрытых слов вопроса/эпизода), `gaps()` (незакрытые слова вопроса), `fillers()` (слова эпизода в отрезках запросов), `all_exact()`.
+
+### agi/stream/recall.py — заполнение
+
+- `ask_words(episodes, words)` (слова вопроса -> позиции слов-вопросов: выученных или неслышанных в утверждениях).
+- `answer(episodes, words, asked, vocab, matcher)` (предложение -> Answer или None): заполнить / подтвердить / поправить.
+- `ask(episodes, text, vocab, matcher)` (фраза -> Answer первого предложения, с которым память согласилась).
+- `Answer.text(vocab)`, `Answer.reason()`, `Answer.confidence()`.
+
+### agi/stream/frames.py — рамки-классы и вывод через общий пример
+
+- `Frames.absorb(words, episodes, vocab, matcher)` (новый эпизод -> рамки; -> сколько родилось).
+- `Frames.fit(words, vocab)` (предложение -> рамки, которым оно соответствует), `Frames.bridge(one, members)` (слово + множество членов -> рамка-источник, общие члены, чужие или None).
+- `Frames.phrase(frame, member, vocab)` (рамка + член -> фраза), `Frames.to_json()/from_json(data)`.
+
+### agi/stream/epismix.py — шов эпизодов в фасад
+
+- `_episodes_init()`, `_remember_episodes(user_text, agent_text)` (оборот -> эпизоды), `_episodes_json()/_episodes_load(data)` (память <-> stream.json), `_episodes_line()`.
+- `ViewLines(EpisMix, DeepMix)` — фасад наследует шов.
+
+### Изменённые кирпичики ядра
+
+- `Stream.turn` (agi/stream/stream.py) — оборот слышится памятью эпизодов до учёбы взглядов.
+- `Stream.save/load` — «episodes» в stream.json.
+- `streammind.recall_reply(phrase, state)` (agi/core/streammind.py) — ответ по памяти или None; вид «память».
+- `skillbranch._recall_branch` — обёртка ветви; `skillreg.BRANCHES` — ветвь «память» после «обратный факт», перед «рефлексы».
+- `router.TIERS["память"] = (1, "память")`; `answerkind._KIND_PREFIXES` — «по памяти эпизодов».
+- `tools/stage482_check.py` (46 проверок).

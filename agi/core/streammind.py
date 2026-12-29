@@ -7,7 +7,8 @@
 молчит, опыт достаточен и модель уверена в каждом слове; ответ честно
 назван предсказанием, а не знанием (слепая зона фразы живёт).
 
-Кирпичики: learn_turn (оборот -> потеря), hear_material (текст файла
+Кирпичики: learn_turn (оборот -> потеря), recall_reply (фраза -> ответ по
+памяти эпизодов), hear_material (текст файла
 опыта -> счёт без замера), startup (журнал -> обороты в поток),
 background_resume/background_pause (паузы диалога обращаются в «сон»
 модели: удержание и обрезка памяти), farewell (остановка фона и запись),
@@ -19,6 +20,7 @@ from __future__ import annotations
 import os
 from typing import List, Optional, Tuple
 
+from ..stream import recall
 from ..stream.stream import turns_of
 READY_STEPS = 12      # шагов обучения до первого ответа предсказанием
 READY_TOKENS = 100    # услышанных токенов до первого ответа
@@ -29,6 +31,7 @@ CONSOLIDATE_SECONDS = 2.0   # бюджет учёбы журнала при ст
 TEST_BUDGET = 0.0     # в проверках мастерской (AGI_STREAM_TINY) старт без консолидации
 REASON = "по предсказанию потока"
 KIND = "поток"
+KIND_MEMORY = "память"
 TIGHT = frozenset(".,!?;:")   # знаки, прилипающие к предыдущему слову
 
 
@@ -159,3 +162,22 @@ def reply(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
             "{} (уверенность {:.0%}; выучено из опыта — не факт)".format(
                 REASON, sure),
             confidence, KIND)
+
+
+def recall_reply(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Ответ по памяти эпизодов: (текст, причина, уверенность, вид) или None.
+
+    Вопрос согласовывается с услышанными предложениями (agi/stream/recall.py);
+    молчит, когда память не находит согласия. Авария памяти не рвёт диалог.
+    """
+    stream = state.stream
+    try:
+        found = recall.ask(stream.episodes, phrase, stream.vocab, stream.matcher)
+    except (MemoryError, OverflowError, ValueError):
+        return None
+    if found is None:
+        return None
+    text = found.text(stream.vocab)
+    if not text:
+        return None
+    return text, found.reason(), found.confidence(), KIND_MEMORY

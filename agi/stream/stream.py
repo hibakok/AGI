@@ -71,6 +71,7 @@ class Stream(ViewLines):
         self.share = 0.0                           # вес кусочного взгляда в смеси (учится во сне)
         self.weights = Weights(config.w_lr, config.w_cands)   # обучаемый взгляд (кора)
         self.classes = Classes(config.w_bits)      # классы слов из счёта
+        self._episodes_init()                      # быстрая память предложений (эпизоды)
         self._deep_init()                         # обучаемая двоичная сеть — взгляд «глубина»
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.wloss: Optional[float] = None         # потеря весов на окне сна
@@ -103,6 +104,7 @@ class Stream(ViewLines):
     def turn(self, user_text: str, agent_text: str) -> Optional[float]:
         """Услышать оборот целиком и учиться: -> средняя потеря оборота."""
         ids = [USER_ID] + self.vocab.encode(user_text) + [END_ID, AGENT_ID] + self.vocab.encode(agent_text) + [END_ID]
+        self._remember_episodes(user_text, agent_text)   # быстрая память: один раз услышал — помню
         return self._hear(ids, every=1)
 
     def text(self, material: str) -> List[float]:
@@ -419,7 +421,8 @@ class Stream(ViewLines):
                         "wcursor": self.wcursor, "wepochs": self.wepochs,
                         "wloss": self.wloss, "dshare": self.dshare,
                         "dcursor": self.dcursor, "depochs": self.depochs,
-                        "dloss": self.dloss, "dretention": self.dretention},
+                        "dloss": self.dloss, "dretention": self.dretention,
+                        "memory": self._episodes_json()},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
         save_weights(self.folder, self.weights)
@@ -451,6 +454,7 @@ class Stream(ViewLines):
         self.chunks = Chunks.from_json(data.get("chunks", {}))
         self.share = float(data.get("share", 0.0))
         self.classes = Classes.from_json(data.get("classes", {}))
+        self._episodes_load(data)
         self.wshare = float(data.get("wshare", 0.0))
         self.wcursor = int(data.get("wcursor", 0))
         self.wepochs = int(data.get("wepochs", 0))
