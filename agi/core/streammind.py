@@ -56,6 +56,19 @@ def hear_material(state, text: str) -> None:
         pass
 
 
+def hear_event(state, words: List[str]) -> None:
+    """Шов чувств: слова признаков картинки/звука -> поток с маркером `<с>`.
+
+    Одна модель видит и речь, и то, что увидено/услышано; аварийa модели
+    не рвёт восприятие — событие просто не сосчитано.
+    """
+    if words:
+        try:
+            state.stream.event(" ".join(words))
+        except (MemoryError, OverflowError, ValueError):
+            pass
+
+
 def novelty(phrase: str, state) -> Optional[float]:
     """Новизна фразы: средняя потеря её слов после живого контекста.
 

@@ -47,8 +47,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Tuple
 
-from ..perception import video
-from . import embedsense
+from ..perception import video, words
+from . import embedsense, streammind
 from .passage import plural
 from .state import AppState
 
@@ -83,6 +83,8 @@ def read_video(path: Path, stamp: Tuple[int, float],
         (path.name, watched.total, watched.watched, watched.step,
          watched.skipped),
         watched.scenes, watched.vectors)
+    streammind.hear_event(state, words.video_words(   # этап 480: сцены видео — в поток токенов
+        watched.vectors, watched.scenes))
     # Этап 174 + 189 (модель событий на нейро-основе): смена
     # и продолжение сцен — события потока чувств по кадрам ПО ПОРЯДКУ
     # (прогноз каждого следующего события строится до его раскрытия —

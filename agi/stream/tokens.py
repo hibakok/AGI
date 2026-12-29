@@ -55,6 +55,9 @@ class Vocab:
         self._pow: Dict[int, float] = {}   # номер -> счёт^0.75 (веса сэмплирования)
         self._logn: Dict[int, float] = {}  # номер -> ln(счёт + 1/2) для априорной частоты
         self.pow_total = 0.0
+        self._top: List[int] = []          # самые частые номера (кэш)
+        self._top_at = 0                   # total на момент сортировки
+        self._marks: Optional[frozenset] = None   # номера, начинающие фразу
 
     def size(self) -> int:
         """Полное число номеров (служебные + слова + корзины)."""
@@ -146,6 +149,38 @@ class Vocab:
             self._rebuild_table()
         return self._table
 
+    def freq(self, index: int) -> float:
+        """Априорная вероятность номера — доля встреч (до первого опыта — 0)."""
+        return self._counts.get(index, 0) / self.total if self.total else 0.0
+
+    def smooth(self, index: int) -> float:
+        """Доля номера со сглаживанием «половина встречи»: невстреченный — не ноль."""
+        return (self._counts.get(index, 0) + 0.5) / (self.total + 0.5 * self.size())
+
+    def top(self, need: int) -> List[int]:
+        """Самые частые номера (кэш пересортировывается при росте опыта на четверть)."""
+        if not self._top or self.total > self._top_at * 1.25:
+            self._top = [index for index, _ in sorted(self._counts.items(),
+                                                      key=_second, reverse=True)[:max(need, 64)]]
+            self._top_at = self.total
+        return self._top[:need]
+
+    def counts(self) -> Dict[int, int]:
+        """Счётчики встреч номеров (только чтение — для классов слов)."""
+        return self._counts
+
+    def sentence_marks(self) -> frozenset:
+        """Номера, начинающие фразу: служебные маркеры и концы предложений (. ! ?)."""
+        if self._marks is None or len(self._words) > self._marks_at * 1.25 + 64:
+            marks = {USER_ID, AGENT_ID, FILE_ID, EVENT_ID, BEGIN_ID}
+            for sign in (".", "!", "?"):
+                index = self._ids.get(sign)
+                if index is not None:
+                    marks.add(index)
+            self._marks = frozenset(marks)
+            self._marks_at = len(self._words)
+        return self._marks
+
     def to_json(self) -> dict:
         """Словарь как данные файла."""
         return {"words": list(self._words),
@@ -167,3 +202,8 @@ class Vocab:
         except (KeyError, TypeError, ValueError):
             return cls(config)
         return vocab
+
+
+def _second(item) -> int:
+    """Второй элемент пары (ключ сортировки частот)."""
+    return item[1]

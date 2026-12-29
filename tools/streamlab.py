@@ -46,14 +46,15 @@ def dialogue(rng: random.Random) -> tuple:
     return ("что ты знаешь про {}".format(subject), "{} живёт в и не ест {}".format(place, obj))
 
 
-def holdout(stream: Stream, rng: random.Random) -> float:
-    """Перплексия (e^средней потери) на свежих оборотах без учёта в счёт."""
-    losses = []
+def holdout(stream: Stream, rng: random.Random) -> tuple:
+    """Перплексии счёта и весов (e^средней потери) на 24 свежих оборотах без учёта."""
+    count, weights = [], []
     for _ in range(24):
         ids = [1] + stream.vocab.encode(dialogue(rng)[0]) + [3, 2] \
             + stream.vocab.encode(dialogue(rng)[1]) + [3]
-        losses.append(stream.counter.loss(stream.counter.ctx, ids) / len(ids))
-    return exp(sum(losses) / len(losses))
+        count.append(stream.counter.loss(stream.counter.ctx, ids) / len(ids))
+        weights.append(sum(stream.weights.losses(ids, stream.vocab, stream.classes, stream.flow)) / len(ids))
+    return exp(sum(count) / len(count)), exp(sum(weights) / len(weights))
 
 
 def run(config: Config, turns: int, every: int, text=None) -> None:
@@ -61,7 +62,7 @@ def run(config: Config, turns: int, every: int, text=None) -> None:
     rng = random.Random(4)
     stream = Stream(config)
     began = time.monotonic()
-    print("шаги  потеря(онлайн, свежее)  перплексия(отложенное)  т/с  узлы")
+    print("шаги  потеря(онлайн, свежее)  перпл.счёт(отлож.)  перпл.веса(отлож.)  т/с  узлы  клетки")
     if text:
         words = text.split()
         chunk = 4000
@@ -76,11 +77,12 @@ def run(config: Config, turns: int, every: int, text=None) -> None:
             report(stream, loss, began, holdout(stream, random.Random(9)))
 
 
-def report(stream: Stream, loss: float, began: float, fresh: float) -> None:
-    """Строка отчёта: шаги, онлайновая потеря, перплексия отложенного, скорость, узлы."""
+def report(stream: Stream, loss: float, began: float, fresh: tuple) -> None:
+    """Строка отчёта: шаги, онлайновая потеря счёта, перплексии счёта и весов на свежем, скорость, память."""
     spent = time.monotonic() - began
-    print("{:>5}  {:>22.3f}  {:>22.1f}  {:>6.0f}  {}".format(
-        stream.steps, loss, fresh, stream.tokens / max(spent, 1e-9), stream.counter.nodes()))
+    print("{:>5}  {:>22.3f}  {:>22.1f}  {:>22.1f}  {:>6.0f}  {}  {}".format(
+        stream.steps, loss, fresh[0], fresh[1], stream.tokens / max(spent, 1e-9),
+        stream.counter.nodes(), stream.weights.nodes()))
 
 
 def main() -> None:

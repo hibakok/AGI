@@ -22,6 +22,7 @@ Stream.status_line.
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import time
@@ -32,9 +33,13 @@ from typing import Dict, List, Optional, Tuple
 from .background import Background
 from .chunks import Chunks
 from .config import DEFAULT, TINY, Config
+from .classes import Classes
 from .counter import Counter
-from .cstore import dumps as dumps_count, loads as loads_count
-from .cstore import load as load_count, save as save_count
+from .features import HEAD_SCAN
+from .journal import turns_of  # переэкспорт: прежние вызовы stream.turns_of живы
+from .weights import Weights
+from .wstore import load as load_weights, save as save_weights
+from .cstore import dumps as dumps_count, loads as loads_count, load as load_count, save as save_count
 from .tokens import (AGENT_ID, BEGIN_ID, END_ID, EVENT_ID, FILE_ID, PAD_ID,
                      USER_ID, Vocab)
 
@@ -46,6 +51,7 @@ HISTORY = 65536      # сколько последних токенов опыт
 SURE_FLOOR = 0.05    # ниже этой вероятности порождение молчит
 GROW_EVERY = 20      # шагов сна между рождениями кусочков
 PROFILE = "count"    # маркер профиля модели в файле данных
+W_SYNC = 512        # сколько токенов одного оборота веса учат сразу (остальное — во сне)
 
 
 class Stream:
@@ -62,6 +68,14 @@ class Stream:
         self.items: List[int] = []                 # поток элементов (токены и кусочки)
         self.chunk_counter = Counter(config.chunk_order, config.alpha)
         self.share = 0.0                           # вес кусочного взгляда в смеси (учится во сне)
+        self.weights = Weights(config.w_lr, config.w_cands)   # обучаемый взгляд (кора)
+        self.classes = Classes(config.w_bits)      # классы слов из счёта
+        self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
+        self.wloss: Optional[float] = None         # потеря весов на окне сна
+        self.wcursor = 0                           # до какого места истории выучены веса
+        self.wepochs = 0                           # полных проходов сна по истории
+        self.absorb_c: Optional[float] = None      # доля живой речи, предсказанной счётом уверенно
+        self.absorb_w: Optional[float] = None      # то же — весами (мера поглощения ветвей)
         self.born = 0                              # кусочков рождено всего
         self.tokens = 0
         self.steps = 0
@@ -86,15 +100,17 @@ class Stream:
 
     def turn(self, user_text: str, agent_text: str) -> Optional[float]:
         """Услышать оборот целиком и учиться: -> средняя потеря оборота."""
-        ids = ([USER_ID] + self.vocab.encode(user_text)
-               + [END_ID, AGENT_ID] + self.vocab.encode(agent_text)
-               + [END_ID])
+        ids = [USER_ID] + self.vocab.encode(user_text) + [END_ID, AGENT_ID] + self.vocab.encode(agent_text) + [END_ID]
         return self._hear(ids, every=1)
 
     def text(self, material: str) -> List[float]:
         """Услышать материал (файл, книга): счёт без замера — быстро и целиком."""
         self._hear([FILE_ID] + self.vocab.encode(material), every=0)
         return []
+
+    def event(self, text: str) -> None:
+        """Событие чувств (картинка, звук, кадр) — словами с маркером `<с>`, как файл."""
+        self._hear([EVENT_ID] + self.vocab.encode(text), every=0)
 
     def _hear(self, ids: List[int], every: int) -> Optional[float]:
         """Токены в поток: счёт; при every > 0 — замер потери каждого токена."""
@@ -105,7 +121,12 @@ class Stream:
         self._remember(ids)
         self.flow = (self.flow + ids)[-self.config.window:]
         began = time.monotonic()
+        wloss = self._weights_learn(ids[:W_SYNC]) if every > 0 else None   # оборот: веса сразу
         loss = self.counter.learn(ids, measure=every > 0, every=every)
+        if wloss is not None:
+            self._learn_wshare(wloss, loss / len(ids))   # доля весов учится и на живой речи
+            self.absorb_c = self._ema(self.absorb_c, self.counter.sure)   # предсказуемость речи
+            self.absorb_w = self._ema(self.absorb_w, self.weights.sure)
         self._chunk(ids)
         spent = time.monotonic() - began
         self.steps += 1
@@ -115,6 +136,17 @@ class Stream:
             self._timing(len(ids), spent)
             self.dirty = True
         return loss / len(ids) if loss is not None else None
+
+    @staticmethod
+    def _ema(old: Optional[float], fresh: float) -> float:
+        """Скользящее среднее (0,9/0,1) — общий кирпичик статистики."""
+        return fresh if old is None else 0.9 * old + 0.1 * fresh
+
+    def _weights_learn(self, ids: List[int], lead: Optional[List[int]] = None) -> float:
+        """Учесть веса на токенах (контекст — живой поток или lead). -> средняя потеря."""
+        loss = self.weights.learn(ids, self.vocab, self.classes, self.flow if lead is None else lead) / len(ids)
+        self.wloss = loss if self.wloss is None else 0.9 * self.wloss + 0.1 * loss
+        return loss
 
     def _chunk(self, ids: List[int]) -> None:
         """Второй взгляд: новые токены входят в поток элементов и кусочный счёт."""
@@ -194,20 +226,31 @@ class Stream:
             self.speed = speed if self.speed is None else 0.9 * self.speed + 0.1 * speed
 
     def replay_step(self) -> Optional[float]:
-        """Один шаг «сна» в паузе: окно старого опыта -> потеря удержания.
+        """Один шаг «сна» в паузе: окно истории -> потеря удержания счёта и учёба весов.
 
-        Опыта меньше окна — None (спать не из чего). Память превышает
-        бюджет — редкие узлы срезаются (память модели остаётся в среде
-        среднего ПК, а предсказание держится на частых контекстах).
+        Опыта меньше окна — None (спать не из чего). Окно идёт ПОДРЯД от
+        курсора: веса проходят историю эпоха за эпохой, каждое пережитое
+        учитится, ничего не пропадает (файлы кормят только счёт — весам их
+        даёт сон). Память сверх бюджета — редкие узлы и слабые клетки
+        срезаются; каждые w_every шагов классы слов пересчитываются из счёта;
+        веса взглядов в смеси учатся по потерям на том же окне.
         """
         need = self.config.window
         if len(self.history) < need:
             return None
-        start = self.rng.randrange(len(self.history) - need)
+        start = self.wcursor
+        if start + need > len(self.history):
+            start = 0
+            self.wepochs += 1
+        window = self.history[start:start + need]
         lead = self.history[max(0, start - self.config.order):start]
-        loss = self.counter.loss(self.counter.hashes(lead),
-                                 self.history[start:start + need]) / need
+        loss = self.counter.loss(self.counter.hashes(lead), window) / need
         self.retention = loss if self.retention is None else 0.9 * self.retention + 0.1 * loss
+        wloss = self._weights_learn(window, self.history[max(0, start - HEAD_SCAN):start])
+        self.wcursor = start + need
+        if self.background_steps % self.config.w_every == 0:
+            self.classes.rebuild(self.vocab, self.counter)
+            self.weights.stale()
         if self.background_steps % GROW_EVERY == 0:
             born = 0
             for _ in range(4):                    # раунды: кусок из кусков рождается вслед за кусками
@@ -218,12 +261,14 @@ class Stream:
                 self._rebuild()
             if born:
                 self.born += born
-                self.dirty = True
         self._learn_share()
+        self._learn_wshare(wloss, loss)
+        self.dirty = True
         budget = self.config.nodes
         if self.counter.nodes() > budget:
             self.pruned += self.counter.prune(budget * 3 // 4)
-            self.dirty = True
+        if self.weights.nodes() > self.config.w_nodes:
+            self.weights.prune(self.config.w_nodes * 3 // 4)
         self.background_steps += 1
         self.steps += 1
         return loss
@@ -244,6 +289,11 @@ class Stream:
         weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, chunk_loss - token_loss)))
         self.share = weight if self.share == 0.0 else 0.9 * self.share + 0.1 * weight
 
+    def _learn_wshare(self, wloss: float, loss: float) -> None:
+        """Вес взгляда «веса» в смеси: чья потеря на окне сна меньше (среднее скользит)."""
+        weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, wloss - loss)))
+        self.wshare = weight if self.wshare == 0.0 else 0.9 * self.wshare + 0.1 * weight
+
     def _chunk_loss(self, start: int, window: List[int]) -> float:
         """Потеря кусочного взгляда на окне истории (контекст — токены перед окном)."""
         lead = self.history[max(0, start - 256):start]
@@ -257,25 +307,34 @@ class Stream:
     def forecast(self, ctx: List[int], max_len: int = MAX_GEN):
         """Породить продолжение: (номера, вероятности, был ли конец) или None.
 
-        Вероятность слова — смесь токенного взгляда и кусочного (вес
-        кусочного выучен во сне): p = p_ток · (1 − share·Σp_кус) + share·p_кус.
-        """
+        Вероятность слова — смесь трёх взглядов: токенного счёта,
+        кусочного (вес выучен во сне) и «весов» (обучаемый взгляд):
+        p = (p_ток · (1 − share·Σp_кус) + share·p_кус) · (1 − wshare) + wshare·p_вес.
+        Кандидаты — объединение кандидатов счёта и весов (слово, которого
+        счёт не слышал, получает шанс от весов)."""
         if self.steps == 0:
             return None
         hashes = self.counter.hashes(ctx)
         ids: List[int] = []
         probs: List[float] = []
         self._chunk_start()
+        recent = ctx[-HEAD_SCAN:]
         for _ in range(min(max_len, MAX_GEN)):
             heads = dict(self.counter.heads(hashes, limit=16))
+            view = self.weights.view(recent, self.vocab, self.classes) if self.wshare > 0.01 else None
+            syms = set(heads)
+            if view is not None:
+                syms.update(view.probs)
             best = None
-            for sym in sorted(heads, key=heads.get, reverse=True)[:8]:
+            for sym in syms:
                 if sym in FORBID:
                     continue
-                prob = heads[sym]
+                prob = heads.get(sym, 0.0)
                 if self.share > 0.01:
                     extra = self._chunk_peek(sym)
                     prob = prob * (1.0 - self.share * min(1.0, extra[1])) + self.share * extra[0]
+                if view is not None:
+                    prob = prob * (1.0 - self.wshare) + self.wshare * view.p_of(sym)
                 if best is None or prob > best[1]:
                     best = (sym, prob)
             if best is None or best[1] < SURE_FLOOR:
@@ -286,6 +345,7 @@ class Stream:
             probs.append(best[1])
             hashes = self.counter.extend(hashes, best[0])
             self._chunk_commit(best[0])
+            recent = (recent + [best[0]])[-HEAD_SCAN:]
         return ids, probs, False
 
     def _chunk_peek(self, sym: int) -> Tuple[float, float]:
@@ -304,7 +364,13 @@ class Stream:
         if not ids or self.tokens == 0:
             return None
         lead = (self.flow + [USER_ID])[-self.config.order:]   # как в живом обороте
-        return self.counter.loss(self.counter.hashes(lead), ids) / len(ids)
+        count = self.counter.loss(self.counter.hashes(lead), ids)   # -> сумма -ln P счёта
+        if self.wshare < 0.01 or not self.weights.nodes():
+            return count / len(ids)
+        heads = self.counter.probs(self.counter.hashes(lead), ids)   # новизна — по смеси взглядов
+        weights = self.weights.losses(ids, self.vocab, self.classes, lead)
+        mix = [_log(self.wshare * math.exp(-w) + (1.0 - self.wshare) * p) for w, p in zip(weights, heads)]
+        return -sum(mix) / len(ids)
 
     def ready(self) -> bool:
         """Опыта достаточно для честного ответа предсказанием?"""
@@ -328,10 +394,25 @@ class Stream:
         chunks = ", кусочки {} (покрытие {:.0%})".format(
             self.chunks.size(), self.chunks.covered(self.items)) if self.chunks.size() else ""
         return ("токенов услышано {}, слов в словаре {}, шагов {}{}, "
-                "потеря {} (перплексия {:.0f}), узлы памяти {}{}".format(
+                "потеря {} (перплексия {:.0f}), узлы памяти {}{}{}".format(
                     self.tokens, self.vocab.words(), self.steps, back, loss,
                     pow(2.718281828, self.loss) if self.loss is not None else 0.0,
-                    self.counter.nodes() + self.chunk_counter.nodes(), chunks))
+                    self.counter.nodes() + self.chunk_counter.nodes(), chunks, self._weights_line()))
+
+    def _weights_line(self) -> str:
+        """Часть строки состояния об обучаемом взглядe: клетки, потеря, доля, классы."""
+        if self.weights.nodes() == 0:
+            return ""
+        loss = "—" if self.wloss is None else "{:.2f} (перплексия {:.0f})".format(self.wloss, pow(2.718281828, self.wloss))
+        return ", веса: клеток {}, потеря весов {}, доля в смеси {:.0%}, классов {}, эпох сна {}".format(
+            self.weights.nodes(), loss, self.wshare, self.classes.size(), self.wepochs) + self._absorb_line()
+
+    def _absorb_line(self) -> str:
+        """Часть строки состояния о предсказуемости речи ДО учёта (счёт и веса)."""
+        if self.absorb_c is None:
+            return ""
+        return ", речь предсказана заранее (p ≥ 0,55): счёт {:.0%}, веса {:.0%}".format(
+            self.absorb_c, self.absorb_w or 0.0)
 
     def _stats(self) -> dict:
         return {"profile": PROFILE, "tokens": self.tokens, "steps": self.steps,
@@ -346,9 +427,15 @@ class Stream:
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / "stream.json").write_text(
             json.dumps({"vocab": self.vocab.to_json(), "stats": self._stats(),
-                        "chunks": self.chunks.to_json(), "share": self.share},
+                        "chunks": self.chunks.to_json(), "share": self.share,
+                        "classes": self.classes.to_json(), "wshare": self.wshare,
+                        "wcursor": self.wcursor, "wepochs": self.wepochs,
+                        "wloss": self.wloss},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
+        save_weights(self.folder, self.weights)
+        if self.history:      # история — корм сна: и после перезапуска весам есть что учить
+            (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
         (self.folder / "stream.chunks").write_bytes(dumps_count(self.chunk_counter))
         self.dirty = False
 
@@ -373,6 +460,18 @@ class Stream:
         self.counter = counter
         self.chunks = Chunks.from_json(data.get("chunks", {}))
         self.share = float(data.get("share", 0.0))
+        self.classes = Classes.from_json(data.get("classes", {}))
+        self.wshare = float(data.get("wshare", 0.0))
+        self.wcursor = int(data.get("wcursor", 0))
+        self.wepochs = int(data.get("wepochs", 0))
+        self.wloss = data.get("wloss")
+        loaded = load_weights(self.folder, self.config.w_lr, self.config.w_cands)
+        if loaded is not None:
+            self.weights = loaded
+        try:
+            self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
+        except (OSError, ValueError):
+            self.history = []
         try:
             chunk_counter = loads_count((self.folder / "stream.chunks").read_bytes())
         except OSError:
@@ -399,25 +498,3 @@ def profile(ram: bool) -> Config:
     if ram or os.environ.get("AGI_STREAM_TINY"):
         return TINY
     return DEFAULT
-
-
-def turns_of(lines: List[str], skip=frozenset()) -> List[Tuple[str, str]]:
-    """Обороты «фраза человека, ответ программы» из строк журнала.
-
-    Обороты, чья реплика начинается словом из skip (команды), не
-    берутся: вывод команд — не речь, модель не учится говорить
-    «статусом».
-    """
-    turns: List[Tuple[str, str]] = []
-    pending: Optional[str] = None
-    for line in lines:
-        marker = "] П: "
-        if marker in line:
-            text = line.split(marker, 1)[1]
-            pending = None if text.split(" ")[0] in skip else text
-            continue
-        marker = "] А: "
-        if marker in line and pending is not None:
-            turns.append((pending, line.split(marker, 1)[1]))
-            pending = None
-    return turns

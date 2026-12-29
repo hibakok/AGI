@@ -37,8 +37,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Tuple
 
-from ..perception import features, image
-from . import embedsense, embedvision
+from ..perception import features, image, words
+from . import embedsense, embedvision, streammind
 from .state import AppState
 
 # Какие файлы — картинки ветви (переэкспорт реестра восприятия:
@@ -68,6 +68,8 @@ def read_image(path: Path, stamp: Tuple[int, float],
                 "(базовый: ч/б и цветной); чужие форматы и большие "
                 "файлы не тяну.".format(path.name)), []
     vector = features.of_record(picture)  # цвет + форма (этап 76)
+    streammind.hear_event(state, words.image_words(   # этап 480: глаза — в поток токенов
+        picture.width, picture.height, vector))
     state.album.note(path.name,
                      (path.name, picture.width, picture.height,
                       picture.total, picture.sampled),

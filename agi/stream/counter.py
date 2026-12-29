@@ -17,7 +17,7 @@
 
 Кирпичики: Counter.learn (номера -> потеря или None), Counter.loss
 (контекст, номера -> сумма -ln P без учёта), Counter.heads (контекст ->
-кандидаты с вероятностями), Counter.hashes (номера -> хэши контекстов),
+кандидаты с вероятностями), Counter.hashes (номера -> хэши контекстов), Counter.probs (контекст, номера -> вероятности),
 Counter.extend (хэши, токен -> новые хэши), Counter.nodes, Counter.prune
 (бюджет -> число срезанных узлов).
 """
@@ -30,6 +30,7 @@ MASK = (1 << 61) - 1
 MULT = 1000003
 EMPTY: Dict[int, int] = {}
 RARE = (1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987)
+SURE = 0.55           # предсказанное ДО учёта с такой вероятностью — «уверенно» (поглощение речи)
 
 
 class Counter:
@@ -43,6 +44,7 @@ class Counter:
         self.ctx: List[int] = [0] * (order + 1)   # живой контекст (хэши последних ℓ токенов)
         self._uni_at = 0        # total[0] на момент последней сортировки частот
         self._uni_top: List[Tuple[int, int]] = []
+        self.sure = 0.0         # доля токенов последнего замера, предсказанных с p >= 0.55 ДО учёта
 
     # --- контексты ---------------------------------------------------------
     def hashes(self, ids: List[int]) -> List[int]:
@@ -79,6 +81,7 @@ class Counter:
         floor = self.floor()
         loss = 0.0
         seen = 0
+        sure = 0
         for s in ids:
             seen += 1
             p = 0.0
@@ -106,6 +109,9 @@ class Counter:
                     ctx[level + 1] = (c * mult + s + 1) & mask
             if look:
                 loss -= math.log(p + rest * floor)
+                sure += (p + rest * floor) >= SURE
+        if measure:
+            self.sure = sure / (len(ids) / every)
         return loss * every if measure else None
 
     def loss(self, ctx: List[int], ids: List[int]) -> float:
@@ -126,6 +132,28 @@ class Counter:
                         p += rest * lam * k / n
                     rest *= 1.0 - lam
             out -= math.log(p + rest * floor)
+            for level in range(order, 0, -1):
+                here[level] = (here[level - 1] * MULT + s + 1) & MASK
+        return out
+
+    def probs(self, ctx: List[int], ids: List[int]) -> List[float]:
+        """Вероятности номеров после контекста ctx (по одному на токен, без учёта)."""
+        total, kids, order, alpha = self.total, self.kids, self.order, self.alpha
+        floor = self.floor()
+        here = list(ctx)
+        out = []
+        for s in ids:
+            p = 0.0
+            rest = 1.0
+            for level in range(order, -1, -1):
+                n = total[level].get(here[level], 0)
+                if n:
+                    lam = n / (n + alpha)
+                    k = kids[level][here[level]].get(s, 0)
+                    if k:
+                        p += rest * lam * k / n
+                    rest *= 1.0 - lam
+            out.append(p + rest * floor)
             for level in range(order, 0, -1):
                 here[level] = (here[level - 1] * MULT + s + 1) & MASK
         return out
