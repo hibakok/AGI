@@ -5,7 +5,8 @@
 при загрузке честно сбрасываются (перенос опыта в модель другого размера —
 миграция ёмкости — отдельный шаг планов). Живая модель — СЧЁТ (order,
 alpha, nodes; counter.py); размеры d, dff, layers, heads, negatives, lr,
-clip принадлежат лабораторной нейронной модели (model.py, bit*).
+clip принадлежат лабораторной нейронной модели (model.py, bit*);
+deep — размеры Глубины (deep/config.py).
 
 Кирпичик: вход — ничего; выход — именованный набор чисел; функция —
 быть единственным источником размеров для всех модулей пакета.
@@ -13,6 +14,8 @@ clip принадлежат лабораторной нейронной моде
 from __future__ import annotations
 
 from typing import NamedTuple
+
+from .deep.config import DEEP_TINY, DeepConfig
 
 
 class Config(NamedTuple):
@@ -38,10 +41,11 @@ class Config(NamedTuple):
     w_nodes: int = 1000000  # бюджет клеток весов (около 100 МБ)
     w_bits: int = 10        # гиперплоскостей классов слов (2^w_bits классов)
     w_every: int = 256      # шагов сна между пересчётами классов
+    deep: DeepConfig = DeepConfig()   # обучаемая двоичная сеть (взгляд «глубина»)
 
 
 DEFAULT = Config()
 # Малая модель: проверки мастерской (сотни реплик фаззинга за секунды).
 TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
-              w_nodes=30000, w_bits=6, w_every=64)
+              w_nodes=30000, w_bits=6, w_every=64, deep=DEEP_TINY)

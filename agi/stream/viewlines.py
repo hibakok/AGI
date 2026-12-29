@@ -1,0 +1,45 @@
+# -*- coding: utf-8 -*-
+"""Строки состояния Потока: одна строка «статус» и части о взглядах.
+
+Фасад Stream наследует эти методы (гигиена потолка 500 строк stream.py,
+этап 481: строка состояния вынесена вместе с швом Глубины).
+
+Кирпичики: ViewLines.status_line (состояние -> строка), _weights_line
+(часть о весах), _absorb_line (часть о предсказуемости речи).
+"""
+from __future__ import annotations
+
+from .deepmix import DeepMix
+
+
+class ViewLines(DeepMix):
+    """Примесь фасада: строки состояния."""
+
+    def status_line(self) -> str:
+        """Одна строка состояния для «статус»."""
+        loss = "—" if self.loss is None else "{:.2f}".format(self.loss)
+        back = " (в паузах между репликами {})".format(
+            self.background_steps) if self.background_steps else ""
+        chunks = ", кусочки {} (покрытие {:.0%})".format(
+            self.chunks.size(), self.chunks.covered(self.items)) if self.chunks.size() else ""
+        return ("токенов услышано {}, слов в словаре {}, шагов {}{}, "
+                "потеря {} (перплексия {:.0f}), узлы памяти {}{}{}{}".format(
+                    self.tokens, self.vocab.words(), self.steps, back, loss,
+                    pow(2.718281828, self.loss) if self.loss is not None else 0.0,
+                    self.counter.nodes() + self.chunk_counter.nodes(), chunks,
+                    self._weights_line(), self._deep_line()))
+
+    def _weights_line(self) -> str:
+        """Часть строки состояния об обучаемом взглядe: клетки, потеря, доля, классы."""
+        if self.weights.nodes() == 0:
+            return ""
+        loss = "—" if self.wloss is None else "{:.2f} (перплексия {:.0f})".format(self.wloss, pow(2.718281828, self.wloss))
+        return ", веса: клеток {}, потеря весов {}, доля в смеси {:.0%}, классов {}, эпох сна {}".format(
+            self.weights.nodes(), loss, self.wshare, self.classes.size(), self.wepochs) + self._absorb_line()
+
+    def _absorb_line(self) -> str:
+        """Часть строки состояния о предсказуемости речи ДО учёбы (счёт и веса)."""
+        if self.absorb_c is None:
+            return ""
+        return ", речь предсказана заранее (p ≥ 0,55): счёт {:.0%}, веса {:.0%}".format(
+            self.absorb_c, self.absorb_w or 0.0)

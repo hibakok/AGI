@@ -38,6 +38,7 @@ from .counter import Counter
 from .features import HEAD_SCAN
 from .journal import turns_of  # переэкспорт: прежние вызовы stream.turns_of живы
 from .weights import Weights
+from .viewlines import ViewLines
 from .wstore import load as load_weights, save as save_weights
 from .cstore import dumps as dumps_count, loads as loads_count, load as load_count, save as save_count
 from .tokens import (AGENT_ID, BEGIN_ID, END_ID, EVENT_ID, FILE_ID, PAD_ID,
@@ -54,7 +55,7 @@ PROFILE = "count"    # маркер профиля модели в файле д
 W_SYNC = 512        # сколько токенов одного оборота веса учат сразу (остальное — во сне)
 
 
-class Stream:
+class Stream(ViewLines):
     """Предсказывающая модель над потоком опыта (счёт переменного порядка)."""
 
     def __init__(self, config: Config = DEFAULT,
@@ -70,6 +71,7 @@ class Stream:
         self.share = 0.0                           # вес кусочного взгляда в смеси (учится во сне)
         self.weights = Weights(config.w_lr, config.w_cands)   # обучаемый взгляд (кора)
         self.classes = Classes(config.w_bits)      # классы слов из счёта
+        self._deep_init()                         # обучаемая двоичная сеть — взгляд «глубина»
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.wloss: Optional[float] = None         # потеря весов на окне сна
         self.wcursor = 0                           # до какого места истории выучены веса
@@ -118,15 +120,19 @@ class Stream:
             return None
         self.vocab.count(ids)
         self.tokens += len(ids)
+        lead = self.history[-(self.deep.span - 1):]   # контекст Глубины — конец истории
         self._remember(ids)
         self.flow = (self.flow + ids)[-self.config.window:]
         began = time.monotonic()
         wloss = self._weights_learn(ids[:W_SYNC]) if every > 0 else None   # оборот: веса сразу
+        dloss = self._deep_measure(lead, ids[:W_SYNC]) if every > 0 else None   # глубина: замер без учёбы (до 512 токенов)
         loss = self.counter.learn(ids, measure=every > 0, every=every)
         if wloss is not None:
             self._learn_wshare(wloss, loss / len(ids))   # доля весов учится и на живой речи
             self.absorb_c = self._ema(self.absorb_c, self.counter.sure)   # предсказуемость речи
             self.absorb_w = self._ema(self.absorb_w, self.weights.sure)
+            if dloss is not None:
+                self._learn_dshare(dloss, min(loss / len(ids), wloss))
         self._chunk(ids)
         spent = time.monotonic() - began
         self.steps += 1
@@ -263,6 +269,8 @@ class Stream:
                 self.born += born
         self._learn_share()
         self._learn_wshare(wloss, loss)
+        if self.background_steps % self.config.deep.every == 0:
+            self._deep_sleep(loss, wloss)     # шаг Глубины: окно истории от своего курсора
         self.dirty = True
         budget = self.config.nodes
         if self.counter.nodes() > budget:
@@ -307,9 +315,11 @@ class Stream:
     def forecast(self, ctx: List[int], max_len: int = MAX_GEN):
         """Породить продолжение: (номера, вероятности, был ли конец) или None.
 
-        Вероятность слова — смесь трёх взглядов: токенного счёта,
-        кусочного (вес выучен во сне) и «весов» (обучаемый взгляд):
-        p = (p_ток · (1 − share·Σp_кус) + share·p_кус) · (1 − wshare) + wshare·p_вес.
+        Вероятность слова — смесь четырёх взглядов: токенного счёта,
+        кусочного (вес выучен во сне), «весов» (обучаемый взгляд) и
+        «глубины» (двоичная сеть, доля выучена):
+        p = ((p_ток · (1 − share·Σp_кус) + share·p_кус) · (1 − wshare) + wshare·p_вес)
+            · (1 − dshare) + dshare·p_глуб.
         Кандидаты — объединение кандидатов счёта и весов (слово, которого
         счёт не слышал, получает шанс от весов)."""
         if self.steps == 0:
@@ -322,9 +332,12 @@ class Stream:
         for _ in range(min(max_len, MAX_GEN)):
             heads = dict(self.counter.heads(hashes, limit=16))
             view = self.weights.view(recent, self.vocab, self.classes) if self.wshare > 0.01 else None
+            dview = self.deep.view((ctx + ids)[-self.deep.span:], self.vocab) if self.dshare > 0.01 else None
             syms = set(heads)
             if view is not None:
                 syms.update(view.probs)
+            if dview is not None:
+                syms.update(dview.probs)
             best = None
             for sym in syms:
                 if sym in FORBID:
@@ -335,6 +348,8 @@ class Stream:
                     prob = prob * (1.0 - self.share * min(1.0, extra[1])) + self.share * extra[0]
                 if view is not None:
                     prob = prob * (1.0 - self.wshare) + self.wshare * view.p_of(sym)
+                if dview is not None:
+                    prob = prob * (1.0 - self.dshare) + self.dshare * dview.p_of(sym)
                 if best is None or prob > best[1]:
                     best = (sym, prob)
             if best is None or best[1] < SURE_FLOOR:
@@ -386,34 +401,6 @@ class Stream:
             self.turn(user_text, agent_text)
         return len(turns), len(turns)
 
-    def status_line(self) -> str:
-        """Одна строка состояния для «статус»."""
-        loss = "—" if self.loss is None else "{:.2f}".format(self.loss)
-        back = " (в паузах между репликами {})".format(
-            self.background_steps) if self.background_steps else ""
-        chunks = ", кусочки {} (покрытие {:.0%})".format(
-            self.chunks.size(), self.chunks.covered(self.items)) if self.chunks.size() else ""
-        return ("токенов услышано {}, слов в словаре {}, шагов {}{}, "
-                "потеря {} (перплексия {:.0f}), узлы памяти {}{}{}".format(
-                    self.tokens, self.vocab.words(), self.steps, back, loss,
-                    pow(2.718281828, self.loss) if self.loss is not None else 0.0,
-                    self.counter.nodes() + self.chunk_counter.nodes(), chunks, self._weights_line()))
-
-    def _weights_line(self) -> str:
-        """Часть строки состояния об обучаемом взглядe: клетки, потеря, доля, классы."""
-        if self.weights.nodes() == 0:
-            return ""
-        loss = "—" if self.wloss is None else "{:.2f} (перплексия {:.0f})".format(self.wloss, pow(2.718281828, self.wloss))
-        return ", веса: клеток {}, потеря весов {}, доля в смеси {:.0%}, классов {}, эпох сна {}".format(
-            self.weights.nodes(), loss, self.wshare, self.classes.size(), self.wepochs) + self._absorb_line()
-
-    def _absorb_line(self) -> str:
-        """Часть строки состояния о предсказуемости речи ДО учёта (счёт и веса)."""
-        if self.absorb_c is None:
-            return ""
-        return ", речь предсказана заранее (p ≥ 0,55): счёт {:.0%}, веса {:.0%}".format(
-            self.absorb_c, self.absorb_w or 0.0)
-
     def _stats(self) -> dict:
         return {"profile": PROFILE, "tokens": self.tokens, "steps": self.steps,
                 "loss": self.loss, "seconds": self.seconds, "speed": self.speed,
@@ -430,10 +417,13 @@ class Stream:
                         "chunks": self.chunks.to_json(), "share": self.share,
                         "classes": self.classes.to_json(), "wshare": self.wshare,
                         "wcursor": self.wcursor, "wepochs": self.wepochs,
-                        "wloss": self.wloss},
+                        "wloss": self.wloss, "dshare": self.dshare,
+                        "dcursor": self.dcursor, "depochs": self.depochs,
+                        "dloss": self.dloss, "dretention": self.dretention},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
         save_weights(self.folder, self.weights)
+        self._deep_save()
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
             (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
         (self.folder / "stream.chunks").write_bytes(dumps_count(self.chunk_counter))
@@ -468,6 +458,12 @@ class Stream:
         loaded = load_weights(self.folder, self.config.w_lr, self.config.w_cands)
         if loaded is not None:
             self.weights = loaded
+        self.dshare = float(data.get("dshare", 0.0))
+        self.dcursor = int(data.get("dcursor", 0))
+        self.depochs = int(data.get("depochs", 0))
+        self.dloss = data.get("dloss")
+        self.dretention = data.get("dretention")
+        self._deep_load()
         try:
             self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
         except (OSError, ValueError):
