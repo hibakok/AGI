@@ -72,8 +72,8 @@ def featurize(ctx: Sequence[int], vocab, classes) -> List[int]:
         keys.append(_key(5, s1))
         if s2:
             keys += [_key(6, s2), _key(56, s1, s2)]
-    c1 = classes.of(w1)
-    c2 = classes.of(w2) if w2 else -1
+    c1 = classes.of(w1) if classes is not None else -1
+    c2 = classes.of(w2) if classes is not None and w2 else -1
     if c1 >= 0:
         keys.append(-_key(7, c1))          # классы — отрицательные ключи:
         if c2 >= 0:                        # пересчёт классов забывает их скопом

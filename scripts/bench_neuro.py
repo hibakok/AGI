@@ -4,8 +4,8 @@
 Учёба = N токенов до начала, экзамен = продолжение; словарь и частоты
 только по тексту учёбы. Печатаются перплексии (меньше — лучше) и скорость
 учёбы. Запуск: python scripts/bench_neuro.py [--sizes 10000,60000]
-  [--origins 3] [--held 600] [--epochs 1] [--d 32] [--h 32] [--span 3]
-  [--negs 32] [--lr 0.1] [--no-weights]
+  [--origins 3] [--held 600] [--epochs 1] [--d 64] [--negs 32] [--lr 0.3]
+  [--no-weights]
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from bench_stream import corpus, origins_of, ppl, unigram_losses, vocab_from, weight_losses  # noqa: E402
+from bench_stream import classes_of, corpus, origins_of, ppl, unigram_losses, vocab_from, weight_losses  # noqa: E402
 from agi.stream.config import DEFAULT  # noqa: E402
 from agi.stream.neuro import Neuro, learn, losses  # noqa: E402
 from agi.stream.tokens import tokenize  # noqa: E402
@@ -26,15 +26,16 @@ from agi.stream.tokens import tokenize  # noqa: E402
 
 def neuro_losses(train, held, vocab, args, epochs):
     """Кора: эпохи по train, потеря на held; -> (потери после 1-й эпохи, после всех, токенов/с)."""
-    net = Neuro(args.d, args.h, args.span, args.lr)
+    net = Neuro(args.d, args.lr)
+    _counter, classes = classes_of(train, vocab, DEFAULT)
     began = time.monotonic()
-    online = learn(net, train, vocab, count=args.negs) / len(train)
-    first = losses(net, held, vocab, train[-args.span:])
+    online = learn(net, train, vocab, count=args.negs, classes=classes) / len(train)
+    first = losses(net, held, vocab, train[-net.span:], classes)
     print("  онлайн-потеря {:.3f} (перплексия {:.0f})".format(online, pow(2.718281828, online)))
     for _ in range(epochs - 1):
-        learn(net, train, vocab, count=args.negs)
+        learn(net, train, vocab, count=args.negs, classes=classes)
     spent = time.monotonic() - began
-    last = losses(net, held, vocab, train[-args.span:]) if epochs > 1 else first
+    last = losses(net, held, vocab, train[-net.span:], classes) if epochs > 1 else first
     return first, last, epochs * len(train) / spent if spent else 0.0
 
 
@@ -44,17 +45,15 @@ def main() -> None:
     parser.add_argument("--origins", type=int, default=3)
     parser.add_argument("--held", type=int, default=600)
     parser.add_argument("--epochs", type=int, default=1)
-    parser.add_argument("--d", type=int, default=32)
-    parser.add_argument("--h", type=int, default=32)
-    parser.add_argument("--span", type=int, default=3)
+    parser.add_argument("--d", type=int, default=64)
     parser.add_argument("--negs", type=int, default=32)
-    parser.add_argument("--lr", type=float, default=0.1)
+    parser.add_argument("--lr", type=float, default=0.3)
     parser.add_argument("--no-weights", action="store_true")
     args = parser.parse_args()
     sizes = [int(s) for s in args.sizes.split(",")]
     words = tokenize(corpus())
     starts = origins_of(len(words), max(sizes), args.held, args.origins)
-    print("d {} h {} span {} negs {} lr {} epochs {}".format(args.d, args.h, args.span, args.negs, args.lr, args.epochs))
+    print("d {} negs {} lr {} epochs {}".format(args.d, args.negs, args.lr, args.epochs))
     print("{:<8}{:>10}{:>10}{:>10}{:>14}{:>10}".format("опыт", "частота", "веса", "кора-1", "кора-эп." + str(args.epochs), "т/с"))
     for size in sizes:
         rows = {"base": [], "w": [], "n1": [], "ne": []}

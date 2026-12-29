@@ -84,12 +84,18 @@ def count_losses(train: list, held: list, order: int, alpha: float) -> list:
     return out
 
 
-def weight_losses(train: list, held: list, vocab: Vocab, cfg, epochs: int) -> list:
-    """Веса: проходы по train (живая система учит ровно один — этап 484), потеря на held без учёбы."""
+def classes_of(train: list, vocab: Vocab, cfg):
+    """Счёт и классы слов, выросшие из опыта train (общи весам и коре)."""
     counter = Counter(cfg.order, cfg.alpha)
     counter.learn(train)
     classes = Classes(cfg.w_bits)
     classes.rebuild(vocab, counter)
+    return counter, classes
+
+
+def weight_losses(train: list, held: list, vocab: Vocab, cfg, epochs: int) -> list:
+    """Веса: проходы по train (живая система учит ровно один — этап 484), потеря на held без учёбы."""
+    _counter, classes = classes_of(train, vocab, cfg)
     weights = Weights(cfg.w_lr, cfg.w_cands)
     for _ in range(epochs):
         weights.learn(train, vocab, classes)
@@ -109,14 +115,15 @@ def deep_losses(train: list, held: list, vocab: Vocab, net: DeepNet, epochs: int
 
 
 def cortex_losses(train: list, held: list, vocab: Vocab, cfg, epochs: int) -> tuple:
-    """Кора (нейронный взгляд): эпохи по train, потеря на held по полному словарю. -> (потери, токенов/с)."""
+    """Кора (нейронный взгляд, Кора-2): эпохи по train, потеря на held по полному словарю. -> (потери, токенов/с)."""
     neuro = cfg.neuro
-    net = Neuro(neuro.d, neuro.h, neuro.span, neuro.lr, decay=neuro.decay, dev_max=neuro.dev_max, unit=neuro.unit)
+    _counter, classes = classes_of(train, vocab, cfg)
+    net = Neuro(neuro.d, neuro.lr, neuro.dev_max, rows=neuro.rows, drop=neuro.drop)
     began = time.monotonic()
     for _ in range(epochs):
-        neuro_learn(net, train, vocab, count=neuro.negatives)
+        neuro_learn(net, train, vocab, count=neuro.negatives, classes=classes)
     spent = time.monotonic() - began
-    return neuro_losses(net, held, vocab, train[-neuro.span:]), epochs * len(train) / spent if spent else 0.0
+    return neuro_losses(net, held, vocab, train[-net.span:], classes), epochs * len(train) / spent if spent else 0.0
 
 
 def mix(losses: list, share: list) -> float:
@@ -164,7 +171,7 @@ def main() -> None:
     print("токенов {}, начал {}, экзамен {} токенов, эпох {}, словарь до {}".format(
         len(words), len(starts), held_n, args.epochs, cfg.vocab_max))
     rows = {}
-    times = {}
+    times, times_n = {}, {}
     for start in starts:
         for size in sizes:
             vocab, train, held = vocab_from(cfg, words[start - size:start], words[start:start + held_n])
@@ -172,6 +179,7 @@ def main() -> None:
             count = count_losses(train, held, cfg.order, cfg.alpha)
             weights = weight_losses(train, held, vocab, cfg, args.epochs)
             cortex, speed_n = cortex_losses(train, held, vocab, cfg, args.epochs)
+            times_n[size] = speed_n
             for name, value in (("кора", ppl(cortex)),):
                 rows.setdefault((size, name), []).append(value)
             rows.setdefault((size, "веса+кора"), []).append(mix([weights, cortex], [0.5, 0.5]))
@@ -197,7 +205,9 @@ def main() -> None:
             if values is None:
                 continue
             cells.append("{:>16.1f}".format(sum(values) / len(values)))
-        note = "   глубина {:>5.0f} т/с".format(times[size]) if size in times else ""
+        note = "   кора {:>6.0f} т/с".format(times_n[size]) if size in times_n else ""
+        if size in times:
+            note += ", глубина {:>5.0f} т/с".format(times[size])
         print("{:<10}".format(size) + "".join(cells) + note)
 
 

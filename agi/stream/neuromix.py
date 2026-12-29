@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Шов Коры в Поток: кандидаты, живой замер, учёба во сне, доля в смеси, запись на диск.
 
-Фасад Stream наследует эти методы. Состояние: neuro (вложения слов,
-скрытый слой), nloss (потеря на живой речи), nretention (потеря сна),
+Фасад Stream наследует эти методы. Состояние: neuro (вложения признаков
+и выходные векторы слов — Кора-2, этап 486), nloss (потеря на живой речи), nretention (потеря сна),
 nshare (доля в смеси — учится по потерям: хуже счёта и весов — доля
 честно к нулю), absorb_n (доля живой речи, предсказанной корой уверенно
 ДО учёбы — мера поглощения ветвей), ncursor и nepochs (свой курсор по
@@ -39,7 +39,7 @@ class NeuroMix:
     def _neuro_init(self) -> None:
         """Создать кору заданного размера и её счётчики."""
         cfg = self.config.neuro
-        self.neuro = Neuro(cfg.d, cfg.h, cfg.span, cfg.lr, decay=cfg.decay, dev_max=cfg.dev_max, unit=cfg.unit)
+        self.neuro = Neuro(cfg.d, cfg.lr, cfg.dev_max, rows=cfg.rows, drop=cfg.drop)
         self.nshare = 0.0
         self.nloss: Optional[float] = None
         self.nretention: Optional[float] = None
@@ -52,7 +52,9 @@ class NeuroMix:
         ctx = ctx[-HEAD_SCAN:]
         heads = [sym for sym, _ in self.counter.heads(self.counter.hashes(ctx[-self.config.order:]), limit=16)]
         cands, _ = self.weights.candidates(featurize(ctx, self.vocab, self.classes), self.vocab)
-        return heads + cands + self.vocab.top(16)
+        top = self.vocab.top(16)
+        return _cap(heads + cands + top, self.config.neuro.cands, top[:8])
+
 
     def _neuro_measure(self, lead: List[int], ids: List[int]) -> Optional[float]:
         """Живой оборот: средняя потеря Коры без учёбы (контекст — конец истории)."""
@@ -61,7 +63,7 @@ class NeuroMix:
         if len(ids) < 3:
             return None
         try:
-            each = losses_cands(self.neuro, ids, self.vocab, lead, self._neuro_propose)
+            each = losses_cands(self.neuro, ids, self.vocab, lead, self._neuro_propose, self.classes)
         except NUMERIC:
             return None
         mean = sum(each) / len(ids)
@@ -80,13 +82,14 @@ class NeuroMix:
         if start + need > len(self.history):
             start = 0
             self.nepochs += 1
-        lead = self.history[max(0, start - cfg.span):start]
+        lead = self.history[max(0, start - self.neuro.span):start]
         window = self.history[start:start + need]
         try:
             if self.nepochs == 0:       # токены ещё не слышаны корой: потеря до учёбы — честная
                 self.nretention = self._neuro_note(self.nretention, sum(
-                    losses_cands(self.neuro, window, self.vocab, lead, self._neuro_propose)) / need)
-            learn_cands(self.neuro, window, self.vocab, lead, self._neuro_propose)
+                    losses_cands(self.neuro, window, self.vocab, lead, self._neuro_propose,
+                                 self.classes)) / need)
+            learn_cands(self.neuro, window, self.vocab, lead, self._neuro_propose, classes=self.classes)
         except NUMERIC:
             return
         self.ncursor = start + need
@@ -127,3 +130,12 @@ class NeuroMix:
     def _neuro_load(self) -> None:
         """Прочитать кору; нет файла или другой размер — кора остаётся новой."""
         nstorage.load(self.folder, self.neuro)
+
+
+def _cap(order: List[int], limit: int, keep: List[int]) -> List[int]:
+    """Кандидаты без повторов не длиннее limit; частые слова (keep) входят всегда."""
+    uniq = list(dict.fromkeys(order))
+    if len(uniq) <= limit:
+        return uniq
+    room = max(0, limit - len(keep))
+    return list(dict.fromkeys(uniq[:room] + keep))

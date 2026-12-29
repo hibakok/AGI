@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Проверки этапа 485 — нейронный взгляд «Кора» (вложения слов, настоящие градиенты).
+"""Проверки этапа 485 — нейронный взгляд «Кора» (вложения, настоящие градиенты; API Коры-2, этап 486).
 
 Кирпичики без запуска программы (секунды): до учёбы потеря Коры по полному
 словарю равна частотной базе (новое слово экзамена — с априорной частотой);
@@ -24,6 +24,7 @@ from checklib import expect  # ROOT: путь репозитория
 from agi.stream import TINY, Stream
 from agi.stream.config import DEFAULT
 from agi.stream.neuro import Neuro, learn, losses, quick_losses
+from agi.stream.neuro import pack
 from agi.stream.neuro import store as nstorage
 from agi.stream.tokens import Vocab
 
@@ -53,11 +54,11 @@ def check_start() -> None:
     train = vocab.encode(_corpus()[:9000])
     vocab.count(train)
     held = vocab.encode("а б в д е ж к а б л д е ж")      # «л» опыта не встречал
-    net = Neuro(cfg.neuro.d, cfg.neuro.h, cfg.neuro.span, cfg.neuro.lr)
+    net = Neuro(cfg.neuro.d, cfg.neuro.lr, cfg.neuro.dev_max)
     base = _ppl(bench_stream.unigram_losses(vocab, held))
-    start = _ppl(losses(net, held, vocab, train[-3:]))
-    expect("485: до учёбы Кора не хуже частотной базы и близка к ней ({:.1f} против {:.1f})".format(start, base),
-           0.8 * base <= start <= 1.02 * base)   # лучше базы лишь тем, что не тратит массу на невиданные корзины
+    start = _ppl(losses(net, held, vocab, train[-net.span:]))
+    expect("485: до учёбы Кора равна частотной базе ({:.1f} против {:.1f})".format(start, base),
+           0.9 * base <= start <= 1.02 * base)   # выходные векторы нулевые: логит = частота (лучше базы лишь тем, что не тратит массу на корзины)
 
 
 def check_step() -> None:
@@ -66,7 +67,7 @@ def check_step() -> None:
     vocab = Vocab(cfg)
     ids = vocab.encode(_corpus()[:6000])
     vocab.count(ids)
-    net = Neuro(cfg.neuro.d, cfg.neuro.h, cfg.neuro.span, cfg.neuro.lr)
+    net = Neuro(cfg.neuro.d, cfg.neuro.lr, cfg.neuro.dev_max)
     probe = ids[:300]
     before = _ppl(losses(net, probe, vocab))
     learn(net, ids, vocab, count=cfg.neuro.negatives)
@@ -82,7 +83,7 @@ def check_view() -> None:
     vocab = Vocab(cfg)
     ids = vocab.encode(_corpus()[:5000])
     vocab.count(ids)
-    net = Neuro(cfg.neuro.d, cfg.neuro.h, cfg.neuro.span, cfg.neuro.lr)
+    net = Neuro(cfg.neuro.d, cfg.neuro.lr, cfg.neuro.dev_max)
     learn(net, ids, vocab, count=cfg.neuro.negatives)
     words = vocab.top(6)
     view = net.view([vocab.id_of("а"), vocab.id_of("б")], words, vocab)
@@ -96,15 +97,16 @@ def check_view() -> None:
 def check_storage() -> None:
     """Запись и чтение точны; другой размер не читается."""
     cfg = TINY
-    net = Neuro(cfg.neuro.d, cfg.neuro.h, cfg.neuro.span, cfg.neuro.lr)
+    net = Neuro(cfg.neuro.d, cfg.neuro.lr, cfg.neuro.dev_max)
     net.row(5)
     net.row(9)
-    net.mix[0][0] = 0.125
+    net.orow(3)
+    net.bias = pack.pack([-7, 0, 5] + [0] * (net.d - 3))
     data = nstorage.dumps(net)
-    twin = Neuro(cfg.neuro.d, cfg.neuro.h, cfg.neuro.span, cfg.neuro.lr)
+    twin = Neuro(cfg.neuro.d, cfg.neuro.lr, cfg.neuro.dev_max)
     expect("485: запись и чтение Коры точны", nstorage.loads(data, twin) and twin.emb == net.emb
-           and twin.mix == net.mix and twin.bias == net.bias)
-    other = Neuro(cfg.neuro.d + 1, cfg.neuro.h, cfg.neuro.span, cfg.neuro.lr)
+           and twin.out == net.out and twin.bias == net.bias)
+    other = Neuro(cfg.neuro.d + 1, cfg.neuro.lr, cfg.neuro.dev_max)
     expect("485: другой размер не читается (кора остаётся новой)", not nstorage.loads(data, other) and not other.emb)
     expect("485: битый файл не читается", not nstorage.loads(b"xxx", twin))
 

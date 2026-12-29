@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """Хранение Коры: сеть <-> файл своего формата (struct + zlib, без библиотек).
 
-Файл stream.neuro: магия, размеры (d, h, span, шаг, соперники, шаги),
-число векторов, векторы (номер + d вещественных по 8 байт — без потерь точности), строки W и
-смещение. Чужой формат или другие размеры — False, и Кора остаётся новой
-(опыт прежнего размера не переносится — как у Глубины).
+Файл stream.neuro (магия AGNINEU2, этап 486): размеры (d, шаг, потолок
+отклонения), число шагов, входные строки (ключ признака + d полей по 8 байт),
+выходные строки (номер слова + d полей), смещение. Чужой формат, другое
+d, шаг или потолок — False, и Кора остаётся новой (опыт прежнего размера не
+переносится).
 
 Кирпичики: dumps (кора -> сжатые байты), loads (байты, кора -> True/False),
 save (папка, кора -> файл), load (папка, кора -> True/False).
@@ -15,27 +16,34 @@ import struct
 import zlib
 from pathlib import Path
 
+from . import pack
 from .net import Neuro
 
-MAGIC = b"AGNINEU1"
+MAGIC = b"AGNINEU2"
 NAME = "stream.neuro"
-_HEAD = struct.Struct("<iiifii")   # d, h, span, lr, negatives(0), steps
-_COUNT = struct.Struct("<i")
+_HEAD = struct.Struct("<iddqii")   # d, lr, dev_max, steps, входных строк, выходных строк
 _KEY = struct.Struct("<q")
 
 
+def _rows(out: bytearray, table: dict, width: int, keep: int) -> None:
+    """Таблица «ключ -> упакованный вектор» -> байты."""
+    for key, vec in table.items():
+        out += _KEY.pack(key) + (vec & keep).to_bytes(width, 'little')
+
+
 def dumps(net: Neuro) -> bytes:
-    """Кора -> сжатые байты."""
-    d, h = net.d, net.h
-    row = struct.Struct("<%dd" % d)
-    out = bytearray(MAGIC + _HEAD.pack(d, h, net.span, net.lr, 0, net.steps))
-    out += _COUNT.pack(len(net.emb))
-    for word, vector in net.emb.items():
-        out += _KEY.pack(word) + row.pack(*vector)
-    wide = struct.Struct("<%dd" % (net.span * d))
-    for line in net.mix:
-        out += wide.pack(*line)
-    out += struct.Struct("<%dd" % h).pack(*net.bias)
+    """Кора -> сжатые байты (таблицы приводятся к форме файла: поле за модулем 2^64)."""
+    width = 8 * net.d
+    keep = pack.mask(net.d)
+    for table in (net.emb, net.out):
+        for key, vec in table.items():
+            table[key] = vec & keep
+    net.bias &= keep
+    out = bytearray(MAGIC + _HEAD.pack(net.d, net.lr, net.dev_max, net.steps,
+                                       len(net.emb), len(net.out)))
+    _rows(out, net.emb, width, keep)
+    _rows(out, net.out, width, keep)
+    out += (net.bias & keep).to_bytes(width, 'little')
     return zlib.compress(bytes(out), 1)
 
 
@@ -47,29 +55,27 @@ def loads(data: bytes, net: Neuro) -> bool:
         return False
     if not raw.startswith(MAGIC) or len(raw) < len(MAGIC) + _HEAD.size:
         return False
-    d, h, span, _lr, _neg, steps = _HEAD.unpack_from(raw, len(MAGIC))
-    if (d, h, span) != (net.d, net.h, net.span):
+    d, lr, dev, steps, n_in, n_out = _HEAD.unpack_from(raw, len(MAGIC))
+    if d != net.d or abs(lr - net.lr) > 1e-9 or abs(dev - net.dev_max) > 1e-9:
         return False
+    width, keep = 8 * d, pack.mask(d)
+    at = len(MAGIC) + _HEAD.size
     try:
-        row = struct.Struct("<%dd" % d)
-        at = len(MAGIC) + _HEAD.size
-        (count,) = _COUNT.unpack_from(raw, at)
-        at += _COUNT.size
-        emb = {}
-        for _ in range(count):
+        emb, out = {}, {}
+        for _ in range(n_in):
+            (key,) = _KEY.unpack_from(raw, at)
+            at += _KEY.size
+            emb[key] = int.from_bytes(raw[at:at + width], 'little')
+            at += width
+        for _ in range(n_out):
             (word,) = _KEY.unpack_from(raw, at)
             at += _KEY.size
-            emb[word] = list(row.unpack_from(raw, at))
-            at += row.size
-        mix = []
-        width = struct.Struct("<%dd" % (span * d))
-        for _ in range(h):
-            mix.append(list(width.unpack_from(raw, at)))
-            at += width.size
-        bias = list(struct.Struct("<%dd" % h).unpack_from(raw, at))
+            out[word] = int.from_bytes(raw[at:at + width], 'little')
+            at += width
+        bias = int.from_bytes(raw[at:at + width], 'little')
     except struct.error:
         return False
-    net.emb, net.mix, net.bias, net.steps = emb, mix, bias, steps
+    net.emb, net.out, net.bias, net.steps = emb, out, bias, steps
     return True
 
 

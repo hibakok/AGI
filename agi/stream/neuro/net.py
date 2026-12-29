@@ -1,34 +1,41 @@
 # -*- coding: utf-8 -*-
-"""Кора: арифметика нейронного взгляда (вложения, скрытый слой, головка).
+"""Кора: арифметика нейронного взгляда (вложения признаков, скрытое состояние, головка).
 
-Вход — контекст (номера последних токенов, последний в конце) и номера
-слов; выход — скрытое состояние, логиты, потеря и шаг весов. Функция —
-обобщение по СМЫСЛУ: слово, похожее на другое по употреблению, получает
-похожий вектор, и то, что выучено об одном, переносится на другое.
+Вход — контекст (номера последних токенов, последний в конце), словарь и
+классы слов; выход — скрытое состояние, логиты, потеря и шаг весов. Функция —
+обобщение по СМЫСЛУ: признаки контекста (слово, пропуск, пара, тройка, голова
+фразы, суффикс, класс — те же ключи, что у «весов», features.featurize)
+получают обучаемые векторы; признаки, похожие по употреблению, получают
+похожие векторы, и выученное об одном переносится на другое.
 
-Устройство: вход x — векторы (вложения) последних span токенов подряд;
-скрытое состояние h = tanh(W·x + b); логит слова c = вектор(c)·h +
-априорная частота c. Входные и выходные векторы — одна таблица (привязка):
-она обновляется точечно, только для слов окна (несколько десятков строк
-на токен), поэтому большая таблица стоит дёшево. Потеря — сэмплированный
-softmax (Bengio, Senécal, 2008): цель и k соперников из распределения
-априорных частот; веса соперников 1/(k·q) дают несмещённую оценку
-знаменателя настоящего softmax по всему словарю.
+Устройство (этап 486, Кора-2): s = b + Σ E_f — сумма векторов активных
+признаков (это матрица·one-hot БЕЗ плотного слоя: на токен обновляются лишь
+~15 активных строк, а не вся матрица); h = tanh(s); логит слова c =
+априорная частота c + U_c·h (отклонение ограничено потолком dev_max — вектор
+растёт, пока не достигнет потолка, дальше градиент нулевой). Потеря — softmax
+по кандидатам ∪ «остальное» (живой путь, step_cands) либо сэмплированный
+softmax (лаборатория, step). Арифметика — упакованными целыми (pack.py): на
+токен — десятки C-операций и два прохода по d полям, а не тысячи Python-операций.
 
-Кирпичики: dot (два вектора -> число), Neuro.row (номер -> вектор),
-Neuro.hidden (контекст -> слова окна, вход x, скрытое состояние h),
-Neuro.scores (слова, h, словарь -> логиты), Neuro.view (контекст, слова,
-словарь -> вероятности слов и масса «остального»), Neuro.probs (контекст,
-слова, словарь -> softmax по списку), Neuro.step (контекст, цель,
-соперники -> потеря и, по флагу, шаг весов).
+Кирпичики: Neuro.row (ключ признака -> входной вектор; очередь LRU), Neuro.orow (номер
+слова -> выходной вектор), Neuro._activate (s -> h, производная, h упакованный),
+Neuro._logits (кандидаты, h, словарь -> отклонения и флаги потолка),
+Neuro._backward (градиенты -> шаг входных и выходных векторов),
+Neuro.view (контекст, слова, словарь, классы -> вероятности и «остальное»),
+Neuro.probs (контекст, слова, словарь, классы -> softmax по списку),
+Neuro.step (сэмплированный шаг), Neuro.step_cands (шаг по кандидатам).
 """
 from __future__ import annotations
 
 import random
-from math import exp, log, sqrt, tanh
-from typing import Dict, List, Optional, Sequence
+from array import array
+from itertools import islice
+from math import exp, log
+from typing import Dict, List, Optional, Sequence, Tuple
 
+from ..features import HEAD_SCAN, featurize
 from ..weights import View
+from . import pack
 
 try:                       # Python 3.12+: произведение суммирует C
     from math import sumprod as dot
@@ -39,90 +46,135 @@ except ImportError:        # младшие версии: та же сумма �
         """Скалярное произведение двух векторов."""
         return sum(map(mul, a, b))
 
+SPAN = HEAD_SCAN + 4       # сколько последних токенов видят признаки (голова фразы — до HEAD_SCAN)
+QUANT = 1 << pack.G        # скаляр градиента хранится целым: n = g·QUANT
+
+
+def quant(g: float) -> int:
+    """Вещественный градиент -> целый скаляр (округление к ближайшему)."""
+    return int(g * QUANT + (0.5 if g > 0.0 else -0.5))
+
 
 class Neuro:
-    """Вложения слов + один скрытый слой; шаг — простой градиентный спуск."""
+    """Вложения признаков + тангенс + выходные векторы слов; шаг — простой градиентный спуск."""
 
-    def __init__(self, d: int = 32, h: int = 32, span: int = 3, lr: float = 0.1,
-                 seed: int = 7, adagrad: bool = False, dev_max: float = 0.0,
-                 decay: float = 0.0, unit: float = 0.0) -> None:
-        self.d, self.h, self.span, self.lr = d, h, span, lr
-        self.adagrad = adagrad                   # AdaGrad на элемент (суммы квадратов градиента)
-        self.dev_max = dev_max                   # потолок отклонения логита от частоты (0 — нет): соперников мало, и слово вне выборки иначе набирает логит безнаказанно
-        self.decay = decay                       # затухание вектора при каждом обновлении (0 — нет)
-        self.unit = unit                         # длина вектора слова после обновления (0 — не ограничивать): иначе длина растёт с числом встреч без предела
+    def __init__(self, d: int = 64, lr: float = 0.3, dev_max: float = 6.0, seed: int = 7,
+                 rows: int = 300000, drop: int = 2) -> None:
+        self.d, self.lr, self.dev_max = d, lr, dev_max
+        self.span = SPAN
+        self.drop = drop                              # прореживание входа при учёбе: из drop признаков один теряется, сумма умножается на drop/(drop-1)
+        self.rows = rows                              # бюджет входных строк (признаков)
         self.rng = random.Random(seed)
-        self.emb: Dict[int, List[float]] = {}     # номер слова -> вектор (лениво)
-        self.gemb: Dict[int, List[float]] = {}    # номер слова -> сумма квадратов градиентов
-        self.gmix = [[0.0] * (span * d) for _ in range(h)]
-        self.gbias = [0.0] * h
-        limit = 1.0 / (span * d) ** 0.5
-        self.mix = [[self.rng.uniform(-limit, limit) for _ in range(span * d)]
-                    for _ in range(h)]             # W: h строк по span·d
-        self.bias = [0.0] * h
+        self.emb: Dict[int, int] = {}                 # ключ признака -> упакованный входной вектор
+        self.out: Dict[int, int] = {}                 # номер слова -> упакованный выходной вектор
+        self.bias = 0                                 # упакованное смещение (ноль)
         self.steps = 0
+        self.tab = pack.tables(lr, d)
+        self._amp = int(0.5 * pack.SCALE)             # размах случайного входного вектора
+        self._inv = 1.0 / (1 << pack.Q)
 
-    def row(self, word: int) -> List[float]:
-        """Вектор слова (первая встреча — случайный малый)."""
-        found = self.emb.get(word)
+    def row(self, key: int) -> int:
+        """Входной вектор признака (первая встреча — случайный малый; использование — в конец очереди LRU)."""
+        found = self.emb.get(key)
         if found is None:
-            scale = 0.5 / self.d ** 0.5
-            found = self.emb[word] = [self.rng.uniform(-scale, scale) for _ in range(self.d)]
-            self.gemb[word] = [0.0] * self.d
+            amp, rnd = self._amp, self.rng.randint
+            found = self.emb[key] = pack.pack([rnd(-amp, amp) for _ in range(self.d)])
+        else:
+            self.emb[key] = self.emb.pop(key)   # часто используемые строки вытесняются последними
         return found
 
-    def _descend(self, row: List[float], grow: List[float], scale: float, vec) -> None:
-        """Шаг спуска по строке: градиент = scale·vec.
+    def orow(self, word: int) -> int:
+        """Выходной вектор слова (первая встреча — нулевой: до учёбы логит равен частоте)."""
+        found = self.out.get(word)
+        if found is None:
+            found = self.out[word] = 0
+        return found
 
-        Без AdaGrad — row -= lr·градиент; с AdaGrad — каждый элемент делится
-        на корень из своей суммы квадратов (редкое слово учится так же
-        быстро, как частое — как клетки весов Потока).
-        """
-        lr, keep = self.lr, 1.0 - self.decay
-        if not self.adagrad:
-            row[:] = [a * keep - lr * scale * b for a, b in zip(row, vec)]
-            if self.unit:
-                norm = sqrt(sum(a * a for a in row))
-                if norm > 1e-12:
-                    row[:] = [a * self.unit / norm for a in row]
-            return
-        parts = [scale * b for b in vec]
-        grow[:] = [g + p * p for g, p in zip(grow, parts)]
-        row[:] = [a * keep - lr * p / sqrt(g + 1e-6) for a, p, g in zip(row, parts, grow)]
+    def _evict(self) -> None:
+        """Бюджет полон: забыть реже всего использовавшуюся десятую часть входных строк (между токенами)."""
+        if len(self.emb) >= self.rows:
+            for key in list(islice(self.emb, self.rows // 10)):
+                del self.emb[key]
 
-    def hidden(self, ctx: Sequence[int]):
-        """Контекст -> (слова окна, вход x, скрытое состояние h)."""
-        span = self.span
-        words = ([0] * span + list(ctx))[-span:]   # младшие места — «пусто» (номер 0)
-        x: List[float] = []
-        for word in words:
-            x += self.row(word)
-        pre = [dot(row, x) + b for row, b in zip(self.mix, self.bias)]
-        return words, x, [tanh(p) for p in pre]
+    def _feats(self, ctx: Sequence[int], vocab, classes) -> List[int]:
+        """Ключи активных признаков контекста."""
+        return featurize(ctx[-self.span:], vocab, classes)
 
-    def _dev(self, row, hv) -> float:
-        """Отклонение логита слова от частоты: вектор·h, ограниченное потолком dev_max."""
-        value = dot(row, hv)
-        limit = self.dev_max
-        if limit and value > limit:
-            return limit
-        if limit and value < -limit:
-            return -limit
-        return value
+    def _sum(self, feats: List[int], learn: bool = False) -> Tuple[int, List[int]]:
+        """s = смещение + сумма входных векторов признаков (упакованная) -> (s, вошедшие признаки).
 
-    def scores(self, words, hv, vocab) -> List[float]:
-        """Логиты слов: вектор·h + априорная частота; слово без вектора — одна частота."""
-        emb, prior = self.emb, vocab.log_prior
-        out = []
-        for word in words:
-            found = emb.get(word)
-            out.append(prior(word) + (self._dev(found, hv) if found is not None else 0.0))
-        return out
+        При учёбе каждый drop-й признак случайно теряется, а сумма
+        умножается на drop/(drop−1) — прореживание: модель не может
+        положиться на один признак, и повторные круги по истории не
+        превращаются в заучивание (этап 486)."""
+        if learn and self.drop > 1 and len(feats) > 1:
+            keep = [key for key in feats if self.rng.randrange(self.drop)]
+            if keep and len(keep) < len(feats):
+                total, _ = self._sum(keep)
+                return (total * self.drop) // (self.drop - 1), keep
+        total = self.bias
+        for key in feats:
+            total += self.row(key)
+        return total, feats
 
-    def view(self, ctx: Sequence[int], words, vocab) -> View:
+    def _activate(self, s: int) -> Tuple[array, array, int]:
+        """s -> (h полями, производная lr·(1 − h²) полями, h упакованный) — таблицей."""
+        lanes = pack.unpack(s, self.d)
+        tab, off, shift = self.tab, pack.LIMIT, pack.SHIFT
+        try:
+            pairs = [tab[(v >> shift) + off] for v in lanes]
+        except IndexError:                           # аргумент за ±32: тангенс насыщен
+            pairs = [tab[pack.clip(v >> shift) + off] for v in lanes]
+        hs, qs = zip(*pairs)
+        harr = array('q', hs)
+        return harr, array('q', qs), int.from_bytes(harr.tobytes(), 'little')
+
+    def _logits(self, cands, harr, vocab) -> Tuple[List[float], List[bool]]:
+        """Логиты слов: априорная частота + вектор·h (под потолком). -> (логиты, флаги потолка)."""
+        d, inv, cap, unpack = self.d, self._inv, self.dev_max, pack.unpack
+        out, flags = [], []
+        for word in cands:
+            dev = dot(unpack(self.orow(word), d), harr) * inv
+            if dev > cap:
+                dev, hit = cap, True
+            elif dev < -cap:
+                dev, hit = -cap, True
+            else:
+                hit = False
+            out.append(vocab.log_prior(word) + dev)
+            flags.append(hit)
+        return out, flags
+
+    def _backward(self, feats, harr, qarr, hp, grads, cands, flags) -> None:
+        """Шаг весов: dE_f = dL/ds, dU_c = g_c·h; строка под потолком не растёт."""
+        acc, ups = 0, []
+        out = self.out
+        for g, word, hit in zip(grads, cands, flags):
+            if g and not hit:
+                n = quant(g)
+                if n:
+                    acc += out[word] * n
+                    ups.append((word, n))
+        lanes = pack.unpack(acc, self.d)
+        down = pack.DOWN
+        dh = pack.pack([(a * q) >> down for a, q in zip(lanes, qarr)])   # dL/ds·lr полями
+        emb = self.emb
+        for key in feats:
+            emb[key] -= dh
+        self.bias -= dh
+        for word, n in ups:
+            out[word] -= hp * n
+
+    def hidden(self, ctx, vocab, classes=None):
+        """Контекст -> (ключи признаков, скрытое состояние полями)."""
+        feats = self._feats(ctx, vocab, classes)
+        return feats, self._activate(self._sum(feats)[0])[0]
+
+    def view(self, ctx, words, vocab, classes=None) -> View:
         """Вероятности слов после контекста: softmax по словам ∪ «остальное» (масса по частоте)."""
-        _, _, hv = self.hidden(ctx)
-        raw = self.scores(words, hv, vocab)
+        feats = self._feats(ctx, vocab, classes)
+        harr = self._activate(self._sum(feats)[0])[0]
+        raw, _ = self._logits(words, harr, vocab)
         rest = max(1e-9, 1.0 - sum(map(vocab.freq, words)))
         z_other = log(rest)          # слова вне списка — со своей частотой (отклонение 0)
         top = max(raw + [z_other])
@@ -131,97 +183,67 @@ class Neuro:
         total = sum(exps) + other
         return View(dict(zip(words, [e / total for e in exps])), other / total, rest, vocab)
 
-    def probs(self, ctx: Sequence[int], words, vocab) -> List[float]:
+    def probs(self, ctx, words, vocab, classes=None) -> List[float]:
         """Мягкий максимум логитов по списку words (нормировка только по списку)."""
-        _, _, hv = self.hidden(ctx)
-        raw = self.scores(words, hv, vocab)
+        feats = self._feats(ctx, vocab, classes)
+        raw, _ = self._logits(words, self._activate(self._sum(feats)[0])[0], vocab)
         top = max(raw)
         exps = [exp(s - top) for s in raw]
         total = sum(exps)
         return [e / total for e in exps]
 
-    def step(self, ctx, target: int, negs, qs, vocab, learn: bool = True) -> float:
-        """Один токен: потеря цели ДО обновления (сэмплированная), затем — по флагу — шаг весов."""
-        words, x, hv = self.hidden(ctx)
-        cands = [target] + negs
-        rows = [self.row(c) for c in cands]
-        raw = [self._dev(r, hv) + vocab.log_prior(c) for r, c in zip(rows, cands)]
+    def step_cands(self, ctx, target: int, cands, rest: float, vocab, classes=None,
+                   learn: bool = True) -> float:
+        """Токен по НАСТОЯЩИМ кандидатам: softmax по cands ∪ «остальное» (масса rest по частоте).
+
+        Живой путь: соперники — правдоподобные продолжения (их предлагают счёт и
+        веса), вся остальная масса — одно «остальное» с логитом ln(rest); масса не
+        может утечь к неоценённым словам. Цель вне кандидатов получает долю «остального».
+        -> потеря цели ДО обновления; при learn — шаг весов.
+        """
+        if learn:
+            self._evict()
+        feats = self._feats(ctx, vocab, classes)
+        s, feats = self._sum(feats, learn)
+        harr, qarr, hp = self._activate(s)
+        raw, flags = self._logits(cands, harr, vocab)
+        z_rest = log(rest)
+        top = max(raw + [z_rest])
+        exps = [exp(s - top) for s in raw]
+        other = exp(z_rest - top)
+        total = sum(exps) + other
+        at = cands.index(target) if target in cands else -1
+        loss = log(total) - (raw[at] - top) if at >= 0 else (
+            log(total) - (z_rest - top) - log(vocab.smooth(target) / rest))
+        if not learn:
+            return loss
+        grads = [e / total for e in exps]
+        if at >= 0:
+            grads[at] -= 1.0
+        self._backward(feats, harr, qarr, hp, grads, cands, flags)
+        self.steps += 1
+        return loss
+
+    def step(self, ctx, target: int, negs, qs, vocab, classes=None, learn: bool = True) -> float:
+        """Один токен: сэмплированный softmax (цель + соперники с весами 1/(k·q)) — лаборатория."""
+        cands = [target] + list(negs)
+        if learn:
+            self._evict()
+        feats = self._feats(ctx, vocab, classes)
+        s, feats = self._sum(feats, learn)
+        harr, qarr, hp = self._activate(s)
+        raw, flags = self._logits(cands, harr, vocab)
         top = max(raw)
         count = len(negs)
         exps = [exp(s - top) for s in raw]
         total = exps[0]
         for e, q in zip(exps[1:], qs):
             total += e / (count * q) if q > 0.0 else 0.0
-        if not learn:
-            return log(total) - (raw[0] - top)
-        grads = [exps[0] / total - 1.0]
-        grads += [e / (count * q * total) if q > 0.0 else 0.0 for e, q in zip(exps[1:], qs)]
-        hidden = [0.0] * self.h                   # dL/dh = Σ g_c · вектор(c)
-        for g, r in zip(grads, rows):
-            if g:
-                hidden = [a + g * b for a, b in zip(hidden, r)]
-        lr = self.lr
-        for g, c in zip(grads, cands):            # векторы слов: только строки окна
-            if g:
-                self._descend(self.emb[c], self.gemb[c], g, hv)
-        down = [a * (1.0 - b * b) for a, b in zip(hidden, hv)]   # сквозь tanh
-        dx = [0.0] * len(x)                       # dL/dx = Wᵀ·dL/dpre (по старой W)
-        for g, row in zip(down, self.mix):
-            if g:
-                dx = [a + g * b for a, b in zip(dx, row)]
-        for g, row, grow in zip(down, self.mix, self.gmix):   # W: внешнее произведение dL/dpre × x
-            if g:
-                self._descend(row, grow, g, x)
-        self._descend(self.bias, self.gbias, 1.0, down)
-        d = self.d
-        for at, word in enumerate(words):         # векторы слов контекста
-            piece = dx[at * d:(at + 1) * d]
-            self._descend(self.row(word), self.gemb[word], 1.0, piece)
-        self.steps += 1
-        return log(total) - (raw[0] - top)
-
-    def step_cands(self, ctx, target: int, cands, rest: float, vocab, learn: bool = True) -> float:
-        """Токен по НАСТОЯЩИМ кандидатам: softmax по cands ∪ «остальное» (масса rest по частоте).
-
-        Сэмплированный softmax (step) видит 32 случайных соперника и награждает
-        уверенность, которую полный словарь не поддерживает; здесь соперники —
-        правдоподобные продолжения (их предлагают счёт и веса), а вся остальная
-        масса — одно «остальное» с логитом ln(rest). Масса не может утечь к
-        неоценённым словам. Цель вне кандидатов получает долю «остального».
-        -> потеря цели ДО обновления; при learn — шаг весов.
-        """
-        words, x, hv = self.hidden(ctx)
-        rows = [self.row(c) for c in cands]
-        raw = [self._dev(r, hv) + vocab.log_prior(c) for r, c in zip(rows, cands)] + [log(rest)]
-        top = max(raw)
-        exps = [exp(s - top) for s in raw]
-        total = sum(exps)
-        at = cands.index(target) if target in cands else -1
-        loss = log(total) - (raw[at] - top) if at >= 0 else (
-            log(total) - (raw[-1] - top) - log(vocab.smooth(target) / rest))
+        loss = log(total) - (raw[0] - top)
         if not learn:
             return loss
-        grads = [e / total for e in exps[:-1]]
-        if at >= 0:
-            grads[at] -= 1.0
-        hidden = [0.0] * self.h
-        for g, r in zip(grads, rows):
-            if g:
-                hidden = [a + g * b for a, b in zip(hidden, r)]
-        for g, c in zip(grads, cands):
-            if g:
-                self._descend(self.emb[c], self.gemb[c], g, hv)
-        down = [a * (1.0 - b * b) for a, b in zip(hidden, hv)]
-        dx = [0.0] * len(x)
-        for g, row in zip(down, self.mix):
-            if g:
-                dx = [a + g * b for a, b in zip(dx, row)]
-        for g, row, grow in zip(down, self.mix, self.gmix):
-            if g:
-                self._descend(row, grow, g, x)
-        self._descend(self.bias, self.gbias, 1.0, down)
-        d = self.d
-        for at_w, word in enumerate(words):
-            self._descend(self.row(word), self.gemb[word], 1.0, dx[at_w * d:(at_w + 1) * d])
+        grads = [exps[0] / total - 1.0]
+        grads += [e / (count * q * total) if q > 0.0 else 0.0 for e, q in zip(exps[1:], qs)]
+        self._backward(feats, harr, qarr, hp, grads, cands, flags)
         self.steps += 1
         return loss
