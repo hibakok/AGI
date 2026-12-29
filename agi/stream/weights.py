@@ -62,6 +62,13 @@ def _second(item):
     return item[1]
 
 
+def _proposer(classes):
+    """Кандидаты из классов смысла (Meaning.propose), если поставщик классов их умеет;
+    иначе — ничего (прежние LSH-подписи, пустые классы)."""
+    propose = getattr(classes, "propose", None)
+    return propose if propose is not None else (lambda ctx: ())
+
+
 class Weights:
     """Лог-линейная модель: признак -> {кандидат: вес}, AdaGrad на клетку."""
 
@@ -105,9 +112,11 @@ class Weights:
             self._uni_at = vocab.total
         return self._uni
 
-    def candidates(self, feats: List[int], vocab) -> Tuple[List[int], set]:
-        """Кандидаты продолжения по признакам (без цели). -> (список, множество)."""
+    def candidates(self, feats: List[int], vocab, extra: Sequence[int] = ()) -> Tuple[List[int], set]:
+        """Кандидаты продолжения по признакам (без цели); extra — кандидаты извне
+        (классы смысла: слова классов, которые бывают после таких контекстов)."""
         out = set(self._unigrams(vocab))
+        out.update(extra)
         top, hits, w = self._top, self.hits, self.w
         for feat in feats:
             row = w.get(feat)
@@ -139,9 +148,10 @@ class Weights:
         total = sum(exps) + eo
         return [e / total for e in exps], eo / total
 
-    def _token(self, feats: List[int], target: int, vocab, learn: bool) -> float:
+    def _token(self, feats: List[int], target: int, vocab, learn: bool,
+               extra: Sequence[int] = ()) -> float:
         """Один токен: вероятность ДО обновления (-ln P), затем шаг весов."""
-        clist, cset = self.candidates(feats, vocab)
+        clist, cset = self.candidates(feats, vocab, extra)
         forced = target not in cset
         if forced:
             clist.append(target)
@@ -194,10 +204,11 @@ class Weights:
     def learn(self, ids: Sequence[int], vocab, classes, lead: Sequence[int] = ()) -> float:
         """Учесть номера (каждый предсказан ДО обновления). -> сумма -ln P."""
         recent = list(lead)[-HEAD_SCAN:]
+        propose = _proposer(classes)
         loss = 0.0
         sure = 0
         for s in ids:
-            one = self._token(featurize(recent, vocab, classes), s, vocab, True)
+            one = self._token(featurize(recent, vocab, classes), s, vocab, True, propose(recent))
             loss += one
             sure += one <= SURE_LOG          # p >= 0.55 ДО обновления — «уверенно»
             recent.append(s)
@@ -210,9 +221,10 @@ class Weights:
     def losses(self, ids: Sequence[int], vocab, classes, lead: Sequence[int] = ()) -> List[float]:
         """-ln P каждого номера после lead (без учёта) — по одному на токен."""
         recent = list(lead)[-HEAD_SCAN:]
+        propose = _proposer(classes)
         out = []
         for s in ids:
-            out.append(self._token(featurize(recent, vocab, classes), s, vocab, False))
+            out.append(self._token(featurize(recent, vocab, classes), s, vocab, False, propose(recent)))
             recent.append(s)
             if len(recent) > HEAD_SCAN:
                 del recent[0]
@@ -225,7 +237,7 @@ class Weights:
     def view(self, ctx: Sequence[int], vocab, classes, limit: int = 16) -> View:
         """Вероятности продолжений после контекста ctx (последний токен — в конце)."""
         feats = featurize(ctx[-HEAD_SCAN:], vocab, classes)
-        clist, _ = self.candidates(feats, vocab)
+        clist, _ = self.candidates(feats, vocab, _proposer(classes)(ctx[-HEAD_SCAN:]))
         probs, p_other = self._probs(feats, clist, vocab)
         rest_q = max(1e-9, 1.0 - sum(map(vocab.freq, clist)))
         best = dict(zip(clist, probs))

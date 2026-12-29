@@ -35,7 +35,7 @@ from .background import Background
 from .chunkmix import HISTORY, ChunkMix, _log
 from .chunks import Chunks
 from .config import DEFAULT, TINY, Config
-from .classes import Classes
+from .meaning import Meaning
 from .counter import Counter
 from .features import HEAD_SCAN
 from .journal import turns_of  # переэкспорт: прежние вызовы stream.turns_of живы
@@ -71,7 +71,7 @@ class Stream(ViewLines):
         self.chunk_counter = Counter(config.chunk_order, config.alpha)
         self.share = 0.0                           # вес кусочного взгляда в смеси (учится во сне)
         self.weights = Weights(config.w_lr, config.w_cands)   # обучаемый взгляд (кора)
-        self.classes = Classes(config.w_bits)      # классы слов из счёта
+        self.classes = Meaning(config.m_clusters)   # классы смысла из счёта (Каркас, этап 487)
         self._episodes_init()                      # быстрая память (эпизоды) и сеть «глубина»
         self._deep_init()
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
@@ -219,7 +219,7 @@ class Stream(ViewLines):
             wloss = self._weights_learn(fresh, self.wlead)
             self.wlead = (self.wlead + fresh)[-HEAD_SCAN:]
         if self.background_steps % self.config.w_every == 0:
-            self.classes.rebuild(self.vocab, self.counter)
+            self.classes.rebuild(self.vocab, self.counter, self.history)   # этап 487: и предсказатель классов
             self.weights.stale()
         if self.background_steps % GROW_EVERY == 0:
             born = 0
@@ -368,6 +368,7 @@ class Stream(ViewLines):
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
         save_weights(self.folder, self.weights)
+        (self.folder / "stream.meaning").write_bytes(self.classes.pack())   # векторы смысла и предсказатель классов
         self._deep_save()
         self._neuro_save()
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
@@ -396,7 +397,11 @@ class Stream(ViewLines):
         self.counter = counter
         self.chunks = Chunks.from_json(data.get("chunks", {}))
         self.share = float(data.get("share", 0.0))
-        self.classes = Classes.from_json(data.get("classes", {}))
+        self.classes = Meaning.from_json(data.get("classes", {}))
+        try:
+            self.classes.unpack((self.folder / "stream.meaning").read_bytes())   # векторы смысла (нет файла — до первого сна)
+        except OSError:
+            pass
         self._episodes_load(data)
         self.wshare = float(data.get("wshare", 0.0))
         self.wcursor = int(data.get("wcursor", 0))

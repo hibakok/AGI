@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import os
 import time
 
 from ..perception.album import Album
@@ -19,6 +20,7 @@ from .anaphora import SubjectThread
 from .bio import Bio
 from .cantdo import CantDo
 from .counters import Counters
+from . import seeker
 from .counterexamples import Counterexamples
 from .doings import Doings
 from .embedbook import Bookmarks
@@ -278,6 +280,12 @@ class AppState:
         # Этап 475 (Поток): единая предсказывающая модель — один обучаемый
         # ученик на весь опыт; проверки и ОЗУ — малая модель, пользователь — полная.
         self.stream = Stream(profile(ram), None if ram else paths.data_dir())
+        # Этап 487 (Искатель опыта): система сама добывает текст — документация
+        # репозитория при рождении, сеть во сне; проверки (ОЗУ/TINY) сети не знают.
+        self.seeker = seeker.Seeker(self.stream, paths.data_dir() / "сеть",
+                                    allow_net=not ram and os.environ.get("AGI_NONET") != "1"
+                                    and not os.environ.get("AGI_STREAM_TINY"))
+        self.stream.hook = self.seeker.drain   # сон забирает добытый текст в Поток
         # Этап 483 (ствол памяти): ядро сообщает Потоку свой словарь
         # вопросных слов — «сколько стоит кофе!» узнаётся вопросом и без «?».
         self.stream.question_word = QUESTION_WORDS

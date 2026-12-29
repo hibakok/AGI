@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 from typing import List, Optional, Tuple
 
+from . import seeker
 from ..stream import recall, trunk
 from ..stream.stream import turns_of
 READY_STEPS = 12      # шагов обучения до первого ответа предсказанием
@@ -100,6 +101,7 @@ def startup(state, skip=frozenset()) -> int:
     stream = state.stream
     lines = state.journal.lines()
     if len(lines) <= stream.heard_lines:
+        state.seeker.read_own(seeker.root())   # этап 487: новорождённая система читает себя
         return 0
     turns = turns_of(lines[stream.heard_lines:], skip)
     try:
@@ -109,12 +111,14 @@ def startup(state, skip=frozenset()) -> int:
     if fed and fed == len(turns):
         stream.heard_lines = len(lines)
         stream.dirty = True
+    state.seeker.read_own(seeker.root())
     return done
 
 
 def background_resume(state) -> None:
-    """Пауза диалога (человек печатает): поток учится в фоне."""
+    """Пауза диалога (человек печатает): поток учится в фоне; искатель опыта добывает."""
     state.stream.background.resume()
+    state.seeker.start()
 
 
 def background_pause(state) -> None:
@@ -123,7 +127,8 @@ def background_pause(state) -> None:
 
 
 def farewell(state) -> None:
-    """Прощание: фоновая учёба завершена, модель записывается на диск."""
+    """Прощание: искатель остановлен, фоновая учёба завершена, модель записывается на диск."""
+    state.seeker.stop()
     state.stream.background.stop()
     state.stream.flush()
 

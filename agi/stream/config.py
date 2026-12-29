@@ -59,7 +59,8 @@ class Config(NamedTuple):
     w_lr: float = 0.3       # шаг AdaGrad обучаемых весов
     w_cands: int = 12       # сильных клеток-кандидатов у каждого признака (потолок)
     w_nodes: int = 1000000  # бюджет клеток весов (около 100 МБ)
-    w_bits: int = 10        # гиперплоскостей классов слов (2^w_bits классов)
+    w_bits: int = 10        # гиперплоскостей классов слов (2^w_bits классов) — прежние LSH-подписи (classes.py, лаборатория сравнения)
+    m_clusters: int = 128   # классов смысла (meaning.py, Каркас — этап 487)
     w_every: int = 256      # шагов сна между пересчётами классов
     deep: DeepConfig = DeepConfig()   # обучаемая двоичная сеть (взгляд «глубина»)
     neuro: NeuroConfig = NeuroConfig()   # нейронный взгляд «Кора» (вложения слов)
@@ -69,4 +70,4 @@ DEFAULT = Config()
 # Малая модель: проверки мастерской (сотни реплик фаззинга за секунды).
 TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
-              w_nodes=30000, w_bits=6, w_every=64, deep=DEEP_TINY, neuro=NEURO_TINY)
+              w_nodes=30000, w_bits=6, m_clusters=16, w_every=64, deep=DEEP_TINY, neuro=NEURO_TINY)

@@ -33,10 +33,10 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from agi.stream.classes import Classes  # noqa: E402
 from agi.stream.config import DEFAULT, TINY  # noqa: E402
 from agi.stream.counter import Counter  # noqa: E402
 from agi.stream.deep import DeepNet  # noqa: E402
+from agi.stream.meaning import Meaning  # noqa: E402
 from agi.stream.neuro import Neuro  # noqa: E402
 from agi.stream.neuro import learn as neuro_learn  # noqa: E402
 from agi.stream.neuro import losses as neuro_losses  # noqa: E402
@@ -88,8 +88,8 @@ def classes_of(train: list, vocab: Vocab, cfg):
     """Счёт и классы слов, выросшие из опыта train (общи весам и коре)."""
     counter = Counter(cfg.order, cfg.alpha)
     counter.learn(train)
-    classes = Classes(cfg.w_bits)
-    classes.rebuild(vocab, counter)
+    classes = Meaning(cfg.m_clusters)      # этап 487: классы смысла (прежде — LSH-подписи)
+    classes.rebuild(vocab, counter, train)
     return counter, classes
 
 

@@ -113,5 +113,11 @@ class Background:
                 except OSError:
                     pass
             self._idle.set()
+            hook = getattr(stream, "hook", None)   # побочная работа сна (этап 487: добытый текст в поток)
+            if hook is not None:
+                try:
+                    hook()
+                except OSError:
+                    pass
             time.sleep(PACE)   # модель свободна; темп сна — 5 шагов в секунду
         self._idle.set()
