@@ -93,7 +93,7 @@ class Counter:
                 if n:
                     kid = kids[level][c]
                     if look:
-                        lam = n / (n + alpha)
+                        lam = n / (n + trust(n, len(kid), alpha))   # этап 484: доверие по разнообразию
                         k = kid.get(s)
                         if k:
                             p += rest * lam * k / n
@@ -126,8 +126,9 @@ class Counter:
             for level in range(order, -1, -1):
                 n = total[level].get(here[level], 0)
                 if n:
-                    lam = n / (n + alpha)
-                    k = kids[level][here[level]].get(s, 0)
+                    kid = kids[level][here[level]]
+                    lam = n / (n + trust(n, len(kid), alpha))   # этап 484: доверие по разнообразию
+                    k = kid.get(s, 0)
                     if k:
                         p += rest * lam * k / n
                     rest *= 1.0 - lam
@@ -148,8 +149,9 @@ class Counter:
             for level in range(order, -1, -1):
                 n = total[level].get(here[level], 0)
                 if n:
-                    lam = n / (n + alpha)
-                    k = kids[level][here[level]].get(s, 0)
+                    kid = kids[level][here[level]]
+                    lam = n / (n + trust(n, len(kid), alpha))   # этап 484: доверие по разнообразию
+                    k = kid.get(s, 0)
                     if k:
                         p += rest * lam * k / n
                     rest *= 1.0 - lam
@@ -169,7 +171,7 @@ class Counter:
             n = total[level].get(ctx[level], 0)
             if n:
                 kid = kids[level][ctx[level]]
-                lam = n / (n + alpha)
+                lam = n / (n + trust(n, len(kid), alpha))
                 plans.append((rest * lam / n, kid))
                 rest *= 1.0 - lam
                 if level:
@@ -222,6 +224,14 @@ class Counter:
                     kid.pop(c, None)
                     cut += 1
         return cut
+
+
+def trust(n: int, kinds: int, alpha: float) -> float:
+    """Слабость доверия контексту (Witten–Bell, этап 484): число РАЗНЫХ продолжений,
+    каким бы частым ни был контекст, но не меньше alpha/8. Разнообразный контекст
+    (много разных продолжений) доверяет себе меньше — иначе частый контекст забирает
+    почти всю массу и слово, которого в нём не было, получает почти нуль."""
+    return max(kinds, alpha / 8)
 
 
 def _second(item: Tuple[int, float]) -> float:

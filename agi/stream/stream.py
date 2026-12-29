@@ -37,7 +37,7 @@ from .classes import Classes
 from .counter import Counter
 from .features import HEAD_SCAN
 from .journal import turns_of  # переэкспорт: прежние вызовы stream.turns_of живы
-from .weights import Weights
+from .weights import SURE_LOG, Weights
 from .viewlines import ViewLines
 from .wstore import load as load_weights, save as save_weights
 from .cstore import dumps as dumps_count, loads as loads_count, load as load_count, save as save_count
@@ -71,12 +71,14 @@ class Stream(ViewLines):
         self.share = 0.0                           # вес кусочного взгляда в смеси (учится во сне)
         self.weights = Weights(config.w_lr, config.w_cands)   # обучаемый взгляд (кора)
         self.classes = Classes(config.w_bits)      # классы слов из счёта
-        self._episodes_init()                      # быстрая память предложений (эпизоды)
-        self._deep_init()                         # обучаемая двоичная сеть — взгляд «глубина»
+        self._episodes_init()                      # быстрая память (эпизоды) и сеть «глубина»
+        self._deep_init()
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.wloss: Optional[float] = None         # потеря весов на окне сна
-        self.wcursor = 0                           # до какого места истории выучены веса
-        self.wepochs = 0                           # полных проходов сна по истории
+        self.wcursor = 0                           # курсор замера удержания счёта по истории (ходит кругами)
+        self.wepochs = 0                           # полных кругов замера удержания
+        self.wqueue: List[int] = []                # токены, ещё НЕ выученные весами (каждый — ровно один раз)
+        self.wlead: List[int] = []                 # конец выученного весами (контекст следующего окна)
         self.absorb_c: Optional[float] = None      # доля живой речи, предсказанной счётом уверенно
         self.absorb_w: Optional[float] = None      # то же — весами (мера поглощения ветвей)
         self.born = 0                              # кусочков рождено всего
@@ -98,8 +100,7 @@ class Stream(ViewLines):
 
     def context(self, text: str) -> List[int]:
         """Номера контекста для ответа на фразу: маркер человека, слова, конец."""
-        return ([USER_ID] + self.vocab.encode(text)
-                + [END_ID, AGENT_ID])[:self.config.window - 1]
+        return ([USER_ID] + self.vocab.encode(text) + [END_ID, AGENT_ID])[:self.config.window - 1]
 
     def turn(self, user_text: str, agent_text: str) -> Optional[float]:
         """Услышать оборот целиком и учиться: -> средняя потеря оборота."""
@@ -124,9 +125,10 @@ class Stream(ViewLines):
         self.tokens += len(ids)
         lead = self.history[-(self.deep.span - 1):]   # контекст Глубины — конец истории
         self._remember(ids)
+        self.wqueue.extend(ids)                # весам: в очередь учёбы (файлы и обороты — одинаково)
         self.flow = (self.flow + ids)[-self.config.window:]
         began = time.monotonic()
-        wloss = self._weights_learn(ids[:W_SYNC]) if every > 0 else None   # оборот: веса сразу
+        wloss = self._weights_measure(ids[:W_SYNC]) if every > 0 else None   # оборот: только замер весов (хвост контроля)
         dloss = self._deep_measure(lead, ids[:W_SYNC]) if every > 0 else None   # глубина: замер без учёбы (до 512 токенов)
         loss = self.counter.learn(ids, measure=every > 0, every=every)
         if wloss is not None:
@@ -152,7 +154,18 @@ class Stream(ViewLines):
 
     def _weights_learn(self, ids: List[int], lead: Optional[List[int]] = None) -> float:
         """Учесть веса на токенах (контекст — живой поток или lead). -> средняя потеря."""
-        loss = self.weights.learn(ids, self.vocab, self.classes, self.flow if lead is None else lead) / len(ids)
+        lead = self.flow if lead is None else lead
+        return self._weights_note(self.weights.learn(ids, self.vocab, self.classes, lead) / len(ids))
+
+    def _weights_measure(self, ids: List[int]) -> float:
+        """Замер весов на живом обороте БЕЗ учёбы (потеря ДО учёбы — честная мера свежей речи;
+        сами веса учат эти токены во сне из очереди). -> средняя потеря."""
+        losses = self.weights.losses(ids, self.vocab, self.classes, self.flow)
+        self.weights.sure = sum(one <= SURE_LOG for one in losses) / len(losses)
+        return self._weights_note(sum(losses) / len(ids))
+
+    def _weights_note(self, loss: float) -> float:
+        """Запомнить потерю весов скользящим средним и вернуть её."""
         self.wloss = loss if self.wloss is None else 0.9 * self.wloss + 0.1 * loss
         return loss
 
@@ -234,14 +247,13 @@ class Stream(ViewLines):
             self.speed = speed if self.speed is None else 0.9 * self.speed + 0.1 * speed
 
     def replay_step(self) -> Optional[float]:
-        """Один шаг «сна» в паузе: окно истории -> потеря удержания счёта и учёба весов.
+        """Один шаг «сна»: замер удержания счёта старым окном + учёба весов новыми токенами.
 
-        Опыта меньше окна — None (спать не из чего). Окно идёт ПОДРЯД от
-        курсора: веса проходят историю эпоха за эпохой, каждое пережитое
-        учитится, ничего не пропадает (файлы кормят только счёт — весам их
-        даёт сон). Память сверх бюджета — редкие узлы и слабые клетки
-        срезаются; каждые w_every шагов классы слов пересчитываются из счёта;
-        веса взглядов в смеси учатся по потерям на том же окне.
+        Опыта меньше окна — None. Счёт только МЕРЯЕТ удержание на окнах истории (курсор
+        ходит кругами). Веса учат очередь ещё не слышанных ими токенов — каждый токен
+        ровно один раз (этап 484: повторные эпохи делают веса самоуверенными, замер
+        scripts/bench_stream.py). Память сверх бюджета режется; классы слов — каждые
+        w_every шагов; доли взглядов в смеси учатся по потерям.
         """
         need = self.config.window
         if len(self.history) < need:
@@ -254,8 +266,12 @@ class Stream(ViewLines):
         lead = self.history[max(0, start - self.config.order):start]
         loss = self.counter.loss(self.counter.hashes(lead), window) / need
         self.retention = loss if self.retention is None else 0.9 * self.retention + 0.1 * loss
-        wloss = self._weights_learn(window, self.history[max(0, start - HEAD_SCAN):start])
         self.wcursor = start + need
+        wloss = None
+        if len(self.wqueue) >= need:             # веса: следующее окно ещё не выученных токенов
+            fresh, self.wqueue = self.wqueue[:need], self.wqueue[need:]
+            wloss = self._weights_learn(fresh, self.wlead)
+            self.wlead = (self.wlead + fresh)[-HEAD_SCAN:]
         if self.background_steps % self.config.w_every == 0:
             self.classes.rebuild(self.vocab, self.counter)
             self.weights.stale()
@@ -270,7 +286,8 @@ class Stream(ViewLines):
             if born:
                 self.born += born
         self._learn_share()
-        self._learn_wshare(wloss, loss)
+        if wloss is not None:
+            self._learn_wshare(wloss, loss)
         if self.background_steps % self.config.deep.every == 0:
             self._deep_sleep(loss, wloss)     # шаг Глубины: окно истории от своего курсора
         self.dirty = True
@@ -282,27 +299,6 @@ class Stream(ViewLines):
         self.background_steps += 1
         self.steps += 1
         return loss
-
-    def _learn_share(self) -> None:
-        """Выучить вес кусочного взгляда: чья потеря на последнем окне сна меньше."""
-        if not self.chunks.size():
-            self.share = 0.0
-            return
-        need = self.config.window
-        if len(self.history) < need:
-            return
-        start = self.rng.randrange(len(self.history) - need)
-        window = self.history[start:start + need]
-        lead = self.history[max(0, start - self.config.order):start]
-        token_loss = self.counter.loss(self.counter.hashes(lead), window) / need
-        chunk_loss = self._chunk_loss(start, window) / need
-        weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, chunk_loss - token_loss)))
-        self.share = weight if self.share == 0.0 else 0.9 * self.share + 0.1 * weight
-
-    def _learn_wshare(self, wloss: float, loss: float) -> None:
-        """Вес взгляда «веса» в смеси: чья потеря на окне сна меньше (среднее скользит)."""
-        weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, wloss - loss)))
-        self.wshare = weight if self.wshare == 0.0 else 0.9 * self.wshare + 0.1 * weight
 
     def _chunk_loss(self, start: int, window: List[int]) -> float:
         """Потеря кусочного взгляда на окне истории (контекст — токены перед окном)."""
@@ -406,8 +402,7 @@ class Stream(ViewLines):
     def _stats(self) -> dict:
         return {"profile": PROFILE, "tokens": self.tokens, "steps": self.steps,
                 "loss": self.loss, "seconds": self.seconds, "speed": self.speed,
-                "heard_lines": self.heard_lines,
-                "background_steps": self.background_steps, "pruned": self.pruned}
+                "heard_lines": self.heard_lines, "background_steps": self.background_steps, "pruned": self.pruned}
 
     def save(self) -> None:
         """Записать модель в папку данных (словарь и статистика — json, счёт — свой формат)."""
@@ -422,7 +417,7 @@ class Stream(ViewLines):
                         "wloss": self.wloss, "dshare": self.dshare,
                         "dcursor": self.dcursor, "depochs": self.depochs,
                         "dloss": self.dloss, "dretention": self.dretention,
-                        "memory": self._episodes_json()},
+                        "wqueue": len(self.wqueue), "memory": self._episodes_json()},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
         save_weights(self.folder, self.weights)
@@ -458,6 +453,7 @@ class Stream(ViewLines):
         self.wshare = float(data.get("wshare", 0.0))
         self.wcursor = int(data.get("wcursor", 0))
         self.wepochs = int(data.get("wepochs", 0))
+        self.wqueue, self.wlead = [], []     # заполнится после чтения истории: хвост в wqueue токенов
         self.wloss = data.get("wloss")
         loaded = load_weights(self.folder, self.config.w_lr, self.config.w_cands)
         if loaded is not None:
@@ -470,6 +466,9 @@ class Stream(ViewLines):
         self._deep_load()
         try:
             self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
+            waiting = max(0, min(len(self.history), int(data.get("wqueue", 0))))
+            self.wqueue = self.history[len(self.history) - waiting:]   # не выученное весами до выхода
+            self.wlead = self.history[:len(self.history) - waiting][-HEAD_SCAN:]
         except (OSError, ValueError):
             self.history = []
         try:

@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from .deepmix import DeepMix
 from .epismix import EpisMix
+from .sharemix import ShareMix
 
 
-class ViewLines(EpisMix, DeepMix):
+class ViewLines(ShareMix, EpisMix, DeepMix):
     """Примесь фасада: строки состояния."""
 
     def status_line(self) -> str:

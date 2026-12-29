@@ -16,6 +16,7 @@ from pathlib import Path
 
 from checklib import ROOT, expect, repl_learn, repl_turn
 
+from agi.stream.tokens import BUCKET_BASE
 from agi.stream import Config, Stream, TINY, turns_of
 from agi.stream.train import window_grads
 
@@ -42,7 +43,7 @@ def check_tokens() -> None:
     ids = {rare.id_of(word) for word in ("б", "в", "г", "д")}
     expect("475 словарь: сверх предела — корзины (слово не теряется)",
            rare.word_of(first) == "а" and all(rare.word_of(one) is None for one in ids)
-           and min(ids) >= 8 and max(ids) < rare.size())
+           and all(one >= BUCKET_BASE for one in ids))   # этап 484: корзины — дальний диапазон номеров
 
 
 def check_gradient() -> None:

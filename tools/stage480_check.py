@@ -62,8 +62,8 @@ def check_features() -> None:
     classes.table = {vocab.id_of("диване"): 5, vocab.id_of("спит"): 7}
     from agi.stream.features import featurize
     keys = featurize(text, vocab, classes)
-    expect("480 признаки: слово, два пропуска, голова, суффикс и класс (отрицательный)",
-           len(keys) == 6 and sum(1 for k in keys if k < 0) == 1, str(keys))
+    expect("480 признаки: слово, два пропуска, точная пара и тройка (этап 484), голова, суффикс и класс (отрицательный)",
+           len(keys) == 8 and sum(1 for k in keys if k < 0) == 1, str(keys))
 
 
 def check_classes() -> None:
@@ -151,39 +151,51 @@ def check_generalization() -> None:
         curve.append(math.exp(sum(weights.losses(hi, vocab, classes, ti[-32:])) / len(hi)))
     expect("480 обобщение: веса точнее счёта уже после первого прохода",
            curve[0] < ppl_count * 0.8, "веса {:.1f}, счёт {:.1f}".format(curve[0], ppl_count))
-    expect("480 обобщение: пять эпох сна не портят веса",
-           curve[-1] < ppl_count * 0.85, "веса {:.1f} -> {:.1f}, счёт {:.1f}".format(
+    expect("480 обобщение: повторные проходы портят веса — поэтому живая система учит один раз (этап 484)",
+           curve[-1] > curve[0], "веса {:.1f} -> {:.1f}, счёт {:.1f}".format(
                curve[0], curve[-1], ppl_count))
 
 
 def check_stream() -> None:
-    """Живой путь: оборот учит веса, сон — эпохами, запись/чтение, порождение, статус."""
+    """Живой путь: оборот ИЗМЕРЯЕТ веса, сон учит очередь один раз (этап 484), запись/чтение, порождение, статус."""
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         stream = Stream(TINY, folder)
         stream.turn("кот спит", "да")
-        expect("480 оборот учит веса сразу", stream.weights.nodes() > 0 and stream.wloss is not None)
-        before = stream.weights.nodes()
+        expect("480 оборот измеряет веса сразу (учит их сон — этап 484)",
+               stream.weights.nodes() == 0 and stream.wloss is not None and len(stream.wqueue) > 0)
+        before, queued = stream.weights.nodes(), len(stream.wqueue)
         stream.text(STORY * 40)
-        expect("480 файл не учит веса в основном потоке (их учит сон)", stream.weights.nodes() == before)
+        expect("480 файл не учит веса в основном потоке (их учит сон из очереди)",
+               stream.weights.nodes() == before and len(stream.wqueue) > queued)
+        queued = len(stream.wqueue)
         expect("480 сон без опыта молчит", Stream(TINY).replay_step() is None)
         for _ in range(3):
             stream.replay_step()
-        expect("480 сон: веса выучили окно истории, курсор двинулся",
-               stream.weights.nodes() > before and stream.wcursor > 0 and stream.wloss is not None)
-        for _ in range(len(stream.history) // TINY.window + 2):
+        expect("480 сон: веса выучили окно очереди, курсор замера двинулся",
+               stream.weights.nodes() > before and len(stream.wqueue) < queued and stream.wcursor > 0
+               and stream.wloss is not None)
+        while len(stream.wqueue) >= TINY.window:
             stream.replay_step()
-        expect("480 сон: пройдя историю, начинается новая эпоха", stream.wepochs >= 1)
+        stream.replay_step()
+        expect("480 сон: пройдя историю, веса НЕ переучиваются (очередь слита, второй круг — замер счёта)",
+               stream.wepochs >= 1 and len(stream.wqueue) < TINY.window)
+        drained = stream.weights.steps
+        for _ in range(4):
+            stream.replay_step()
+        expect("480 сон: после слива очереди веса стоят", stream.weights.steps == drained)
         expect("480 сон: доля весов в смеси — число от 0 до 1", 0.0 <= stream.wshare <= 1.0)
         expect("480 статус называет веса", "веса: клеток" in stream.status_line())
+        before_repeats = stream.absorb_c
         for _ in range(5):
             stream.turn("кот спит", "да")
         expect("480 мера поглощения растёт с повтором (счёт точен на шаблоне)",
-               stream.absorb_c > 0.5, str(stream.absorb_c))
+               stream.absorb_c > before_repeats + 0.15, "{} -> {}".format(before_repeats, stream.absorb_c))
         stream.save()
         again = Stream(TINY, folder)
         expect("480 сохранность: веса, классы, курсор и история пережили перезапуск",
                again.weights.nodes() == stream.weights.nodes() and again.wcursor == stream.wcursor
+               and again.wqueue == stream.wqueue
                and again.history == stream.history and again.classes.table == stream.classes.table,
                "клетки {} / {}, курсор {} / {}, история {} / {}".format(
                    stream.weights.nodes(), again.weights.nodes(), stream.wcursor, again.wcursor,

@@ -4,11 +4,16 @@
 Вход — текст; выход — список номеров; функция — одна валюта для всего
 опыта. Слова (буквы и цифры подряд) и одиночные знаки, нижний регистр.
 Знаки — канал смысла (вопрос, тире, равенство), поэтому остаются токенами.
-Новое слово получает номер, пока словарь меньше vocab_max; дальше слово
-попадает в корзину по crc32 — у редких слов общие векторы, но никакое
-слово не теряется. Служебные номера — маркеры говорящих и концовок.
+Новое слово получает номер, пока активных слов меньше vocab_max; дальше
+слово попадает в корзину по crc32 — у редких слов общие векторы, но никакое
+слово не теряется. Словарь растёт всю жизнь (этап 484): слово-кандидат,
+повторившееся не меньше PROMOTE_MIN раз и чаще самого редкого активного
+слова, получает СВОЙ номер, а редчайшее слово уступает место (счёт — в
+корзину). Номера никогда не переиспользуются: прежние клетки знания не
+приписываются новому слову. Служебные номера — маркеры говорящих и концовок.
 
-Кирпичики: tokenize (текст -> слова), Vocab.id_of (слово -> номер),
+Кирпичики: tokenize (текст -> слова), Vocab.id_of (слово -> номер, счёт
+кандидата, повышение), Vocab.bucket_of (слово -> номер корзины),
 Vocab.encode (текст -> номера), Vocab.word_of (номер -> слово или None),
 Vocab.count (учёт встреч для негативного сэмплирования), Vocab.log_prior
 (априорный логит частоты), to_json/from_json.
@@ -34,6 +39,7 @@ PAD_ID, USER_ID, AGENT_ID, END_ID = 0, 1, 2, 3
 FILE_ID, EVENT_ID, BEGIN_ID = 4, 5, 6
 
 _WORD = re.compile(r"\w+|[^\w\s]")
+BUCKET_BASE = 1 << 30   # номера корзин начинаются здесь: растущим номерам слов никогда не встретиться
 
 
 def tokenize(text: str) -> List[str]:
@@ -41,13 +47,27 @@ def tokenize(text: str) -> List[str]:
     return _WORD.findall(text.lower())
 
 
+PROMOTE_MIN = 3       # столько встреч слову вне словаря, чтобы получить номер (этап 484)
+WAITING_CAP = 20000   # потолок памяти слов-кандидатов (редчайшие забываются)
+
+
 class Vocab:
-    """Словарь: слово -> номер, счётчики встреч, таблица частот."""
+    """Словарь, растущий всю жизнь: слово -> номер, счётчики встреч, таблица частот.
+
+    Активные слова (не больше vocab_max) имеют собственные номера; слово
+    сверх потолка попадает в корзину по crc32 и считается кандидатом. Когда
+    кандидат встретился не меньше PROMOTE_MIN раз и чаще самого редкого
+    активного слова — он получает СВОЙ номер (новый, никогда не занятый:
+    старое знание не приписывается новому слову), а редчайшее слово уступает
+    место и его счёт переходит в корзину. Так словарь не замерзает после
+    первых vocab_max слов: любое слово, которое пользователь повторяет,
+    Поток рано или поздно выучивает.
+    """
 
     def __init__(self, config: Config) -> None:
         self.config = config
-        self._ids: Dict[str, int] = {}
-        self._words: List[str] = []
+        self._ids: Dict[str, int] = {}       # активное слово -> номер
+        self._words: Dict[int, str] = {}     # номер активного слова -> слово
         self._counts: Dict[int, int] = {}
         self.total = 0
         self._table: List[int] = []
@@ -58,9 +78,14 @@ class Vocab:
         self._top: List[int] = []          # самые частые номера (кэш)
         self._top_at = 0                   # total на момент сортировки
         self._marks: Optional[frozenset] = None   # номера, начинающие фразу
+        self._marks_at = 0
+        self._waiting: Dict[str, int] = {} # слово вне словаря -> встречи (кандидаты)
+        self._queue: set = set()          # кандидаты, ждущие решения в count()
+        self.next_id = len(RESERVED)       # следующий свободный номер
+        self.promoted = 0                  # сколько слов получили номер повышением
 
     def size(self) -> int:
-        """Полное число номеров (служебные + слова + корзины)."""
+        """Полное число номеров (служебные + активные слова + корзины)."""
         return len(RESERVED) + len(self._words) + self.config.buckets
 
     def speakable(self) -> int:
@@ -68,30 +93,89 @@ class Vocab:
         return len(RESERVED) + len(self._words)
 
     def words(self) -> int:
-        """Сколько разных слов получили собственный номер."""
+        """Сколько разных слов имеют собственный номер."""
         return len(self._words)
 
     def word_of(self, index: int) -> Optional[str]:
-        """Слово по номеру; корзина редких — None."""
+        """Слово по номеру; корзина редких или уступивший номер — None."""
         if index < len(RESERVED):
             return RESERVED[index]
-        known = index - len(RESERVED)
-        if known < len(self._words):
-            return self._words[known]
-        return None
+        return self._words.get(index)
+
+    def bucket_of(self, word: str) -> int:
+        """Номер корзины слова сверх потолка словаря (crc32)."""
+        return BUCKET_BASE + zlib.crc32(word.encode("utf-8")) % self.config.buckets
 
     def id_of(self, word: str) -> int:
-        """Номер слова: новый, пока есть место, дальше — корзина."""
+        """Номер слова: активное — свой номер; новое — номер или корзина и счёт кандидата."""
         index = self._ids.get(word)
-        if index is None:
-            if len(self._words) < self.config.vocab_max:
-                index = len(RESERVED) + len(self._words)
-                self._words.append(word)
-            else:
-                index = (len(RESERVED) + self.config.vocab_max
-                         + zlib.crc32(word.encode("utf-8")) % self.config.buckets)
-            self._ids[word] = index
+        if index is not None:
+            return index
+        if len(self._words) < self.config.vocab_max:
+            index = self._born(word)
+        else:
+            index = self.bucket_of(word)
+            seen = self._waiting.get(word, 0) + 1
+            self._waiting[word] = seen
+            if len(self._waiting) > WAITING_CAP:
+                self._forget_rare()
+            if seen >= PROMOTE_MIN:
+                self._queue.add(word)      # повышение решится в count(): по свежим счётам
         return index
+
+    def _born(self, word: str) -> int:
+        """Новое слово получает свободный номер."""
+        index = self.next_id
+        self.next_id += 1
+        self._ids[word] = index
+        self._words[index] = word
+        return index
+
+    def _promote(self, word: str, seen: int) -> bool:
+        """Кандидат чаще редчайшего активного слова: занять его место. -> удалось ли."""
+        counts = self._counts
+        victim = min(self._words, key=lambda i: (counts.get(i, 0), i))
+        if counts.get(victim, 0) >= seen:
+            return False
+        old = self._words.pop(victim)
+        del self._ids[old]
+        moved = counts.get(victim, 0)
+        self._set_count(victim, 0)                # счёт уступившего переходит в его корзину
+        counts.pop(victim, None)
+        self._pow.pop(victim, None)
+        self._logn.pop(victim, None)
+        self._set_count(self.bucket_of(old), counts.get(self.bucket_of(old), 0) + moved)
+        index = self._born(word)
+        bucket = self.bucket_of(word)
+        moved = min(seen, counts.get(bucket, 0))    # прошлые встречи слова жили в корзине
+        self._set_count(index, moved)
+        if moved:
+            self._set_count(bucket, counts[bucket] - moved)
+        self._waiting.pop(word, None)
+        self.promoted += 1
+        self._table, self._top, self._table_at = [], [], 0
+        return True
+
+    def _forget_rare(self) -> None:
+        """Память кандидатов полна: забыть встреченных один раз."""
+        for word in [w for w, n in self._waiting.items() if n <= 1]:
+            del self._waiting[word]
+
+    def _set_count(self, index: int, count: int) -> None:
+        """Задать счёт номера, обновив веса сэмплирования."""
+        before = self._counts.get(index, 0)
+        self.total += count - before
+        was = self._pow.get(index, 0.0)
+        self._logn.pop(index, None)
+        if count <= 0:                 # пустой номер исчезает из счёта и сэмплирования
+            self._counts.pop(index, None)
+            self._pow.pop(index, None)
+            self.pow_total -= was
+            return
+        self._counts[index] = count
+        now = count ** 0.75
+        self._pow[index] = now
+        self.pow_total += now - was
 
     def encode(self, text: str) -> List[int]:
         """Текст -> номера (без учёта встреч)."""
@@ -110,14 +194,25 @@ class Vocab:
             self.pow_total += now - was
             self._logn.pop(index, None)
         self.total += len(ids)
+        if self._queue:
+            self._promote_queued()
         if self.total >= self._table_at:
             self._rebuild_table()
 
+    def _promote_queued(self) -> None:
+        """Решить судьбу кандидатов: чаще редчайшего активного слова — получить номер."""
+        for word in sorted(self._queue, key=lambda w: (-self._waiting.get(w, 0), w)):
+            if word not in self._ids:
+                self._promote(word, self._waiting.get(word, 0))
+        self._queue.clear()
+
     def _rebuild_table(self) -> None:
-        """Таблица частот (степень 0.75 — как word2vec): частые чуть реже."""
+        """Таблица частот (степень 0,75 — как word2vec): частые чуть реже."""
         table: List[int] = []
         powers = self._pow
         for index, weight in powers.items():
+            if weight <= 0:
+                continue
             reps = max(1, int(weight))
             table.extend([index] * reps)
         self._table = table or [PAD_ID]
@@ -183,23 +278,31 @@ class Vocab:
 
     def to_json(self) -> dict:
         """Словарь как данные файла."""
-        return {"words": list(self._words),
+        waiting = {w: n for w, n in self._waiting.items() if n >= 2}
+        return {"words": [[i, w] for i, w in self._words.items()],
                 "counts": {str(k): v for k, v in self._counts.items()},
-                "total": self.total}
+                "total": self.total, "next_id": self.next_id,
+                "promoted": self.promoted, "waiting": waiting}
 
     @classmethod
     def from_json(cls, data: dict, config: Config) -> "Vocab":
         """Словарь из данных файла (чужой формат — пустой словарь)."""
         vocab = cls(config)
         try:
-            vocab._words = [str(w) for w in data["words"]][:config.vocab_max]
-            vocab._ids = {w: len(RESERVED) + i for i, w in enumerate(vocab._words)}
+            for at, item in enumerate(data["words"]):
+                index, word = ((len(RESERVED) + at, str(item)) if isinstance(item, str)
+                               else (int(item[0]), str(item[1])))
+                vocab._words[index] = word
+                vocab._ids[word] = index
             vocab._counts = {int(k): int(v) for k, v in data["counts"].items()}
             vocab.total = int(data["total"])
             vocab._pow = {k: v ** 0.75 for k, v in vocab._counts.items()}
             vocab.pow_total = sum(vocab._pow.values())
-            vocab._logn = {}
-        except (KeyError, TypeError, ValueError):
+            vocab.next_id = int(data.get("next_id") or (max(vocab._words) + 1 if vocab._words else len(RESERVED)))
+            vocab.promoted = int(data.get("promoted", 0))
+            vocab._waiting = {str(w): int(n) for w, n in data.get("waiting", {}).items()}
+            vocab._queue = {w for w, n in vocab._waiting.items() if n >= PROMOTE_MIN}
+        except (KeyError, TypeError, ValueError, IndexError):
             return cls(config)
         return vocab
 
