@@ -17,7 +17,7 @@
 Рядом всегда частотная база (угадывание по частоте знака без контекста):
 взгляд имеет смысл только если он её превосходит.
 
-Взгляды: частота, счёт, веса, глубина; смеси 50/50 и «трое».
+Взгляды: частота, счёт, веса, кора (нейронный), глубина; смеси 50/50, «трое».
 Запуск: python scripts/bench_stream.py [--sizes 2000,10000] [--origins 3]
                                       [--held 600] [--epochs 1] [--tiny] [--no-deep]
 """
@@ -37,6 +37,9 @@ from agi.stream.classes import Classes  # noqa: E402
 from agi.stream.config import DEFAULT, TINY  # noqa: E402
 from agi.stream.counter import Counter  # noqa: E402
 from agi.stream.deep import DeepNet  # noqa: E402
+from agi.stream.neuro import Neuro  # noqa: E402
+from agi.stream.neuro import learn as neuro_learn  # noqa: E402
+from agi.stream.neuro import losses as neuro_losses  # noqa: E402
 from agi.stream.tokens import Vocab, tokenize  # noqa: E402
 from agi.stream.weights import Weights  # noqa: E402
 
@@ -105,6 +108,17 @@ def deep_losses(train: list, held: list, vocab: Vocab, net: DeepNet, epochs: int
     return net.losses(train[-net.span:], held, vocab), tokens / spent if spent else 0.0
 
 
+def cortex_losses(train: list, held: list, vocab: Vocab, cfg, epochs: int) -> tuple:
+    """Кора (нейронный взгляд): эпохи по train, потеря на held по полному словарю. -> (потери, токенов/с)."""
+    neuro = cfg.neuro
+    net = Neuro(neuro.d, neuro.h, neuro.span, neuro.lr, decay=neuro.decay, dev_max=neuro.dev_max, unit=neuro.unit)
+    began = time.monotonic()
+    for _ in range(epochs):
+        neuro_learn(net, train, vocab, count=neuro.negatives)
+    spent = time.monotonic() - began
+    return neuro_losses(net, held, vocab, train[-neuro.span:]), epochs * len(train) / spent if spent else 0.0
+
+
 def mix(losses: list, share: list) -> float:
     """Перплексия смеси взглядов: −ln Σ share_i·e^{−loss_i}."""
     total = 0.0
@@ -157,6 +171,11 @@ def main() -> None:
             base = unigram_losses(vocab, held)
             count = count_losses(train, held, cfg.order, cfg.alpha)
             weights = weight_losses(train, held, vocab, cfg, args.epochs)
+            cortex, speed_n = cortex_losses(train, held, vocab, cfg, args.epochs)
+            for name, value in (("кора", ppl(cortex)),):
+                rows.setdefault((size, name), []).append(value)
+            rows.setdefault((size, "веса+кора"), []).append(mix([weights, cortex], [0.5, 0.5]))
+            rows.setdefault((size, "счёт+веса+кора"), []).append(mix([count, weights, cortex], [1 / 3] * 3))
             deep = None
             if not args.no_deep:
                 deep, speed = deep_losses(train, held, vocab, DeepNet(cfg.deep), args.epochs, cfg.deep.batch)
@@ -168,7 +187,8 @@ def main() -> None:
                 rows.setdefault((size, "глубина"), []).append(ppl(deep))
                 rows.setdefault((size, "счёт+глубина"), []).append(mix([count, deep], [0.5, 0.5]))
                 rows.setdefault((size, "трое"), []).append(mix([count, weights, deep], [1 / 3] * 3))
-    names = ["частота", "счёт", "веса", "глубина", "счёт+веса", "счёт+глубина", "трое"]
+    names = ["частота", "счёт", "веса", "кора", "глубина", "счёт+веса", "веса+кора", "счёт+глубина",
+             "счёт+веса+кора", "трое"]
     print("{:<10}".format("опыт") + "".join("{:>16}".format(name) for name in names if (sizes[0], name) in rows))
     for size in sizes:
         cells = []

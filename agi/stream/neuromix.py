@@ -1,0 +1,129 @@
+# -*- coding: utf-8 -*-
+"""Шов Коры в Поток: кандидаты, живой замер, учёба во сне, доля в смеси, запись на диск.
+
+Фасад Stream наследует эти методы. Состояние: neuro (вложения слов,
+скрытый слой), nloss (потеря на живой речи), nretention (потеря сна),
+nshare (доля в смеси — учится по потерям: хуже счёта и весов — доля
+честно к нулю), absorb_n (доля живой речи, предсказанной корой уверенно
+ДО учёбы — мера поглощения ветвей), ncursor и nepochs (свой курсор по
+истории: окно batch токенов за шаг сна; Коре, в отличие от весов,
+повторение полезно, поэтому курсор ходит по истории кругами).
+
+Соперники цели — НАСТОЯЩИЕ кандидаты продолжения (их предлагают счёт и
+веса, плюс частые слова), а всё остальное — одно «остальное» с массой по
+частоте (neuro/train.learn_cands): масса не может утечь к словам, которых
+штраф не видел. Сэмплированная потеря (neuro/train.learn) расходится с
+ростом опыта — она осталась лабораторией с честными числами.
+
+Кирпичики: _neuro_init, _neuro_propose (контекст -> кандидаты),
+_neuro_measure (оборот -> средняя потеря без учёбы), _neuro_sleep (окно
+истории -> замер до учёбы, шаг обучения), _neuro_note, _learn_nshare,
+_neuro_line (строка «статуса»), _neuro_save/_neuro_load (файл stream.neuro).
+"""
+from __future__ import annotations
+
+from typing import List, Optional
+
+from .features import HEAD_SCAN, featurize
+from .neuro import Neuro
+from .neuro import store as nstorage
+from .neuro.train import learn_cands, losses_cands
+from .weights import SURE_LOG
+
+NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
+
+
+class NeuroMix:
+    """Примесь фасада: всё, что соединяет кору с потоком опыта."""
+
+    def _neuro_init(self) -> None:
+        """Создать кору заданного размера и её счётчики."""
+        cfg = self.config.neuro
+        self.neuro = Neuro(cfg.d, cfg.h, cfg.span, cfg.lr, decay=cfg.decay, dev_max=cfg.dev_max, unit=cfg.unit)
+        self.nshare = 0.0
+        self.nloss: Optional[float] = None
+        self.nretention: Optional[float] = None
+        self.absorb_n: Optional[float] = None   # доля живой речи, предсказанной корой уверенно ДО учёбы
+        self.ncursor = 0
+        self.nepochs = 0
+
+    def _neuro_propose(self, ctx: List[int], target: int) -> List[int]:
+        """Кандидаты продолжения: продолжения счёта, сильные клетки весов, частые слова."""
+        ctx = ctx[-HEAD_SCAN:]
+        heads = [sym for sym, _ in self.counter.heads(self.counter.hashes(ctx[-self.config.order:]), limit=16)]
+        cands, _ = self.weights.candidates(featurize(ctx, self.vocab, self.classes), self.vocab)
+        return heads + cands + self.vocab.top(16)
+
+    def _neuro_measure(self, lead: List[int], ids: List[int]) -> Optional[float]:
+        """Живой оборот: средняя потеря Коры без учёбы (контекст — конец истории)."""
+        cfg = self.config.neuro
+        ids = ids[:cfg.measure]
+        if len(ids) < 3:
+            return None
+        try:
+            each = losses_cands(self.neuro, ids, self.vocab, lead, self._neuro_propose)
+        except NUMERIC:
+            return None
+        mean = sum(each) / len(ids)
+        sure = sum(one <= SURE_LOG for one in each) / len(each)   # p >= 0,55 ДО учёбы
+        self.absorb_n = sure if self.absorb_n is None else 0.9 * self.absorb_n + 0.1 * sure
+        self.nloss = mean if self.nloss is None else 0.9 * self.nloss + 0.1 * mean
+        return mean
+
+    def _neuro_sleep(self, loss_count: float, loss_weights: Optional[float]) -> None:
+        """Шаг сна: окно истории от своего курсора -> замер ДО учёбы (первый круг — честный), шаг обучения."""
+        cfg = self.config.neuro
+        need = cfg.batch
+        if len(self.history) < need:
+            return
+        start = self.ncursor
+        if start + need > len(self.history):
+            start = 0
+            self.nepochs += 1
+        lead = self.history[max(0, start - cfg.span):start]
+        window = self.history[start:start + need]
+        try:
+            if self.nepochs == 0:       # токены ещё не слышаны корой: потеря до учёбы — честная
+                self.nretention = self._neuro_note(self.nretention, sum(
+                    losses_cands(self.neuro, window, self.vocab, lead, self._neuro_propose)) / need)
+            learn_cands(self.neuro, window, self.vocab, lead, self._neuro_propose)
+        except NUMERIC:
+            return
+        self.ncursor = start + need
+        if self.nepochs == 0 and self.nretention is not None:
+            other = loss_count if loss_weights is None else min(loss_count, loss_weights)
+            self._learn_nshare(self.nretention, other)
+        self.dirty = True
+
+    @staticmethod
+    def _neuro_note(old: Optional[float], fresh: float) -> float:
+        """Скользящее среднее (0,9/0,1)."""
+        return fresh if old is None else 0.9 * old + 0.1 * fresh
+
+    def _learn_nshare(self, nloss: float, other: float) -> None:
+        """Доля Коры в смеси: чья потеря меньше на одном материале."""
+        weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, nloss - other)))
+        self.nshare = weight if self.nshare == 0.0 else 0.9 * self.nshare + 0.1 * weight
+
+    def _neuro_line(self) -> str:
+        """Часть строки состояния о Коре: шаги, потеря, доля, речь предсказана заранее, круги сна."""
+        neuro = self.neuro
+        if neuro.steps == 0 and self.nloss is None:
+            return ", кора: ещё не училась"
+        loss = self.nloss
+        heard = "" if self.absorb_n is None else ", речь предсказана заранее {:.0%}".format(self.absorb_n)
+        return ", кора: шагов {}, потеря {} (перплексия {:.0f}), доля в смеси {:.0%}, слов с вектором {}{}, кругов сна {}".format(
+            neuro.steps, "—" if loss is None else "{:.2f}".format(loss),
+            pow(2.718281828, loss) if loss is not None else 0.0,
+            self.nshare, len(neuro.emb), heard, self.nepochs)
+
+    def _neuro_save(self) -> None:
+        """Записать кору (авария диска не рвёт запись остального)."""
+        try:
+            nstorage.save(self.folder, self.neuro)
+        except OSError:
+            pass
+
+    def _neuro_load(self) -> None:
+        """Прочитать кору; нет файла или другой размер — кора остаётся новой."""
+        nstorage.load(self.folder, self.neuro)

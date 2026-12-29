@@ -6,7 +6,7 @@
 миграция ёмкости — отдельный шаг планов). Живая модель — СЧЁТ (order,
 alpha, nodes; counter.py); размеры d, dff, layers, heads, negatives, lr,
 clip принадлежат лабораторной нейронной модели (model.py, bit*);
-deep — размеры Глубины (deep/config.py).
+deep — размеры Глубины (deep/config.py); neuro — размеры Коры (neuro/).
 
 Кирпичик: вход — ничего; выход — именованный набор чисел; функция —
 быть единственным источником размеров для всех модулей пакета.
@@ -16,6 +16,25 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .deep.config import DEEP_TINY, DeepConfig
+
+
+class NeuroConfig(NamedTuple):
+    """Размеры нейронного взгляда «Кора» (neuro/)."""
+
+    d: int = 32          # ширина вектора слова
+    h: int = 32          # скрытых единиц (смесь векторов последних токенов)
+    span: int = 3        # сколько последних токенов видит скрытый слой
+    lr: float = 0.1      # шаг градиентного спуска
+    negatives: int = 32  # соперников цели в сэмплированном softmax
+    batch: int = 48      # токенов за шаг сна
+    measure: int = 64    # токенов живого оборота для замера потери
+    every: int = 1       # шагов сна между шагами Коры
+    unit: float = 1.0    # длина вектора слова после обновления: длина не растёт с числом встреч — без этого Кора расходится на 60 тыс. токенов
+    decay: float = 0.0   # затухание вектора при каждом обновлении (опыт: лечит расходимость, но стирает частые слова — выключено)
+    dev_max: float = 6.0 # потолок отклонения логита от частоты (выбора среди ~40 кандидатов хватает ln 40 ≈ 3,7)
+
+
+NEURO_TINY = NeuroConfig(d=16, h=16, span=2, negatives=16, batch=32, measure=32)
 
 
 class Config(NamedTuple):
@@ -42,10 +61,11 @@ class Config(NamedTuple):
     w_bits: int = 10        # гиперплоскостей классов слов (2^w_bits классов)
     w_every: int = 256      # шагов сна между пересчётами классов
     deep: DeepConfig = DeepConfig()   # обучаемая двоичная сеть (взгляд «глубина»)
+    neuro: NeuroConfig = NeuroConfig()   # нейронный взгляд «Кора» (вложения слов)
 
 
 DEFAULT = Config()
 # Малая модель: проверки мастерской (сотни реплик фаззинга за секунды).
 TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
-              w_nodes=30000, w_bits=6, w_every=64, deep=DEEP_TINY)
+              w_nodes=30000, w_bits=6, w_every=64, deep=DEEP_TINY, neuro=NEURO_TINY)

@@ -17,7 +17,8 @@
 Stream.context (фраза -> номера контекста), Stream.forecast (контекст ->
 номера, вероятности, конец), Stream.surprise (фраза -> новизна),
 Stream.consolidate (журнал -> обороты в поток), Stream.save/load/flush,
-Stream.status_line.
+Stream.status_line. Кусочный взгляд (второй счёт по элементам) — примесь
+ChunkMix (chunkmix.py).
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from math import log
 from typing import Dict, List, Optional, Tuple
 
 from .background import Background
+from .chunkmix import HISTORY, ChunkMix, _log
 from .chunks import Chunks
 from .config import DEFAULT, TINY, Config
 from .classes import Classes
@@ -48,7 +50,6 @@ SEED = 20261229
 FORBID = (PAD_ID, USER_ID, AGENT_ID, FILE_ID, EVENT_ID, BEGIN_ID)
 MIN_TRAIN = 3
 MAX_GEN = 24
-HISTORY = 65536      # сколько последних токенов опыта помнит «сон»
 SURE_FLOOR = 0.05    # ниже этой вероятности порождение молчит
 GROW_EVERY = 20      # шагов сна между рождениями кусочков
 PROFILE = "count"    # маркер профиля модели в файле данных
@@ -73,6 +74,7 @@ class Stream(ViewLines):
         self.classes = Classes(config.w_bits)      # классы слов из счёта
         self._episodes_init()                      # быстрая память (эпизоды) и сеть «глубина»
         self._deep_init()
+        self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.wloss: Optional[float] = None         # потеря весов на окне сна
         self.wcursor = 0                           # курсор замера удержания счёта по истории (ходит кругами)
@@ -130,6 +132,7 @@ class Stream(ViewLines):
         began = time.monotonic()
         wloss = self._weights_measure(ids[:W_SYNC]) if every > 0 else None   # оборот: только замер весов (хвост контроля)
         dloss = self._deep_measure(lead, ids[:W_SYNC]) if every > 0 else None   # глубина: замер без учёбы (до 512 токенов)
+        nloss = self._neuro_measure(lead, ids) if every > 0 else None   # кора: замер без учёбы (первые measure токенов)
         loss = self.counter.learn(ids, measure=every > 0, every=every)
         if wloss is not None:
             self._learn_wshare(wloss, loss / len(ids))   # доля весов учится и на живой речи
@@ -137,6 +140,8 @@ class Stream(ViewLines):
             self.absorb_w = self._ema(self.absorb_w, self.weights.sure)
             if dloss is not None:
                 self._learn_dshare(dloss, min(loss / len(ids), wloss))
+            if nloss is not None:
+                self._learn_nshare(nloss, min(loss / len(ids), wloss))
         self._chunk(ids)
         spent = time.monotonic() - began
         self.steps += 1
@@ -168,65 +173,6 @@ class Stream(ViewLines):
         """Запомнить потерю весов скользящим средним и вернуть её."""
         self.wloss = loss if self.wloss is None else 0.9 * self.wloss + 0.1 * loss
         return loss
-
-    def _chunk(self, ids: List[int]) -> None:
-        """Второй взгляд: новые токены входят в поток элементов и кусочный счёт."""
-        chunks = self.chunks
-        tail = self.items[-2:]
-        flat = [t for item in tail for t in chunks.expand(item)]
-        fresh = chunks.encode(flat + ids)
-        self.items = (self.items[:-len(tail)] + fresh)[-HISTORY:]
-        chunks.learn_pairs(fresh)
-        self.chunk_counter.learn(fresh)
-
-    def _rebuild(self) -> None:
-        """После рождения кусочков: история перекодируется, кусочный счёт — заново."""
-        self.items = self.chunks.encode(self.history)[-HISTORY:]
-        self.chunks.pairs = {}
-        self.chunks.learn_pairs(self.items)      # пары нового потока — корм вложенных кусков
-        self.chunk_counter = Counter(self.config.chunk_order, self.config.alpha)
-        self.chunk_counter.learn(self.items)
-
-    def _chunk_start(self, tokens: Optional[List[int]] = None) -> None:
-        """Начать кусочный взгляд на границе элементов: контекст — последние элементы.
-
-        tokens None — живой поток элементов (порождение после услышанного);
-        иначе токены перекодируются (замер на окне истории).
-        """
-        items = (self.items if tokens is None else
-                 self.chunks.encode(tokens[-256:]) if tokens else [])
-        self._view_items = items[-self.config.chunk_order:]
-        self._view_cands = self.chunk_counter.heads(
-            self.chunk_counter.hashes(self._view_items), limit=64) if items else []
-        self._view_prefix: Tuple[int, ...] = ()
-
-    def _chunk_step(self, sym: int) -> float:
-        """Вероятность токена sym по кусочному взгляду (0 — взгляд такого не предсказывал).
-
-        На границе суммируются все элементы-кандидаты с таким первым токеном;
-        внутри куска кандидаты фильтруются по уже сказанному префиксу.
-        """
-        prefix = self._view_prefix
-        hits = [(item, prob) for item, prob in self._view_cands
-                if self.chunks.expand(item)[len(prefix):len(prefix) + 1] == [sym]]
-        total = sum(prob for _, prob in hits)
-        if not hits:
-            self._view_items = (self._view_items + [sym])[-self.config.chunk_order:]
-            self._view_cands = self.chunk_counter.heads(
-                self.chunk_counter.hashes(self._view_items), limit=64)
-            self._view_prefix = ()
-            return 0.0
-        grown = prefix + (sym,)
-        left = [(item, prob) for item, prob in hits if len(self.chunks.expand(item)) > len(grown)]
-        if left:
-            self._view_cands = left
-            self._view_prefix = grown
-        else:
-            self._view_items = (self._view_items + [hits[0][0]])[-self.config.chunk_order:]
-            self._view_cands = self.chunk_counter.heads(
-                self.chunk_counter.hashes(self._view_items), limit=64)
-            self._view_prefix = ()
-        return total
 
     def _remember(self, ids: List[int]) -> None:
         """Помнить опыт для «сна»; старое сверх HISTORY забывается."""
@@ -290,6 +236,8 @@ class Stream(ViewLines):
             self._learn_wshare(wloss, loss)
         if self.background_steps % self.config.deep.every == 0:
             self._deep_sleep(loss, wloss)     # шаг Глубины: окно истории от своего курсора
+        if self.background_steps % self.config.neuro.every == 0:
+            self._neuro_sleep(loss, wloss)    # шаг Коры: окно истории от своего курсора
         self.dirty = True
         budget = self.config.nodes
         if self.counter.nodes() > budget:
@@ -300,22 +248,12 @@ class Stream(ViewLines):
         self.steps += 1
         return loss
 
-    def _chunk_loss(self, start: int, window: List[int]) -> float:
-        """Потеря кусочного взгляда на окне истории (контекст — токены перед окном)."""
-        lead = self.history[max(0, start - 256):start]
-        self._chunk_start(lead)
-        out = 0.0
-        for sym in window:
-            out -= _log(self._chunk_step(sym))
-            lead = (lead + [sym])[-256:]
-        return out
-
     def forecast(self, ctx: List[int], max_len: int = MAX_GEN):
         """Породить продолжение: (номера, вероятности, был ли конец) или None.
 
         Вероятность слова — смесь четырёх взглядов: токенного счёта,
         кусочного (вес выучен во сне), «весов» (обучаемый взгляд) и
-        «глубины» (двоичная сеть, доля выучена):
+        «глубины» (двоичная сеть) и «коры» (нейронный взгляд; доли выучены):
         p = ((p_ток · (1 − share·Σp_кус) + share·p_кус) · (1 − wshare) + wshare·p_вес)
             · (1 − dshare) + dshare·p_глуб.
         Кандидаты — объединение кандидатов счёта и весов (слово, которого
@@ -336,6 +274,10 @@ class Stream(ViewLines):
                 syms.update(view.probs)
             if dview is not None:
                 syms.update(dview.probs)
+            nview = None
+            if self.nshare > 0.01:
+                syms.update(self.vocab.top(12))     # кора может назвать и частое слово
+                nview = self.neuro.view((ctx + ids)[-self.neuro.span:], list(syms), self.vocab)
             best = None
             for sym in syms:
                 if sym in FORBID:
@@ -348,6 +290,8 @@ class Stream(ViewLines):
                     prob = prob * (1.0 - self.wshare) + self.wshare * view.p_of(sym)
                 if dview is not None:
                     prob = prob * (1.0 - self.dshare) + self.dshare * dview.p_of(sym)
+                if nview is not None:
+                    prob = prob * (1.0 - self.nshare) + self.nshare * nview.p_of(sym)
                 if best is None or prob > best[1]:
                     best = (sym, prob)
             if best is None or best[1] < SURE_FLOOR:
@@ -417,11 +361,14 @@ class Stream(ViewLines):
                         "wloss": self.wloss, "dshare": self.dshare,
                         "dcursor": self.dcursor, "depochs": self.depochs,
                         "dloss": self.dloss, "dretention": self.dretention,
+                        "nshare": self.nshare, "ncursor": self.ncursor, "nepochs": self.nepochs,
+                        "nloss": self.nloss, "nretention": self.nretention,
                         "wqueue": len(self.wqueue), "memory": self._episodes_json()},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
         save_weights(self.folder, self.weights)
         self._deep_save()
+        self._neuro_save()
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
             (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
         (self.folder / "stream.chunks").write_bytes(dumps_count(self.chunk_counter))
@@ -464,6 +411,12 @@ class Stream(ViewLines):
         self.dloss = data.get("dloss")
         self.dretention = data.get("dretention")
         self._deep_load()
+        self.nshare = float(data.get("nshare", 0.0))
+        self.ncursor = int(data.get("ncursor", 0))
+        self.nepochs = int(data.get("nepochs", 0))
+        self.nloss = data.get("nloss")
+        self.nretention = data.get("nretention")
+        self._neuro_load()
         try:
             self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
             waiting = max(0, min(len(self.history), int(data.get("wqueue", 0))))
@@ -485,11 +438,6 @@ class Stream(ViewLines):
         self.heard_lines = int(stats.get("heard_lines", 0))
         self.background_steps = int(stats.get("background_steps", 0))
         self.pruned = int(stats.get("pruned", 0))
-
-
-def _log(prob: float) -> float:
-    """Логарифм с полом: нулевая вероятность — не бесконечность, а честный штраф."""
-    return log(max(prob, 1e-9))
 
 
 def profile(ram: bool) -> Config:
