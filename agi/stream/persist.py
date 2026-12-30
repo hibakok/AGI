@@ -52,7 +52,7 @@ class PersistMixin:
                         "copyable": {str(k): v for k, v in self.copyable.items()},
                         "copygate": {"{},{}".format(*k): v for k, v in self.copygate.items()},
                         "wqueue": len(self.wqueue), "memory": self._episodes_json(),
-                        "tshare": self.tshare, "tcursor": self.tcursor, "tepochs": self.tepochs,
+                        "tshare": self.tshare, "tcursor": self.tcursor, "tepochs": self.tepochs, "tlap": self.tlap,
                         "tretention": self.tretention, "ttokens": self.ttokens, **tail},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
@@ -128,6 +128,7 @@ class PersistMixin:
         self.tshare = float(data.get("tshare", 0.0))
         self.tcursor = int(data.get("tcursor", self.config.tower.ctx))
         self.tepochs = int(data.get("tepochs", 0))
+        self.tlap = int(data.get("tlap", 0))
         self.tretention = data.get("tretention")
         self.ttokens = int(data.get("ttokens", 0))
         try:

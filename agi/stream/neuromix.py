@@ -103,9 +103,10 @@ class NeuroMix:
             try:
                 self.neuro.warm(lead, self.vocab, self.classes)
                 self.nstate = self.neuro.state
-                before = sum(self._neuro_pass(losses_cands, window, lead, propose)) / need
+                probe = window[:cfg.measure]     # этап 502: замеры ДО и ПОСЛЕ — по measure токенам (проходы стоят 2/3 шага сна полной модели), учёба — по всему окну
+                before = sum(self._neuro_pass(losses_cands, probe, lead, propose)) / len(probe)
                 self._neuro_pass(learn_cands, window, lead, propose)
-                after = sum(self._neuro_pass(losses_cands, window, lead, propose)) / need
+                after = sum(self._neuro_pass(losses_cands, probe, lead, propose)) / len(probe)
             except NUMERIC:
                 self.nstate = carried
                 return
@@ -124,8 +125,9 @@ class NeuroMix:
         window = self.history[start:start + need]
         try:
             if self.nepochs == 0:       # токены ещё не слышаны корой: потеря до учёбы — честная
+                probe = window[:cfg.measure] # этап 502: замер удержания первого круга — по measure токенам
                 self.nretention = self._neuro_note(self.nretention, sum(
-                    self._neuro_pass(losses_cands, window, lead, self._neuro_propose)) / need)
+                    self._neuro_pass(losses_cands, probe, lead, self._neuro_propose)) / len(probe))
             self._neuro_pass(learn_cands, window, lead, self._neuro_propose)
         except NUMERIC:
             self.nstate = carried

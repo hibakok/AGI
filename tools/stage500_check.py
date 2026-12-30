@@ -97,5 +97,8 @@ def main() -> int:
     return 1 if FAILED else 0
 
 
+run_all = main   # машина ярусов (tools/stages.py) зовёт run_all — этап 501: прежде проверки этапа не доходили до CI
+
+
 if __name__ == "__main__":
     sys.exit(main())

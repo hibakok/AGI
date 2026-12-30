@@ -1,16 +1,22 @@
 # -*- coding: utf-8 -*-
-"""МНОГОЯДЕРНЫЙ СОН БАШНИ: работники-процессы, локальный SGD — среднее весов (этап 499).
+"""МНОГОЯДЕРНЫЙ СОН БАШНИ: работники-процессы, локальный SGD — среднее весов (этап 499; живой опыт — этап 501).
 
-Зачем: башня учит ~1500 т/с на ядре; опыт — то, чего ей не хватает больше всего
-(честная мера: доля базы падает с опытом). На ПК с 4–8 ядрами работники дают во
-столько же раз больше опыта за то же время.
+Зачем: опыт — то, чего башне не хватает больше всего (честная мера: доля базы падает
+с опытом). На ПК с 4–8 ядрами работники дают во столько же раз больше опыта за то же
+время.
 
-Круг: главный процесс раздаёт каждому живому работнику его кусок истории (список
-окон по ctx + 1 токенов) и текущие веса; работники УЧАТ simultaneously на разных
-кусках от одних весов и возвращают веса; главный заменяет свои веса средним
-(локальный SGD; моменты Адама усредняются вместе с весами). Веса идут сообщением
-(~30 МБ на работника за круг против ~13 с счёта на круг — общей памяти не нужно).
-Среднее считается ядрами Мотора (addv, mulv), не циклами Python.
+Круг: главный процесс собирает окна (towermix._tower_jobs: свежие окна первого прохода,
+репетиция блоков резервуара, остаток — слепой круг) и раздаёт каждому живому работнику
+его список окон с СЛОТАМИ и текущие веса; работники учат одновременно на разных окнах
+от одних весов и возвращают веса; главный заменяет свои веса средним (локальный SGD;
+моменты Адама усредняются вместе с весами). Веса идут сообщением (~28 МБ на работника в каждую сторону за
+круг; круг из 80 окон длится ~2,7 с — передача около 0 % круга, tools/probe501_pool.py). Среднее считается ядрами
+Мотора (addv, mulv), не циклами Python.
+
+Слоты окон (этап 501): None — свежее окно первого прохода (первые четыре таких окна —
+проба потери ДО учёбы, для честной меры и доли в смеси); LAP (−1) — слепой круг; число
+≥ 0 — блок репетиции: работник возвращает его УЧЕБНЫЙ ПРОГРЕСС (потеря до шага — даром
+из step(); после круга — один прямой ход на блок), главный заносит прогресс в резервуар.
 
 Кирпичики: auto_workers (ядра -> число работников), _worker (тело работника),
 mean_into (среднее весов -> модель), TowerPool (жизненный цикл: dispatch / poll /
@@ -25,7 +31,8 @@ import time
 from array import array
 from typing import Optional
 
-POOL_TOKENS = 2560      # токенов на работника за круг (20 окон по 128): передача весов — малая доля круга
+POOL_TOKENS = 10240     # токенов на работника за круг (80 окон по 128): при 20 окнах передача весов (~28 МБ в обе стороны)
+                        # съедала 15 % круга (tools/probe501_pool.py, этап 501), при 80 — около нуля; опыт +21 % на работника
 WORKERS_MAX = 8         # больше восьми копий башни среднему ПК не нужно
 ROUND_SECONDS = 900.0   # круг дольше — работник завис: его результат больше не ждут
 CLOSE_SECONDS = 5.0     # сколько ждать выхода работников при прощании
@@ -37,7 +44,11 @@ def auto_workers() -> int:
 
 
 def _worker(conn, rows: int, cfg) -> None:
-    """Тело работника: построить свою башню → круг «получить веса → учить на своих окнах → вернуть веса»."""
+    """Тело работника: построить свою башню → круг «получать веса → учить на своих окнах → вернуть веса».
+
+    Слоты: None — свежее (первые 4 идут в пробу потери до учёбы), LAP — слепой круг, число —
+    блок репетиции (его прогресс: потеря до шага — среднее по окнам блока, после круга —
+    один прямой ход на блок)."""
     try:
         from .transformer import Tower
         tw = Tower(rows, cfg)
@@ -49,13 +60,21 @@ def _worker(conn, rows: int, cfg) -> None:
             for name, a in zip(names, msg[1]):
                 tw.p[name][:] = a
             windows = msg[2]
+            slots = msg[3] if len(msg) > 3 and msg[3] is not None else [None] * len(windows)   # нет слотов — все окна свежие
             try:
-                probe = windows[:4]
-                before = sum(tw.loss(w) for w in probe) / len(probe)
-                for w in windows:
-                    tw.step(w)
-                after = sum(tw.loss(w) for w in probe) / len(probe)
-                conn.send(("done", [tw.p[name] for name in names], before, after))
+                probe = [w for w, s in zip(windows, slots) if s is None][:4]
+                before = sum(tw.loss(w) for w in probe) / len(probe) if probe else None
+                began: dict = {}
+                for w, slot in zip(windows, slots):
+                    loss = tw.step(w)                    # потеря окна ДО шага — даром
+                    if slot is not None and slot >= 0:
+                        began.setdefault(slot, []).append(loss)
+                shown, progress = set(), []
+                for w, slot in zip(windows, slots):       # после круга — один прямой ход на блок
+                    if slot is not None and slot >= 0 and slot not in shown:
+                        shown.add(slot)
+                        progress.append((slot, sum(began[slot]) / len(began[slot]), tw.loss(w)))
+                conn.send(("done", [tw.p[name] for name in names], before, None, progress))
             except Exception as error:  # noqa: BLE001 — авария шага сообщается главному, работник жив
                 conn.send(("error", "%s: %s" % (type(error).__name__, error)))
     except (EOFError, OSError, KeyboardInterrupt):
@@ -99,7 +118,7 @@ class TowerPool:
         self._answered: list = []
         self.errors: list = []
         self._started = 0.0
-        self.steps = 0              # шагов на работника в текущем круге (счётчик шагов главного растёт на них)
+        self.steps = 0              # шагов в текущем круге (счётчик шагов главного растёт на них)
 
     # ---- состояние ----
     def busy(self) -> bool:
@@ -112,11 +131,12 @@ class TowerPool:
         return time.monotonic() - self._started
 
     # ---- круг ----
-    def dispatch(self, weights: list, jobs: list) -> int:
-        """Раздать куски: weights — массивы p в порядке имён; jobs — список окон на каждого живого работника."""
+    def dispatch(self, weights: list, jobs: list, slots: Optional[list] = None) -> int:
+        """Раздать куски: weights — массивы p в порядке имён; jobs — список окон на каждого живого
+        работника; slots — слоты окон тем же списком (нет — все окна свежие)."""
         if self._round or not jobs:
             return 0
-        it = iter(jobs)
+        it, sits = iter(jobs), (iter(slots) if slots is not None else None)
         took = 0
         self._results = [None] * self.workers
         self._answered = [False] * self.workers
@@ -129,17 +149,18 @@ class TowerPool:
                 self._answered[i] = True
                 continue
             try:
-                conn.send(("run", weights, windows))
+                row = next(sits, None) if sits is not None else None
+                conn.send(("run", weights, windows, row if row is not None else [None] * len(windows)))   # слоты — всегда список
                 took += 1
             except (OSError, ValueError):
                 self._dead[i] = True
         self._round = True
         self._started = time.monotonic()
-        self.steps = len(jobs[0]) if jobs else 0
+        self.steps = max(len(j) for j in jobs)      # шагов круга (окна работников могут быть разной длины)
         return took
 
     def poll(self) -> Optional[list]:
-        """None — круг ещё идёт; иначе результаты по работникам (словарь weights/before/after или None)."""
+        """None — круг ещё идёт; иначе результаты по работникам (словарь weights/before/after/progress или None)."""
         if not self._round:
             return []
         import select
@@ -159,7 +180,8 @@ class TowerPool:
                     if len(self.errors) > 50:
                         self._dead[i] = True
                     continue
-                self._results[i] = {"weights": msg[1], "before": msg[2], "after": msg[3]}
+                self._results[i] = {"weights": msg[1], "before": msg[2], "after": msg[3],
+                                   "progress": msg[4] if len(msg) > 4 else ()}
         overdue = time.monotonic() - self._started > ROUND_SECONDS
         for i, proc in enumerate(self._procs):
             if not self._answered[i] and not self._dead[i] and (not proc.is_alive() or overdue):

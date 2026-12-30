@@ -1,19 +1,23 @@
 # -*- coding: utf-8 -*-
-"""Шов репетиции в Поток (этап 488): уходящие из истории токены -> резервуар; сон берёт блоки.
+"""Шов репетиции в Поток (этап 488; свой резервуар Башни — этап 501): уходящие из истории
+токены -> резервуары; сон берёт блоки.
 
-Фасад Stream наследует эти методы. Состояние: rehearse (резервуар,
-rehearse.py). Абсолютный номер history[i] — self.tokens − len(history) + i
-(история хранится хвостом всего услышанного).
+Фасад Stream наследует эти методы. Состояние: rehearse (резервуар Коры, rehearse.py),
+trehearse (резервуар Башни, этап 501 — у взгляда своя мера того, что повторять ЕМУ;
+кормятся оба из одних уходящих токенов). Абсолютный номер history[i] — self.tokens −
+len(history) + i (история хранится хвостом всего услышанного).
 
-Кирпичики: _rehearse_init, _rehearse_feed (ушедшие из истории токены ->
-блоки в резервуар), _rehearse_block (блок для репетиции или None — доля
-шагов сна Коры), _rehearse_propose (кандидаты репетиции: цель + живые
-кандидаты — редкое слово урока тоже учится), _rehearse_save/_rehearse_load
-(файл stream.rehearse), _rehearse_line (строка «статуса»).
+Кирпичики: _rehearse_init, _rehearse_feed (ушедшие из истории токены -> блоки в ОБА
+резервуара), _blocks_feed (один резервуар: токены -> блоки), _block_lead (lead блока),
+_rehearse_lead (то же — прежнее имя), _rehearse_block (блок для репетиции Коры или
+None — доля шагов сна), _rehearse_propose (кандидаты репетиции: цель + живые
+кандидаты — редкое слово урока тоже учится), _rehearse_save/_rehearse_load и
+_trehearse_save/_trehearse_load (файлы stream.rehearse, stream.trehearse),
+_rehearse_line (строка «статуса»).
 """
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional, Tuple
 
 from .rehearse import Reservoir, TOP
 
@@ -22,33 +26,46 @@ class RehearseMix:
     """Примесь фасада: всё, что соединяет резервуар с потоком опыта."""
 
     def _rehearse_init(self) -> None:
-        """Создать пустой резервуар заданного бюджета."""
+        """Создать пустые резервуары заданного бюджета: Коры и — этап 501 — свой у Башни."""
         cfg = self.config
         self.rehearse = Reservoir(cfg.rehearse_tokens, self.neuro.span, cfg.neuro.batch, self.rng)
         self.rcarry: List[int] = []   # неполный блок прошлого среза: каждый ушедший токен — в резервуар ровно раз
         self.rlead: List[int] = []     # последние span скормленных токенов — lead первого блока следующего среза
+        self.trehearse = Reservoir(cfg.tower_rehearse_tokens, self.neuro.span, cfg.neuro.batch, self.rng)
+        self.trcarry: List[int] = []   # то же — для резервуара Башни
+        self.trlead: List[int] = []
 
     def _rehearse_feed(self, gone: List[int]) -> int:
-        """Токены, покидающие историю (список gone), — целыми блоками (с полным lead) в резервуар.
-        Каждый блок входит непомеренным (высший приоритет — его повторят, чтобы измерить
-        прогресс). -> принято блоков."""
-        res, span, block = self.rehearse, self.rehearse.span, self.rehearse.block
-        ext = self.rcarry + list(gone)                 # неполный хвост прошлого среза — первым
-        at, taken = 0, 0
-        while at + block <= len(ext):
-            if res.add(self._rehearse_lead(ext, at), ext[at:at + block], TOP, self.background_steps):
-                taken += 1
-            at += block
-        self.rlead = (self.rlead + ext[:at])[-span:]   # последние span скормленных токенов
-        self.rcarry = ext[at:]                          # неполный блок ждёт следующего среза
+        """Токены, покидающие историю (список gone), — целыми блоками (с полным lead) в ОБА резервуара
+        (Коры и Башни; этап 501). Каждый блок входит непомеренным (высший приоритет — его повторят,
+        чтобы измерить прогресс). -> принято блоков в резервуар Коры."""
+        step = self.background_steps
+        _taken, self.trcarry, self.trlead = self._blocks_feed(self.trehearse, self.trcarry, self.trlead, gone, step)
+        taken, self.rcarry, self.rlead = self._blocks_feed(self.rehearse, self.rcarry, self.rlead, gone, step)
         return taken
 
-    def _rehearse_lead(self, ext: List[int], at: int) -> List[int]:
+    def _blocks_feed(self, res: Reservoir, carry: List[int], lead: List[int], gone: List[int],
+                     step: int) -> Tuple[int, List[int], List[int]]:
+        """Один резервуар: токены, покидающие историю, — целыми блоками с полным lead.
+        -> (принято блоков, неполный хвост, последние span скормленных токенов)."""
+        span, block = res.span, res.block
+        ext = carry + list(gone)                 # неполный хвост прошлого среза — первым
+        at, taken = 0, 0
+        while at + block <= len(ext):
+            if res.add(self._block_lead(lead, ext, at, span), ext[at:at + block], TOP, step):
+                taken += 1
+            at += block
+        return taken, ext[at:], (lead + ext[:at])[-span:]   # последние span скормленных токенов
+
+    def _block_lead(self, lead: List[int], ext: List[int], at: int, span: int) -> List[int]:
         """Lead блока ext[at:]: span токенов перед ним — из прошлого среза и начала ext."""
-        span = self.rehearse.span
         if at >= span:
             return ext[at - span:at]
-        return (self.rlead[-(span - at):] if self.rlead else []) + ext[:at]
+        return (lead[-(span - at):] if lead else []) + ext[:at]
+
+    def _rehearse_lead(self, ext: List[int], at: int) -> List[int]:
+        """Lead блока ext[at:] для резервуара Коры (прежнее имя кирпичика, этап 488)."""
+        return self._block_lead(self.rlead, ext, at, self.rehearse.span)
 
     def _rehearse_block(self):
         """Блок для репетиции: с долей rehearse_share шагов сна Коры — из резервуара. -> блок или None."""
@@ -68,20 +85,40 @@ class RehearseMix:
         return ", репетиций {}, в резервуаре {} блоков".format(self.rehearse.rehearsed, self.rehearse.size())
 
     def _rehearse_save(self) -> None:
-        """Записать резервуар (авария диска не рвёт запись остального)."""
+        """Записать оба резервуара (авария диска не рвёт запись остального)."""
         try:
             (self.folder / "stream.rehearse").write_bytes(self.rehearse.dumps())
         except OSError:
             pass
+        self._trehearse_save()
 
     def _rehearse_load(self) -> None:
-        """Прочитать резервуар; нет файла, чужой блок или контекст — резервуар остаётся новым."""
+        """Прочитать оба резервуара; нет файла, чужой блок или контекст — резервуар остаётся новым."""
         try:
             raw = (self.folder / "stream.rehearse").read_bytes()
+            res = Reservoir.loads(raw, self.neuro.span, self.config.neuro.batch, self.rng)
+            if res is not None:
+                res.rooms = max(1, self.config.rehearse_tokens // res.block)   # бюджет — по настройке
+                self.rehearse = res
+        except OSError:
+            pass
+        self._trehearse_load()
+
+    def _trehearse_save(self) -> None:
+        """Записать резервуар Башни (авария диска не рвёт запись остального)."""
+        try:
+            (self.folder / "stream.trehearse").write_bytes(self.trehearse.dumps())
+        except OSError:
+            pass
+
+    def _trehearse_load(self) -> None:
+        """Прочитать резервуар Башни; нет файла, чужой блок или контекст — остаётся новым."""
+        try:
+            raw = (self.folder / "stream.trehearse").read_bytes()
         except OSError:
             return
         res = Reservoir.loads(raw, self.neuro.span, self.config.neuro.batch, self.rng)
         if res is None:
             return
-        res.rooms = max(1, self.config.rehearse_tokens // res.block)   # бюджет — по настройке
-        self.rehearse = res
+        res.rooms = max(1, self.config.tower_rehearse_tokens // res.block)   # бюджет — по настройке
+        self.trehearse = res

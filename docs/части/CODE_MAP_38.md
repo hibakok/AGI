@@ -87,3 +87,30 @@ attnmix → motor/attnpool (шов — часть 36, карточки attnmix �
 - agi/stream/transformer/view.py `View`: адрес (`buffer_info`) считается один раз при рождении — этап 500.
 - agi/stream/transformer/model.py `Tower._views()`: виды ядра внимания всех позиций окна (`vf` — прямой ход, `vb` — обратный); читают `_forward_core` и `backward.backward` (раньше 2048 видов строились на каждом шаге).
 - Швы: avx.py `upgrade` зовёт gemm.upgrade прежде старых AVX2-ядер; jit.py `Asm.sub64`; tools/stage500_check.py (11 проверок).
+
+## Этап 501 — живой опыт Башни (0.486.0; сессия 291)
+
+### agi/stream/towermix.py — состав круга сна Башни (одно правило для нити и работников)
+
+- `_tower_windows(lead, win)` — вход: блок репетиции; выход: список окон по ctx целей; функция: блок целиком окнами — каждый токен блока цель ровно раз.
+- `_tower_fresh(want)` — вход: число окон; выход: [(окно, None)]; функция: свежие окна первого прохода; курсор `tcursor` вперёд без круга (проход окончен — пусто).
+- `_tower_recall(need)` — вход: число окон; выход: [(окно, слот)]; функция: репетиция блоков `trehearse` по приоритету, в круге блок не повторяется сверх своих окон.
+- `_tower_lap(need)` — вход: число окон; выход: [(окно, LAP)]; функция: слепой круг курсором `tlap` — лишь остаток мощности (счётчик `tepochs`).
+- `_tower_jobs(want)` — вход: число окон; выход: (окна по работникам, слоты по окнам); функция: порядок «свежие → репетиция → слепой круг», раздача по POOL_TOKENS // ctx окон на работника.
+- `_tower_sleep` — шаг одной нити: одно окно состава; потеря до шага — даром из `step`; репетиция — `trehearse.note`.
+- `_tower_pool_turn` / `_tower_merge` — раздача со слотами; сбор: среднее весов, шаги круга (`pool.steps` — длина длиннейшего списка), проба до учёбы → `tretention`/`tshare`, прогресс блоков → `trehearse.note`.
+- `_tower_line` — строка «статуса» называет резервуар (блоки, репетиции).
+
+### agi/stream/towerpool.py — слоты окон в протоколе работников
+- `_worker`: `("run", веса, окна, слоты)`; слот None — свежее (проба до учёбы по первым 4), LAP — слепой круг, число — блок репетиции → `("done", веса, before, None, progress)`; progress — (слот, потеря до шага средняя по окнам блока, потеря после круга на блок).
+- `TowerPool.dispatch(weights, jobs, slots=None)` — слоты всегда список (нет — все окна свежие); `steps` = длина длиннейшего списка окон.
+
+### agi/stream/rehearsemix.py — два резервуара; agi/stream/config.py; прочие швы
+- `_rehearse_init` — рождает `rehearse` (Кора) и `trehearse` (Башня; бюджет `tower_rehearse_tokens`); `_blocks_feed(res, carry, lead, gone, step)` — один резервуар: токены → целые блоки с полным lead; `_rehearse_feed` кормит оба.
+- `_trehearse_save/_trehearse_load` — файл stream.trehearse (заведены внутри `_rehearse_save/_load`).
+- config.py: `tower_rehearse_tokens` (16 млн; TINY — 40 тыс.); stream.py `_remember`: курсоры `tcursor`/`tlap` следуют за обрезкой; persist.py: `tlap` в stream.json; rehearse.py: сжатие уровнем 1.
+- tools/stages.py: вне­сены stage499/500/501 (прежде 499 и 500 были вне реестра); stage500_check.run_all.
+- towerpool.py `POOL_TOKENS` 2560 → 10240 (80 окон: передача весов ~28 МБ — 15 % круга при 20 окнах, ≈ 0 при 80).
+- Этап 502: neuromix.py `_neuro_sleep` — проходы замера по cfg.measure токенам (64), учёба — по всему окну; шаг сна полной модели 4,5 → 2,95 с.
+- Диагностика: tools/probe501_pool.py (накладные круга работников), tools/probe501_live.py (живая проба полного размера).
+- Замер: scripts/bench501_life.py (`Life` — минимальный фасад: настоящие `_tower_jobs`/`Reservoir`, история с обрезкой; `round_old` — прежний режим). Проверка: tools/stage501_check.py (19).

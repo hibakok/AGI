@@ -31,7 +31,7 @@ class NeuroConfig(NamedTuple):
     lr: float = 0.3      # шаг градиентного спуска
     negatives: int = 32  # соперников цели в сэмплированном softmax (лаборатория)
     batch: int = 256     # токенов за шаг сна
-    measure: int = 64    # токенов живого оборота для замера потери
+    measure: int = 64    # токенов замера потери: живой оборот и (этап 502) проходы «до/после» шага сна — учёба идёт по всему окну batch
     every: int = 1       # шагов сна между шагами Коры
     dev_max: float = 6.0 # потолок отклонения логита от частоты (среди ~40 кандидатов хватает ln 40 ≈ 3,7)
     cands: int = 40      # кандидатов продолжения на токен (соперники цели)
@@ -80,6 +80,7 @@ class Config(NamedTuple):
     attn: AttnConfig = AttnConfig()      # взгляд «внимание»: внимание по окну 64 на Моторе (этап 495)
     tower: TowerConfig = TOWER_LIVE   # взгляд «башня»: Глубокий Поток, декодер-трансформер (этап 499)
     tower_workers: int = -1 # многоядерный сон башни (этап 499): -1 — по числу ядер (все, кроме одного), 0 — одна нить, k — k процессов
+    tower_rehearse_tokens: int = 16_000_000   # бюджет резервуара репетиции БАШНИ в токенах (~64 МБ ОЗУ; этап 501): пожизненный опыт главного двигателя
     attn_workers: int = -1   # многоядерный сон Внимания (этап 497): -1 — по числу ядер (все, кроме одного), 0 — сон в одной нити, k — k процессов-работников
 
 
@@ -89,4 +90,4 @@ TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
               w_nodes=30000, w_bits=6, m_clusters=16, rehearse_tokens=40000, w_every=64,
               deep=DEEP_TINY, neuro=NEURO_TINY, motor=MOTOR_TINY, attn=ATTN_TINY,
-              attn_workers=0, tower=TOWER_TINY, tower_workers=0)
+              attn_workers=0, tower=TOWER_TINY, tower_workers=0, tower_rehearse_tokens=40000)

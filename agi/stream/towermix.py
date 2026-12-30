@@ -1,33 +1,54 @@
 # -*- coding: utf-8 -*-
-"""Шов БАШНИ в Поток: живой взгляд, учёба во сне, доля в смеси, запись на диск (этап 499).
+"""Шов БАШНИ в Поток: живой взгляд, учёба во сне, доля в смеси, запись на диск (этап 499; живой опыт — этап 501).
 
 Башня — «Глубокий Поток» (agi/stream/transformer/): декодер-трансформер, единственный
 обучаемый взгляд с настоящей глубиной. Здесь она встраивается в живой контур тем же
-образом, что Мотор и Внимание:Facade Stream наследует эти методы.
+образом, что Мотор и Внимание: фасад Stream наследует эти методы.
 
-Состояние: tower (модель), tloss (потеря на живой речи — не меряется отдельно, живой
-оборот виден только во сне), tretention (потеря сна ДО учёбы на первом круге), tshare
-(доля в смеси — учится по потерям: хуже счёта и весов — доля честно к нулю), tcursor и
-tepochs (свой курсор по истории: окно ctx целей за шаг сна; первый круг — токены ещё
-не слышаны, замер до учёбы честный), ttokens и tspeed (выучено токенов, скорость т/с).
+ЖИВОЙ ОПЫТ (этап 501). Рана по коду: работники многоядерного сна (по умолчанию на любом
+ПК с двумя и более ядрами) брали окна ТОЛЬКО из history (последние 65–131 тыс. токенов)
+и ходили по ним кругами; резервуар репетиций читала лишь однопоточная ветвь. При потоке
+из сети (~1600 т/с) окно проходит за 40 с — через день жизни Башня знала бы только
+последние минуты: лабораторная кривая «опыт → качество» для живой программы
+недостижима (замер ≠ программа — та же рана, что у Коры до этапа 488). Лечение — ОДНО
+правило состава круга для одной нити и для работников:
+1) СВЕЖЕЕ: курсор первого прохода по истории идёт вперёд и НИКОГДА не кружит — каждый
+   токен впервые виден ровно раз; на первом проходе меряется потеря ДО учёбы (честная
+   мера новых токенов) и по ней учится доля в смеси;
+2) РЕПЕТИЦИЯ: остаток мощности — блоки СВОЕГО резервуара Башни (trehearse; тот же
+   класс rehearse.Reservoir: приоритет — УЧЕБНЫЙ ПРОГРЕСС Башни и давность); уходящие из
+   истории блоки кормят ОБА резервуара — Коры и Башни (у взгляда своя мера того, что
+   повторять ЕМУ); блок репетируется окнами ЦЕЛИКОМ;
+3) СЛЕПОЙ КРУГ по истории — только остатком мощности, когда резервуар не заполняет круг
+   (молодая программа), отдельным курсором tlap: первый проход не сбивается.
+Работник возвращает прогресс каждого блока репетиции (потеря до шага — даром из step();
+после круга — один прямой ход на блок) — главный заносит его в резервуар.
+Ни ключевых слов, ни команд: что повторять, решает мера прогресса.
 
-Кирпичики: _tower_init (модель, частоты), _tower_rows (номера -> строки), _tower_sleep
-(репетиция из резервуара по прогрессу или окно истории -> замер до учёбы на первом круге,
-шаг обучения, доля), _learn_tshare,
-_tower_view (контекст, кандидаты -> вероятности), _tower_line (строка «статуса»),
-_tower_save/_tower_load (файл stream.tower).
+Состояние: tower (модель), tretention (потеря сна ДО учёбы на первом проходе), tshare
+(доля в смеси — учится по потерям), tcursor (первый проход по истории), tlap (слепой
+круг), tepochs (слепых кругов), trehearse (резервуар Башни — рождается и кормится в
+rehearsemix.py), ttokens и tspeed (выучено токенов, скорость).
+
+Кирпичики: _tower_init, _tower_rows (номера -> строки), _tower_windows (блок -> окна),
+_tower_sleep (шаг сна одной нити), tower_wake / tower_sleep_end (работники),
+_tower_pool_turn, _tower_jobs / _tower_fresh / _tower_recall / _tower_lap (состав
+круга), _tower_merge, _learn_tshare, _tower_view (контекст, кандидаты ->
+вероятности), _tower_line (строка «статуса»), _tower_save/_tower_load.
 """
 from __future__ import annotations
 
 import time
 from array import array
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from . import towerpool
 from .transformer import store as tstorage
 from .transformer import Tower
 
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
+LAP = -1      # слот окна слепого круга по истории: не репетиция — в резервуар ничего не заносится
+TRIES = 4     # попыток выбора на каждое требуемое окно репетиции (блоки круга — разные)
 
 
 class TowerMix:
@@ -38,7 +59,8 @@ class TowerMix:
         self.tower = Tower(self.config.vocab_max + 1, self.config.tower, self._motor_priors())
         self.tshare = 0.0
         self.tretention: Optional[float] = None
-        self.tcursor = self.config.tower.ctx
+        self.tcursor = self.config.tower.ctx        # первый проход по истории: курсор без круга (этап 501)
+        self.tlap = 0                               # курсор слепого круга (этап 501)
         self.tepochs = 0
         self.ttokens = 0
         self.tspeed: Optional[float] = None
@@ -52,50 +74,107 @@ class TowerMix:
         rare = self.config.vocab_max
         return array("q", [i if i < rare else rare for i in ids])
 
-    def _tower_sleep(self, loss_count: float, loss_weights: Optional[float]) -> None:
-        """Шаг сна. С долей rehearse_share — РЕПЕТИЦИЯ: блок из резервуара пожизненного опыта (башня видит
-        токены старше окна истории; приоритет блока — учебный прогресс, как у Коры, этап 488); иначе —
-        свежее окно истории ctx + 1 токенов от своего курсора (ctx входов, ctx целей); на первом круге —
-        замер потери ДО учёбы, доля в смеси учится по этому замеру."""
+    def _tower_windows(self, lead: List[int], win: List[int]) -> List[array]:
+        """Блок репетиции (lead — контекст перед блоком, win — окно блока) -> окна по ctx целей
+        ЦЕЛИКОМ: окно k несёт ctx целей win[k·ctx … (k+1)·ctx) и ctx входов перед ними (первое
+        опирается на конец lead) — каждый токен блока становится целью ровно раз."""
         ctx = self.config.tower.ctx
+        seq = self._tower_rows(list(lead) + list(win))
+        base = len(lead)
+        return [seq[max(0, base + end - ctx - 1): base + end] for end in range(ctx, len(win) + 1, ctx)]
+
+    # ---- состав круга (этап 501): свежее -> репетиция -> слепой круг ----
+
+    def _tower_fresh(self, want: int) -> List[Tuple[array, Optional[int]]]:
+        """Свежие окна первого прохода: курсор tcursor идёт по истории вперёд и НИКОГДА не кружит —
+        каждый токен впервые виден Башней ровно раз. -> [(окно, None)] (пусто — проход окончен,
+        ждём новой истории)."""
+        ctx = self.config.tower.ctx
+        start = self.tcursor
+        room = (len(self.history) - start - ctx) // ctx
+        if room <= 0:
+            return []
+        n = min(want, room)
+        self.tcursor = start + n * ctx
+        return [(self._tower_rows(self.history[start + i * ctx: start + (i + 1) * ctx + 1]), None)
+                for i in range(n)]
+
+    def _tower_recall(self, need: int) -> List[Tuple[array, int]]:
+        """Репетиция: блоки СВОЕГО резервуара по приоритету (учебный прогресс + давность), каждый —
+        окнами целиком; в одном круге блок не повторяется. -> [(окно, слот)]."""
+        out, seen, tries = [], set(), 0
+        while len(out) < need and tries < TRIES * need + TRIES:
+            tries += 1
+            picked = self.trehearse.pick(self.background_steps)
+            if picked is None:
+                break
+            lead, win, slot = picked
+            if slot in seen:
+                continue
+            seen.add(slot)
+            out += [(w, slot) for w in self._tower_windows(lead, win)][:need - len(out)]
+        return out
+
+    def _tower_lap(self, need: int) -> List[Tuple[array, int]]:
+        """Слепой круг по истории отдельным курсором tlap — остатком мощности, когда резервуар не
+        заполняет круг (молодая программа): первый проход (tcursor) не сбивается.
+        -> [(окно, LAP)]."""
+        ctx = self.config.tower.ctx
+        if need <= 0:
+            return []
+        start = self.tlap
+        if (len(self.history) - start - ctx) // ctx <= 0:
+            start, self.tepochs = 0, self.tepochs + 1
+        n = min(need, (len(self.history) - start - ctx) // ctx)
+        if n <= 0:
+            return []
+        self.tlap = start + n * ctx
+        return [(self._tower_rows(self.history[start + i * ctx: start + (i + 1) * ctx + 1]), LAP)
+                for i in range(n)]
+
+    def _tower_jobs(self, want: int, mix: bool = False) -> Tuple[List[List[array]], List[List[int]]]:
+        """Окна круга: -> (окна по работникам, слоты по окнам). Слот окна: None — свежее (первый
+        проход), LAP — слепой круг, число — блок репетиции (работник вернёт его прогресс).
+        Порядок: свежие -> репетиция -> слепой круг. mix (одна нить): с долей rehearse_share
+        репетиция идёт ПЕРВОЙ — иначе при подаче быстрее потребления первый проход отстаёт
+        навсегда и ушедшие в резервуар блоки (в том числе невиденные) не повторяются никогда."""
+        rehearse_first = mix and self.trehearse.size() and self.rng.random() < self.config.rehearse_share
+        order = (self._tower_recall, self._tower_fresh) if rehearse_first else (self._tower_fresh, self._tower_recall)
+        items = []
+        for part in order:
+            items += part(want - len(items))
+        items += self._tower_lap(want - len(items))
+        per = max(1, towerpool.POOL_TOKENS // self.config.tower.ctx)
+        chunks = [items[i:i + per] for i in range(0, len(items), per)]
+        return [[w for w, _ in c] for c in chunks], [[s for _, s in c] for c in chunks]
+
+    def _tower_sleep(self, loss_count: float, loss_weights: Optional[float]) -> None:
+        """Шаг сна одной нитью: одно окно состава круга (свежее -> репетиция -> слепой круг); на
+        первом проходе — потеря ДО учёбы (честная мера новых токенов) и доля в смеси по ней;
+        репетиция — прогресс блока в резервуар. Круг с работниками — _tower_pool_turn."""
         self._tower_other = loss_count if loss_weights is None else min(loss_count, loss_weights)
         pool = self._tower_pool
         if pool is not None:
             self._tower_pool_turn(pool)
             return
-        picked = self._rehearse_block()
-        if picked is not None:
-            lead, win, slot = picked
-            seq = self._tower_rows((list(lead) + list(win))[-(ctx + 1):])
-            if len(seq) < ctx + 1:
-                return
-            try:
-                before = self.tower.loss(seq)
-                t0 = time.process_time()
-                self.tower.step(seq)
-                after = self.tower.loss(seq)
-                spent = time.process_time() - t0
-            except NUMERIC:
-                return
-            self.rehearse.note(slot, before, after, self.background_steps)   # приоритет блока — прогресс
-        else:
-            if len(self.history) < ctx + 1:
-                return
-            start = self.tcursor
-            if start + ctx + 1 > len(self.history):
-                start, self.tepochs = 0, self.tepochs + 1
-            seq = self._tower_rows(self.history[start:start + ctx + 1])
-            try:
-                if self.tepochs == 0:
-                    self.tretention = self._ema(self.tretention, self.tower.loss(seq))
-                t0 = time.process_time()
-                self.tower.step(seq)
-                spent = time.process_time() - t0
-            except NUMERIC:
-                return
-            self.tcursor = start + ctx
-            if self.tepochs == 0 and self.tretention is not None:
-                self._learn_tshare(self.tretention, loss_count if loss_weights is None else min(loss_count, loss_weights))
+        jobs, slots = self._tower_jobs(1, mix=True)
+        if not jobs:
+            return
+        seq, slot = jobs[0][0], slots[0][0]
+        ctx = self.config.tower.ctx
+        try:
+            t0 = time.process_time()
+            before = self.tower.step(seq)                # потеря окна ДО шага — даром из step
+            after = self.tower.loss(seq) if slot is not None and slot >= 0 else None
+            spent = time.process_time() - t0
+        except NUMERIC:
+            return
+        if slot is None:
+            self.tretention = self._ema(self.tretention, before)
+            if self._tower_other is not None:
+                self._learn_tshare(self.tretention, self._tower_other)
+        elif slot >= 0:
+            self.trehearse.note(slot, before, after, self.background_steps)
         self.ttokens += ctx
         self.tspeed = self._ema(self.tspeed, ctx / max(spent, 1e-9))
         self.dirty = True
@@ -130,33 +209,27 @@ class TowerMix:
         self._tower_pool_off = True
 
     def _tower_pool_turn(self, pool) -> None:
-        """Один оборот с работниками: собрать готовый круг (среднее весов -> башня), затем раздать новый."""
+        """Один оборот с работниками: собрать готовый круг (среднее весов и прогресс блоков ->
+        башня и резервуар), затем раздать новый того же состава, что и для одной нити."""
         done = pool.poll()
         if done:
             self._tower_merge(pool, done)
         if pool.busy() or self.background.stopping or not pool.live():
             return
         ctx = self.config.tower.ctx
-        live = pool.live()
-        need = towerpool.POOL_TOKENS
         if len(self.history) < ctx + 1:
             return
-        start = self.tcursor
-        if start + need * live + ctx > len(self.history):
-            start, self.tepochs = 0, self.tepochs + 1
-        names = sorted(self.tower.p)
-        jobs, weights = [], [self.tower.p[n] for n in names]
-        for _ in range(live):
-            chunk = self._tower_rows(self.history[start:start + need + ctx])
-            start += need
-            jobs.append([chunk[s:s + ctx + 1] for s in range(0, len(chunk) - ctx, ctx)])
-        if not pool.dispatch(weights, jobs):
+        jobs, slots = self._tower_jobs(pool.live() * (towerpool.POOL_TOKENS // ctx))
+        if not jobs:
             return
-        self.tcursor = min(start, len(self.history))
-        self._tower_job_tokens = sum(len(j) * ctx for j in jobs)
+        names = sorted(self.tower.p)
+        if pool.dispatch([self.tower.p[n] for n in names], jobs, slots):
+            self.tcursor = min(self.tcursor, len(self.history))
+            self._tower_job_tokens = sum(len(j) * ctx for j in jobs)
 
     def _tower_merge(self, pool, done: list) -> None:
-        """Готовый круг: среднее весов работников -> башня; счётчик шагов += шаги круга; скорость; доля на первом круге."""
+        """Готовый круг: среднее весов работников -> башня; счётчик шагов += шаги круга; скорость;
+        доля на первом проходе; прогресс блоков репетиции -> резервуар (этап 501)."""
         parts = [dict(zip(sorted(self.tower.p), r["weights"])) for r in done if r is not None]
         if not parts:
             return
@@ -170,6 +243,9 @@ class TowerMix:
             self.tretention = self._ema(self.tretention, sum(first) / len(first))
             if self.tepochs == 0 and self._tower_other is not None:
                 self._learn_tshare(self.tretention, self._tower_other)
+        for r in done:
+            for slot, before, after in (r.get("progress") or ()) if r is not None else ():
+                self.trehearse.note(slot, before, after, self.background_steps)
         self.dirty = True
 
     def _learn_tshare(self, tloss: float, other: float) -> None:
@@ -190,15 +266,16 @@ class TowerMix:
         return {sym: each[min(self._tower_rows([sym])[0], len(each) - 1)] for sym in syms}
 
     def _tower_line(self) -> str:
-        """Часть строки состояния о Башне: шаги, потеря, доля, круги сна, скорость."""
+        """Часть строки состояния о Башне: шаги, потеря, доля, круги сна, резервуар, скорость."""
         if self.tower.t == 0 and self.tretention is None:
             return ", башня: ещё не училась ({})".format("эталон Python" if self.tower.errors else "машинный код")
         loss = self.tretention
         speed = "" if self.tspeed is None else ", {:,.0f} т/с".format(self.tspeed).replace(",", " ")
-        return ", башня: шагов {}, потеря сна {} (перплексия {:.0f}), доля в смеси {:.0%}, кругов сна {}{}, {}".format(
+        return ", башня: шагов {}, потеря сна {} (перплексия {:.0f}), доля в смеси {:.0%}, кругов сна {}, в резервуаре {} бл., репетиций {}{}, {}".format(
             self.tower.t, "—" if loss is None else "{:.2f}".format(loss),
             pow(2.718281828, loss) if loss is not None else 0.0,
-            self.tshare, self.tepochs, speed, "эталон Python" if self.tower.errors else "машинный код")
+            self.tshare, self.tepochs, self.trehearse.size(), self.trehearse.rehearsed,
+            speed, "эталон Python" if self.tower.errors else "машинный код")
 
     def _tower_save(self) -> None:
         """Записать Башню (авария диска не рвёт запись остального)."""

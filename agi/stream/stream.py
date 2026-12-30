@@ -210,6 +210,8 @@ class Stream(PersistMixin, ViewLines):
             self._rehearse_feed(self.history[:cut])
             del self.history[:cut]
             self.wcursor = max(0, self.wcursor - cut)   # курсоры сна следуют за обрезкой истории (иначе молча перескакивали вперёд)
+            self.tcursor = max(0, self.tcursor - cut)   # этап 501: первый проход и слепой круг Башни — тоже (курсор без круга обязан следовать)
+            self.tlap = max(0, self.tlap - cut)
             if self.ncursor >= cut:
                 self.ncursor -= cut
             else:

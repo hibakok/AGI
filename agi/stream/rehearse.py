@@ -46,7 +46,7 @@ MAGIC = "AGNIRSR1"
 
 
 class Reservoir:
-    """Резервуар блоков прошлого опыта с приоритетом по удивлению."""
+    """Резервуар блоков прошлого опыта с приоритетом по учебному прогрессу."""
 
     def __init__(self, capacity: int, span: int, block: int, rng) -> None:
         self.rooms = max(1, capacity // block)     # слотов (бюджет в токенах — целым числом блоков)
@@ -138,7 +138,7 @@ class Reservoir:
         """Резервуар -> байты (магия; приоритеты и шаги — json; блоки — сырые array; всё сжато)."""
         head = json.dumps([self.span, self.block, self.rooms, list(self.prio),
                            list(self.seen), self.rehearsed, self.dropped]).encode("utf-8")
-        return MAGIC.encode("ascii") + len(head).to_bytes(4, "little") + zlib.compress(head + self.data.tobytes())
+        return MAGIC.encode("ascii") + len(head).to_bytes(4, "little") + zlib.compress(head + self.data.tobytes(), 1)   # уровень 1: втрое быстрее, файл чуть больше (резервуар Башни — десятки МБ)
 
     @classmethod
     def loads(cls, raw: bytes, span: int, block: int, rng) -> Optional["Reservoir"]:
