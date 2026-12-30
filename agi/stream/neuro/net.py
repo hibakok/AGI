@@ -20,7 +20,9 @@ softmax (лаборатория, step). Арифметика — упакова�
 Кирпичики: Neuro.row (ключ признака -> входной вектор; очередь LRU), Neuro.orow (номер
 слова -> выходной вектор), Neuro._activate (s -> h, производная, h упакованный),
 Neuro._logits (кандидаты, h, словарь -> отклонения и флаги потолка),
-Neuro._backward (градиенты -> шаг входных и выходных векторов),
+Neuro._backward (градиенты по списку кандидатов -> шаг весов), Neuro._step_input (градиент к s -> шаг
+входных строк и смещения), Neuro._step_output (градиенты слов -> шаг выходных векторов), Neuro.suggest
+(свои слова — топ по всему словарю; full.py — полный softmax),
 Neuro.view (контекст, слова, словарь, классы -> вероятности и «остальное»),
 Neuro.probs (контекст, слова, словарь, классы -> softmax по списку),
 Neuro.step (сэмплированный шаг), Neuro.step_cands (шаг по кандидатам).
@@ -36,6 +38,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from ..features import HEAD_SCAN, featurize
 from ..weights import View
 from . import pack
+from .suggest import suggest
 
 try:                       # Python 3.12+: произведение суммирует C
     from math import sumprod as dot
@@ -69,6 +72,7 @@ class Neuro:
         self.out: Dict[int, int] = {}                 # номер слова -> упакованный выходной вектор
         self.bias = 0                                 # упакованное смещение (ноль)
         self.steps = 0
+        self.touched = set()                    # слова, чьи выходные векторы изменились последним шагом (suggest.matrix)
         self.tab = pack.tables(lr, d)
         self._amp = int(0.5 * pack.SCALE)             # размах случайного входного вектора
         self._inv = 1.0 / (1 << pack.Q)
@@ -146,29 +150,36 @@ class Neuro:
         return out, flags
 
     def _backward(self, feats, harr, qarr, hp, grads, cands, flags) -> None:
-        """Шаг весов: dE_f = dL/ds, dU_c = g_c·h; строка под потолком не растёт."""
+        """Шаг весов (список кандидатов): dE_f = dL/ds, dU_c = g_c·h; строка под потолком не растёт."""
         acc, ups = 0, []
-        out = self.out
         for g, word, hit in zip(grads, cands, flags):
             if g and not hit:
                 n = quant(g)
                 if n:
-                    acc += out[word] * n
+                    acc += self.out[word] * n
                     ups.append((word, n))
-        lanes = pack.unpack(acc, self.d)
-        down = pack.DOWN
-        dh = pack.pack([(a * q) >> down for a, q in zip(lanes, qarr)])   # dL/ds·lr полями
+        self._step_input(feats, pack.unpack(acc, self.d), qarr)
+        self._step_output(ups, hp)
+
+    def _step_input(self, feats, lanes, qarr) -> None:
+        """Шаг входных строк и смещения: dL/ds (поля в масштабе квантованного градиента) · производная тангенса."""
+        dh = pack.pack([(a * q) >> pack.DOWN for a, q in zip(lanes, qarr)])
         emb = self.emb
         for key in feats:
             emb[key] -= dh
         self.bias -= dh
-        for word, n in ups:
-            out[word] -= hp * n
 
-    def hidden(self, ctx, vocab, classes=None):
-        """Контекст -> (ключи признаков, скрытое состояние полями)."""
-        feats = self._feats(ctx, vocab, classes)
-        return feats, self._activate(self._sum(feats)[0])[0]
+    def _step_output(self, ups, hp) -> None:
+        """Шаг выходных векторов: U_w −= h·n_w (n — квантованный градиент; нулевой пропускается)."""
+        out = self.out
+        for word, n in ups:
+            if n:
+                out[word] = self.orow(word) - hp * n
+                self.touched.add(word)
+
+    def suggest(self, ctx, vocab, classes=None, limit: int = 40, extra=()) -> List[int]:
+        """СВОИ слова: топ продолжений по выходным векторам всей модели (suggest.py), затем extra."""
+        return suggest(self, ctx, vocab, classes, limit, extra)
 
     def view(self, ctx, words, vocab, classes=None) -> View:
         """Вероятности слов после контекста: softmax по словам ∪ «остальное» (масса по частоте)."""

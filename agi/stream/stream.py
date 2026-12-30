@@ -285,8 +285,9 @@ class Stream(ViewLines):
             nview = None
             if self.nshare > 0.01:
                 syms.update(self.vocab.top(12))     # кора может назвать и частое слово
-                nview = self.neuro.view((ctx + ids)[-self.neuro.span:], list(syms), self.vocab,
-                                    self.classes)
+                cctx = (ctx + ids)[-self.neuro.span:]
+                syms.update(self.neuro.suggest(cctx, self.vocab, self.classes, self.config.neuro.cands))   # свои слова (этап 489)
+                nview = self.neuro.view(cctx, list(syms), self.vocab, self.classes)
             best = None
             for sym in syms:
                 if sym in FORBID:

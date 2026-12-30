@@ -81,6 +81,23 @@ def unpack(value: int, d: int) -> array:
     return out
 
 
+def cols(flat, d: int) -> List[int]:
+    """Плоская таблица (строки × d полей, array('q')) -> d СТОЛБЦОВ в упакованной форме.
+
+    Столбец i — вектор из поля i каждой строки (по полю 64 бита на строку).
+    Так «строка · вектор» по всем словам сразу — d умножений столбца на скаляр
+    (suggest.py), а не по одному произведению на слово. Знаковые поля
+    приводятся к форме пакета той же поправкой на займы, что pack.
+    """
+    rows = len(flat) // d
+    sign, keep = _signbits(rows), mask(rows)
+    out = []
+    for i in range(d):
+        raw = int.from_bytes(flat[i::d].tobytes(), 'little')
+        out.append((raw - (((raw & sign) << 1) & keep)) & keep)
+    return out
+
+
 def clip(index: int) -> int:
     """Индекс таблицы в пределах (аргумент за ±32 — тангенс уже насыщен)."""
     return LIMIT if index > LIMIT else -LIMIT if index < -LIMIT else index

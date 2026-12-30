@@ -22,7 +22,9 @@ from math import log as math_log
 from typing import List, Optional, Sequence
 
 from .net import Neuro
+from .suggest import suggest
 
+OWN = 40             # своих топ-слов модели в списке обучения (этап 489; 0 — прежний список с целью)
 SMOOTH = 1e-6      # страховка от нуля при полном замере (неслышанное слово и так имеет частоту)
 
 
@@ -101,20 +103,39 @@ def losses(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int] = (),
     return out
 
 
-def cands_rest(ctx, target: int, propose, vocab):
-    """Кандидаты продолжения (предложены другими взглядами) и масса «остального»."""
+def cands_rest(ctx, target: int, propose, vocab, learn: bool = False):
+    """Кандидаты продолжения (предложены другими взглядами) и масса «остального».
+
+    При learn=True цель — всегда в списке (этап 489): прежде 41% целей были
+    вне чужих кандидатов и получали только отрицательный градиент; замер
+    (learn=False) честен — цель не подглядывается."""
     cands = list(dict.fromkeys(propose(ctx, target)))
+    if learn and target not in cands:
+        cands.append(target)
     rest = max(1e-9, 1.0 - sum(map(vocab.freq, cands)))
     return cands, rest
 
 
+def cands_mixed(net, ctx, target: int, propose, vocab, classes, own: int) -> list:
+    """Кандидаты обучения: СВОИ топ-own слов модели (трудные соперники — их она переоценивает) + чужие
+    кандидаты + цель + частые (этап 489). Без own — прежний список с целью."""
+    cands = list(propose(ctx, target)) if propose is not None else []
+    if own:
+        cands += suggest(net, ctx, vocab, classes, own, vocab.top(8), fresh=False)   # во время учёбы столбцы могут отставать
+    if target not in cands:
+        cands.append(target)                        # цель — всегда в списке обучения
+    return list(dict.fromkeys(cands))
+
+
 def learn_cands(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int], propose,
-                cache: Optional[list] = None, classes=None) -> float:
-    """Учесть номера softmax по кандидатам ∪ «остальное» (каждый предсказан ДО обновления)."""
+                cache: Optional[list] = None, classes=None, own: int = OWN) -> float:
+    """Учесть номера softmax по кандидатам ∪ «остальное» (каждый предсказан ДО обновления; цель — в списке;
+    own > 0 — в списке и свои топ-own слов модели, смотрите cands_mixed)."""
     ctx = list(lead)[-net.span:]
     total = 0.0
     for sym in ids:
-        cands, rest = cands_rest(ctx, sym, propose, vocab)
+        cands = cands_mixed(net, ctx, sym, propose, vocab, classes, own)
+        rest = max(1e-9, 1.0 - sum(map(vocab.freq, cands)))
         total += net.step_cands(ctx, sym, cands, rest, vocab, classes)
         ctx = (ctx + [sym])[-net.span:]
     return total

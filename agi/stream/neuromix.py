@@ -16,7 +16,7 @@ nshare (доля в смеси — учится по потерям: хуже с
 ростом опыта — она осталась лабораторией с честными числами.
 
 Кирпичики: _neuro_init, _neuro_propose (контекст -> кандидаты),
-_neuro_measure (оборот -> средняя потеря без учёбы), _neuro_sleep (окно
+_neuro_measure (оборот -> средняя потеря без учёбы по СВОИМ словам, доля целей в своём топе), _neuro_sleep (окно
 истории -> замер до учёбы, шаг обучения), _neuro_note, _learn_nshare,
 _neuro_line (строка «статуса»), _neuro_save/_neuro_load (файл stream.neuro).
 """
@@ -27,10 +27,12 @@ from typing import List, Optional
 from .features import HEAD_SCAN, featurize
 from .neuro import Neuro
 from .neuro import store as nstorage
+from .neuro.suggest import losses_own
 from .neuro.train import learn_cands, losses_cands
 from .weights import SURE_LOG
 
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
+OWN_MEASURE = 16     # токенов живого оборота для замера своими словами (полный словарь на токен — миллисекунды)
 
 
 class NeuroMix:
@@ -44,6 +46,7 @@ class NeuroMix:
         self.nloss: Optional[float] = None
         self.nretention: Optional[float] = None
         self.absorb_n: Optional[float] = None   # доля живой речи, предсказанной корой уверенно ДО учёбы
+        self.own_recall: Optional[float] = None  # доля целей живой речи в СВОЁМ топе Коры (этап 489)
         self.ncursor = 0
         self.nepochs = 0
 
@@ -57,18 +60,23 @@ class NeuroMix:
 
 
     def _neuro_measure(self, lead: List[int], ids: List[int]) -> Optional[float]:
-        """Живой оборот: средняя потеря Коры без учёбы (контекст — конец истории)."""
+        """Живой оборот: средняя потеря Коры без учёбы по СВОИМ кандидатам (этап 489: модель
+        называет слова сама по всему словарю — мерка её собственного предложения, а не
+        памяти счёта); заодно — доля целей, попавших в свой топ (own_recall)."""
         cfg = self.config.neuro
-        ids = ids[:cfg.measure]
+        ids = ids[:min(cfg.measure, OWN_MEASURE)]   # свой топ дороже чужого списка: оборот меряется по первым токенам
         if len(ids) < 3:
             return None
+        hits: List[bool] = []
         try:
-            each = losses_cands(self.neuro, ids, self.vocab, lead, self._neuro_propose, self.classes)
+            each = losses_own(self.neuro, ids, self.vocab, lead, self.classes, cfg.cands, hits)
         except NUMERIC:
             return None
         mean = sum(each) / len(ids)
         sure = sum(one <= SURE_LOG for one in each) / len(each)   # p >= 0,55 ДО учёбы
         self.absorb_n = sure if self.absorb_n is None else 0.9 * self.absorb_n + 0.1 * sure
+        recall = sum(hits) / len(hits)
+        self.own_recall = recall if self.own_recall is None else 0.9 * self.own_recall + 0.1 * recall
         self.nloss = mean if self.nloss is None else 0.9 * self.nloss + 0.1 * mean
         return mean
 
@@ -130,6 +138,8 @@ class NeuroMix:
             return ", кора: ещё не училась"
         loss = self.nloss
         heard = "" if self.absorb_n is None else ", речь предсказана заранее {:.0%}".format(self.absorb_n)
+        if self.own_recall is not None:
+            heard += ", свои слова покрывают {:.0%}".format(self.own_recall)
         return ", кора: шагов {}, потеря {} (перплексия {:.0f}), доля в смеси {:.0%}, слов с вектором {}{}, кругов сна {}{}".format(
             neuro.steps, "—" if loss is None else "{:.2f}".format(loss),
             pow(2.718281828, loss) if loss is not None else 0.0,

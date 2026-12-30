@@ -10,6 +10,8 @@
 (проход по токенам). Архитектура и замеры — docs/части/Поток_2.md, раздел 6ж.
 """
 from .net import Neuro
+from .full import learn_full, losses_full
+from .suggest import losses_own, suggest
 from .train import learn, learn_cands, losses, losses_cands, quick_losses
 
-__all__ = ["Neuro", "learn", "learn_cands", "losses", "losses_cands", "quick_losses"]
+__all__ = ["Neuro", "learn", "learn_cands", "losses", "losses_cands", "quick_losses", "losses_own", "losses_full", "suggest"]

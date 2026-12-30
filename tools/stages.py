@@ -342,7 +342,7 @@ STAGE_MODULES = (
     "stage474_check", "stage475_check", "stage476_check", "stage477_check",
     "stage478_check", "stage479_check", "stage480_check",
     "stage481_check", "stage482_check", "stage483_check", "stage484_check", "stage485_check",
-    "stage486_check", "stage487_check", "stage488_check",   # 486 пропущен сессией 276 — добавлен сессией 278
+    "stage486_check", "stage487_check", "stage488_check", "stage489_check",   # 486 пропущен сессией 276 — добавлен сессией 278
 )
 
 

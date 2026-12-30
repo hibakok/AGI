@@ -9,6 +9,8 @@
 продолжение, словарь и частоты только по опыту). Кора учится ЖИВЫМ путём
 (softmax по кандидатам счёта и весов ∪ «остальное», как в программе) и
 лабораторным (сэмплированный softmax); печатаются обе перплексии и скорость.
+Этап 489: дополнительно «кора-свои» — потеря по СОБСТВЕННЫМ словам модели (топ по
+выходным векторам всего словаря) и доля целей, покрытых этим топом.
 
 Запуск: python scripts/bench_scale.py [--sizes 300000,1000000] [--origins 1]
                                       [--held 600] [--d 64] [--lr 0.3] [--no-sample]
@@ -31,7 +33,7 @@ from agi.stream.config import DEFAULT  # noqa: E402
 from agi.stream.features import featurize  # noqa: E402
 from agi.stream.neuro import Neuro  # noqa: E402
 from agi.stream.neuro import learn as neuro_learn  # noqa: E402
-from agi.stream.neuro import learn_cands, losses, losses_cands  # noqa: E402
+from agi.stream.neuro import learn_cands, losses, losses_cands, losses_own  # noqa: E402
 from agi.stream.neuro.net import SPAN  # noqa: E402
 from agi.stream.neuromix import _cap  # noqa: E402
 from agi.stream.tokens import tokenize  # noqa: E402
@@ -61,8 +63,8 @@ def main() -> None:
     words = tokenize(corpus())
     starts = origins_of(len(words), max(sizes), args.held, args.origins)
     print("токенов {}, начал {}, экзамен {}, d {}, lr {}".format(len(words), len(starts), args.held, args.d, args.lr))
-    print("{:<9}{:>9}{:>9}{:>9}{:>12}{:>11}{:>9}{:>11}{:>9}".format(
-        "опыт", "частота", "счёт", "веса", "кора-живая", "трое-жив.", "т/с жив", "кора-лабор.", "т/с лаб"))
+    print("{:<9}{:>9}{:>9}{:>9}{:>12}{:>11}{:>9}{:>11}{:>11}{:>11}{:>8}".format(
+        "опыт", "частота", "счёт", "веса", "кора-живая", "трое-жив.", "т/с жив", "кора-лабор.", "кора-свои", "трое-свои", "покрыт"))
     for start in starts:
         for size in sizes:
             vocab, train, held = vocab_from(DEFAULT, words[start - size:start], words[start:start + args.held])
@@ -88,6 +90,10 @@ def main() -> None:
             live = losses_cands(net, held, vocab, train[-SPAN:], propose, classes)
             three = [-math.log((math.exp(-a) + math.exp(-b) + math.exp(-c)) / 3 + 1e-300)
                      for a, b, c in zip(count, weights, live)]
+            hits = []
+            own = losses_own(net, held, vocab, train[-SPAN:], classes, DEFAULT.neuro.cands, hits)   # этап 489: свои слова
+            three_own = [-math.log((math.exp(-a) + math.exp(-b) + math.exp(-c)) / 3 + 1e-300)
+                         for a, b, c in zip(count, weights, own)]
             lab, speed_lab = 0.0, 0.0
             if not args.no_sample:
                 twin = Neuro(args.d, args.lr, DEFAULT.neuro.dev_max, rows=DEFAULT.neuro.rows, drop=DEFAULT.neuro.drop)
@@ -97,8 +103,9 @@ def main() -> None:
                 lab = ppl(losses(twin, held, vocab, train[-SPAN:], classes))
             mark("кора-лабораторная")
             print("  фазы:", ", ".join(marks), flush=True)
-            print("{:<9}{:>9.0f}{:>9.0f}{:>9.0f}{:>12.0f}{:>11.0f}{:>9.0f}{:>11.0f}{:>9.0f}".format(
-                size, ppl(base), ppl(count), ppl(weights), ppl(live), ppl(three), size / spent, lab, speed_lab), flush=True)
+            print("{:<9}{:>9.0f}{:>9.0f}{:>9.0f}{:>12.0f}{:>11.0f}{:>9.0f}{:>11.0f}{:>11.0f}{:>11.0f}{:>8.0%}".format(
+                size, ppl(base), ppl(count), ppl(weights), ppl(live), ppl(three), size / spent, lab,
+                ppl(own), ppl(three_own), sum(hits) / max(1, len(hits))), flush=True)
 
 
 if __name__ == "__main__":
