@@ -49,6 +49,7 @@ from .relationlisten import Relations
 from .roleparse import QUESTION_WORDS
 from .askforms import Turns
 from .absorb import PredictStore
+from .apprenticestore import ApprenticeStore
 from .absorbtwin import TwinStore
 from .sandbox import Sandbox
 from .scripts import Scripts
@@ -234,6 +235,9 @@ class AppState:
         # перечитывается каждый оборот (письменности порядка нет).
         self.absorb = (PredictStore() if ram
                       else PredictStore(path=paths.absorb_path()))
+        # Склад ученика (этап 490): Поток сверяется с учителем по видам.
+        self.apprentice = (ApprenticeStore() if ram
+                           else ApprenticeStore(path=paths.apprentice_path()))
         # Склад поглощаемости: дословные воспроизведения ответов
         # ветвей порождением из нейро-основы в data/twin.json
         # (этап 275, столп «Поглощение порождением» — шаг 1 «двойник

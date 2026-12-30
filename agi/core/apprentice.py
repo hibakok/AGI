@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""Ученик в цикле: Поток предлагает ответ ДО учителя и сверяется ПОСЛЕ (этап 490).
+
+ДИАГНОЗ ПО КОДУ (сессия 281): петля поглощения «ученик повторяет
+учителя → забирает работу» построена в проекте дважды — для старой
+цепной модели себя (двойник, absorbtwin, этапы 275–299) и ни разу для
+Потока, модели, объявленной главным фронтом. Поток — ветвь №46 из 46:
+отвечает, лишь когда всё молчит, и ни один оборот не был измерен как
+ЕГО работа. Поэтому прогресс главного фронта (перплексия на чужом
+тексте) не менял поведение программы.
+
+ЛЕКАРСТВО: Поток встаёт учеником в ту же петль — тот же шов оборота
+(console/repl.turn), тот же вид ответа, те же правила честности:
+- propose: ДО мышления Поток предлагает ответ на фразу (порождение по
+  живому контексту) — без команд, на каждом обороте свободной речи;
+- audit: ПОСЛЕ ответа учителя (рукописного мышления) предложение
+  сверяется с ответом ДОСЛОВНО (нормализованные слова) по ВИДУ ответа;
+  склад копит дословные, всего и попадания первого слова;
+- готовый вид (склад: доля ≥ 0,75 за ≥ 3 ответов) и дословное уверенное
+  предложение — ответ отдаётся ПОТОКУ (причина «поглощение потоком»,
+  свой вид в статистике методов). Двойник стоит раньше: его претензии
+  прежние, ученик берёт лишь то, чего двойник не взял.
+Правила честности (как у двойника): учителем всегда остаётся ответ
+рукописного мышления (анти-самоэхо); «запасной» и «прочее» ученику не
+принадлежат (незнание — работа ветви потока, не поглощение); авария
+модели не рвёт диалог — оборот просто остаётся несверенным.
+Кирпичики (вход → выход → функция):
+- words(text) → [слово] — нормализация сверки: lowercase, буквы и цифры;
+- propose(phrase, state) → (слова, вероятности, был ли конец) / None —
+  предложение ученика ДО учителя;
+- audit(state, kind, proposal, teacher_reply) → (текст, причина,
+  уверенность) / None — сверка со складом и (готовому виду) передача;
+- status_line(state) → str — честная строка «статуса» (пусто — мер нет).
+Модуль знает Поток (через streammind) и склад ученика; ни про консоль,
+ни про печать, ни про пути хранения он не знает.
+"""
+from __future__ import annotations
+
+import re
+from typing import List, Optional, Tuple
+
+from . import streammind
+from .apprenticestore import ApprenticeStore  # noqa: F401 — сборка состояния (state.py)
+
+REASON = "поглощение потоком"
+NOT_MINE = ("", "прочее", "запасной")   # виды, которые ученику не передаются
+SURE_FLOOR = streammind.MIN_PROB   # нижняя вероятность слова предложения (та же валюта, что у ветви потока)
+SHOWN = 6           # сколько видов называет строка «статуса»
+_WORD = re.compile(r"\w+", re.UNICODE)
+
+Proposal = Tuple[List[str], List[float], bool]
+
+
+def words(text: str) -> List[str]:
+    """Слова текста для сверки: lowercase, только буквы и цифры (знаки не в счёт)."""
+    return _WORD.findall(text.lower())
+
+
+def propose(phrase: str, state) -> Optional[Proposal]:
+    """Предложение ученика ДО учителя: (слова, вероятности, был ли конец) / None.
+
+    None — опыта нет или модель дала аварию (обороты без сверки честны:
+    не предложил — не считается). Слова — токены Потока (знаки при словах).
+    """
+    stream = state.stream
+    if not stream.ready():
+        return None
+    try:
+        found = stream.forecast(stream.context(phrase))
+    except (FloatingPointError, OverflowError, ZeroDivisionError,
+            ValueError, MemoryError):
+        return None
+    if found is None:
+        return None
+    ids, probs, ended = found
+    named = [stream.vocab.word_of(one) for one in ids]
+    named = [one for one in named if one is not None]
+    return named, list(probs), bool(ended)
+
+
+def _sure(probs: List[float]) -> bool:
+    """Уверенно ли предложение: каждое слово выше нижнего порога (валюта ветви потока)."""
+    return bool(probs) and min(probs) >= SURE_FLOOR
+
+
+def _plain(mine: List[str]) -> bool:
+    """Не вырождено ли предложение (одно слово много раз подряд — не ответ)."""
+    return not (len(mine) >= 3 and len(set(mine)) == 1)
+
+
+def audit(state, kind: str, proposal: Optional[Proposal],
+          teacher_reply: str) -> Optional[Tuple[str, str, str]]:
+    """Сверка ученика с учителем и (готовому виду) передача работы.
+
+    Возвращает (текст, причина, уверенность), если вид готов, предложение
+    дословно совпадает с ответом учителя и модель уверена; иначе None.
+    Склад учитывается всегда, когда есть что сверять.
+    """
+    teacher = words(teacher_reply)
+    if proposal is None or not teacher or kind in NOT_MINE:
+        return None
+    tokens, probs, ended = proposal
+    mine = words(" ".join(tokens))   # сверка — словами, звучание — токенами (знаки при словах)
+    store = state.apprentice
+    exact = bool(mine) and mine == teacher and _plain(mine)
+    first = bool(mine) and bool(teacher) and mine[0] == teacher[0]
+    led = exact and ended and store.ready(kind) and _sure(probs)
+    store.note(kind, exact, first, led)
+    if not led:
+        return None
+    return _voice(tokens, probs, kind, store)
+
+
+def _voice(tokens: List[str], probs: List[float], kind: str,
+           store: ApprenticeStore) -> Tuple[str, str, str]:
+    """Звучание передачи: текст ученика (его токены со знаками), причина, уверенность."""
+    text = streammind.speak(tokens)
+    sure = sum(probs) / len(probs)
+    row = store.row(kind)
+    reason = "{}: вид «{}» — дословно {} из {} (уверенность {:.0%}; выучено из опыта)".format(
+        REASON, kind, row["exact"], row["totals"], sure)
+    return (text[:1].upper() + text[1:],
+            reason,
+            "скорее уверен" if sure >= streammind.SURE_PROB else "не уверен")
+
+
+def _turns(count: int) -> str:
+    """Склонение: 1 оборот, 2 оборота, 5 оборотов."""
+    if count % 10 == 1 and count % 100 != 11:
+        return "оборот"
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return "оборота"
+    return "оборотов"
+
+
+def status_line(state) -> str:
+    """Честная строка «статуса»: сверено, дословно, по видам, что ведёт сам."""
+    store = state.apprentice
+    total = store.totals()
+    if not total:
+        return ""
+    parts = ["{} {}/{}".format(kind, store.row(kind)["exact"],
+                               store.row(kind)["totals"])
+             for kind in store.kinds()[:SHOWN]]
+    line = "сверено {} {}, дословно {} ({:.0%}); по видам: {}".format(
+        total, _turns(total), store.exact(), store.exact() / total,
+        ", ".join(parts))
+    leading = store.leading()
+    return line + ("; ведёт сам: " + ", ".join(leading) if leading else "")

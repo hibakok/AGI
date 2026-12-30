@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from typing import List
 
-from ..core import (absorb, absorbtwin, filefeed, mount, reliability,
+from ..core import (absorb, absorbtwin, apprentice, filefeed, mount, reliability,
                     router, triples)
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
@@ -205,6 +205,10 @@ def cmd_status(args: str, state: AppState) -> str:
         *(
             ["— {}".format(absorb.status_line(state.absorb, state))]
             if absorb.status_line(state.absorb, state) else []
+        ),
+        *(
+            ["— ученик (Поток): {}".format(apprentice.status_line(state))]
+            if apprentice.status_line(state) else []
         ),
         # Этап 275 (столп «Поглощение порождением», шаг 1 — ДВОЙНИК
         # ВЕТВИ): тихая сверка порождения из нейро-основы с работой

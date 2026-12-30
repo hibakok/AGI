@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .console import commands, history, learn, remind, repl, ui
-from .core import (filefeed, identity, review, slowmap, streammind,
+from .core import (filefeed, identity, review, school, slowmap, streammind,
                    unknownvalue)
 from .core.state import AppState
 
@@ -156,6 +156,11 @@ def run() -> None:
     # часами; баннер молчит — новостей нет.
     slowmap.timed("поток при старте", state,
                   lambda: streammind.startup(state, frozenset(commands.INDEX)))
+    # Этап 491 (ночная школа): опыт без человека — программа сама ставит
+    # вопросы по своим знаниям, рукописной ум отвечает, и пары «вопрос →
+    # ответ» слышит только Поток: ученик отвечает на первый живой вопрос
+    # с первого раза. Тихая учёба (доли секунды), меряется часами.
+    slowmap.timed("ночная школа при старте", state, lambda: school.lesson(state))
     # Гигиена слепых зон (этап 13): знания могли появиться вне диалога —
     # файлы данных правили вручную, принесли из старой версии или положили
     # файлом опыта. Зоны, на которые теперь есть ответ, закрываются сами

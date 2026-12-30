@@ -77,6 +77,9 @@ class Stream(ViewLines):
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
         self._rehearse_init()                      # резервуар репетиции — пожизненная память сна (этап 488)
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
+        self.cshare = 0.0                          # доля взгляда повтора (учится в школе, этап 491)
+        self.copyable = {}                         # копируемость слов (номер -> 0..1), учится в школе
+        self.copygate = {}                         # вентиль «когда копировать» (пара слов -> 0..1), учится в школе
         self.wloss: Optional[float] = None         # потеря весов на окне сна
         self.wcursor = 0                           # курсор замера удержания счёта по истории (ходит кругами)
         self.wepochs = 0                           # полных кругов замера удержания
@@ -111,6 +114,18 @@ class Stream(ViewLines):
         self._remember_episodes(user_text, agent_text)   # быстрая память: один раз услышал — помню
         return self._hear(ids, every=1)
 
+    def school(self, user_text: str, agent_text: str) -> None:
+        """Школьная пара «самовопрос → ответ учителя»: опыт БЕЗ замера и БЕЗ эпизодов (этап 491).
+
+        Пара пишет в модель только опыт счёта и очередь весов: живые меры
+        (потеря, поглощение) и эпизодическая память её не видят — урок
+        не притворяется живой репликой.
+        """
+        ids = [USER_ID] + self.vocab.encode(user_text) + [END_ID, AGENT_ID] \
+            + self.vocab.encode(agent_text) + [END_ID]
+        cut = ids.index(END_ID)          # вопрос — до конца реплики, ответ — после знака Агни
+        self._copy_learn(ids[1:cut], ids[cut + 2:-1], ids[:cut + 2][-self.config.order:])
+        self._hear(ids, every=0)
     def text(self, material: str) -> List[float]:
         """Услышать материал (файл, книга): счёт без замера — быстро и целиком."""
         self._hear([FILE_ID] + self.vocab.encode(material), every=0)
@@ -282,6 +297,7 @@ class Stream(ViewLines):
                 syms.update(view.probs)
             if dview is not None:
                 syms.update(dview.probs)
+            cdist = self._copy_probs(ctx)   # взгляд повтора (этап 491; None — доля мала)
             nview = None
             if self.nshare > 0.01:
                 syms.update(self.vocab.top(12))     # кора может назвать и частое слово
@@ -302,6 +318,8 @@ class Stream(ViewLines):
                     prob = prob * (1.0 - self.dshare) + self.dshare * dview.p_of(sym)
                 if nview is not None:
                     prob = prob * (1.0 - self.nshare) + self.nshare * nview.p_of(sym)
+                if cdist is not None:   # этап 491: взгляд повтора — слова вопроса как кандидаты ответа
+                    prob = self._copy_mix(prob, sym, cdist, ctx + ids)
                 if best is None or prob > best[1]:
                     best = (sym, prob)
             if best is None or best[1] < SURE_FLOOR:
@@ -372,7 +390,9 @@ class Stream(ViewLines):
                         "dcursor": self.dcursor, "depochs": self.depochs,
                         "dloss": self.dloss, "dretention": self.dretention,
                         "nshare": self.nshare, "ncursor": self.ncursor, "nepochs": self.nepochs,
-                        "nloss": self.nloss, "nretention": self.nretention,
+                        "nloss": self.nloss, "nretention": self.nretention, "cshare": self.cshare,
+                        "copyable": {str(k): v for k, v in self.copyable.items()},
+                        "copygate": {"{},{}".format(*k): v for k, v in self.copygate.items()},
                         "wqueue": len(self.wqueue), "memory": self._episodes_json()},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
@@ -432,6 +452,10 @@ class Stream(ViewLines):
         self.nepochs = int(data.get("nepochs", 0))
         self.nloss = data.get("nloss")
         self.nretention = data.get("nretention")
+        self.cshare = float(data.get("cshare", 0.0))
+        self.copyable = {int(k): float(v) for k, v in data.get("copyable", {}).items()}
+        self.copygate = {tuple(int(x) for x in k.split(",")): float(v)
+                         for k, v in data.get("copygate", {}).items()}
         self._neuro_load()
         self._rehearse_load()
         try:

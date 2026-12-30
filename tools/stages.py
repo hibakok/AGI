@@ -343,6 +343,8 @@ STAGE_MODULES = (
     "stage478_check", "stage479_check", "stage480_check",
     "stage481_check", "stage482_check", "stage483_check", "stage484_check", "stage485_check",
     "stage486_check", "stage487_check", "stage488_check", "stage489_check",   # 486 пропущен сессией 276 — добавлен сессией 278
+    "stage490_check",   # этап 490: ученик в цикле (сессия 281)
+    "stage491_check",   # этап 491: ночная школа и взгляд повтора (сессия 281)
 )
 
 

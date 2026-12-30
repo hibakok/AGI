@@ -45,7 +45,7 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import (absorbtwin, answerkind, anaphora, embedspeak,
+from ..core import (absorbtwin, answerkind, anaphora, apprentice, embedspeak,
                     filefeed, forge_feed, mind, slowmap, streammind)
 from ..core.state import AppState
 from . import branch_command, commands, learn, reader, remind, route, ui  # route — 288, branch_command — 291
@@ -209,6 +209,9 @@ def turn(text: str, state: AppState):
         # предметом разговора не живёт (нить остаётся на том, кто
         # представил класс), единичные местоимения пишутся как раньше.
         anaphora.note(text, state, resolved)
+        # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
+        proposal = slowmap.timed("ученик", state,
+                                 lambda: apprentice.propose(text, state))
         # Этап 233 (столп «Ученик мышления», ревизия 37 разбора):
         # реплика пришла — ДО мышления читается ИСХОД прошлого
         # ответа на неё: повтор фразы, чей прошлый ответ нёс догадку
@@ -243,6 +246,7 @@ def turn(text: str, state: AppState):
         # честно называет, КАК понято («он» — это «кит»: предмет
         # разговора): команда «почему» объясняет понимание местаиме-
         # ния, ответ мышления уже называет предмет своими словами.
+        teacher = reply   # этап 490: ответ учителя до чужих передач
         if resolved is not None:
             reason += anaphora.reason_note(resolved[1], resolved[2])
         # Этап 233 (продолжение): ответ построен — склад помнит, какой
@@ -320,6 +324,14 @@ def turn(text: str, state: AppState):
         # ВСЕМИ строками ответа со ЗНАКОМ КОНЦА ВИДА (kind — ветвь,
         # которой принадлежит ответ; поглощённый ответ учится
         # идентичностью своей ветви — двойник мерит виды ветвей).
+        # Этап 490: сверка предложения ученика с учителем по виду; готовый
+        # вид отдаётся Потоку, если его не взял двойник (его претензии прежние).
+        own = slowmap.timed("сверка ученика", state,
+                            lambda: apprentice.audit(state, kind, proposal, teacher))
+        if taken is None and own is not None:
+            reply, reason, confidence = own
+            state.outcome.note(text, answerkind.kind(reason),
+                               embedspeak.carried(reply))
         slowmap.timed("модель себя", state,
                       lambda: state.embed.own.done(reply, selfguess, kind))
         # Этап 302 (столп «Порождение смыслом»): собственный ответ —
