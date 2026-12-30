@@ -20,6 +20,7 @@ from array import array
 
 from .jit import Kernel, Machine
 from .kernels import B1, B2, Kernels
+from .kernels_norm import RefNorm, norm_selftest
 
 TOL = 2e-4          # допуск: относительная ошибка float32 против Python (float64)
 
@@ -95,7 +96,7 @@ def r_adam(w: array, m: array, v: array, g: array, n: int, alpha: float, eps: fl
         w[i] -= alpha * m[i] / (math.sqrt(v[i]) + eps)
 
 
-class Ref:
+class Ref(RefNorm):
     """Мотор на чистом Python (запасной путь): те же методы, что у Kernels, с шириной при вызове."""
 
     def __init__(self) -> None:
@@ -324,6 +325,7 @@ def selftest(k: Kernels, ref: Ref | None = None) -> list[str]:
         if src[i] <= 0:
             g2[i] = 0.0
     chk("relu_mask", g1, g2)
+    bad += norm_selftest(k)          # этап 498: ядра RMS-нормы
     return bad
 
 
@@ -353,7 +355,7 @@ def build() -> tuple[Kernels | Ref, list[str]]:
         k = avx.upgrade(k, _MACHINE)
         for name in ("matvec", "rank1", "rmatvec", "gather_add", "gather_put", "gather_matvec", "rmatvec_gather",
                      "adam_dense", "adam_rank1", "expsum", "maxv", "mulv", "addv", "relu", "relu_mask",
-                     "block_matvec", "block_rmatvec", "block_rank1"):
+                     "block_matvec", "block_rmatvec", "block_rank1", "rmsnorm", "rmsnorm_bwd"):
             k.__dict__[name] = _shared(getattr(k, name), name)
         return k, []
     except Exception as exc:                        # noqa: BLE001 — любая поломка выключает Мотор

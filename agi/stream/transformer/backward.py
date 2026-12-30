@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+"""ГЛУБОКИЙ ПОТОК: обратное распространение и шаг Адама (этап 498; примесь модели).
+
+Кирпичик: вход — модель после loss(ids) (сохранены входы всех норм, ключи,
+запросы, веса внимания и вероятности с вычетом цели); выход — градиенты всех
+весов (словарь g) и, после apply, — обновлённые веса; функция — провести
+градиент потери от выхода словаря через все блоки к вложениям и сделать один
+шаг Адама по каждому весу.
+
+Порядок (для каждого блока от последнего к первому):
+  выход: dU = (p − y)ᵀ·[норма; 1];  d[норма; 1] = (p − y)·U;  норма → dX;
+  блок (x_after = x_before + f(norm(x_before)) — градиент по x_before есть
+  ПРЯМОЙ путь (dX после блока) ПЛЮС путь через блок; оба складываются в dX):
+         смесь:  dW2 = dXᵀ·Fr;  dF = W2ᵀ·dX;  маска relu;  dW1 = dFᵀ·n2;
+                 dn2 = W1ᵀ·dF;  норма → dR;  dX += dR;
+         внимание:  dWo = dXᵀ·Out;  dOut = Woᵀ·dX;  окно (слои attnk.bwd — dq, dk,
+                 dv по каждому запросу);  dWq = dQᵀ·n1;  dn1 = Wqᵀ·dQ + Wkvᵀ·dKV;
+                 норма → dR;  dX += dR;
+  конец: dE[слово_t] = dX_t (копия — dE);  dP[t] = dX_t (позиция t — только своя строка).
+"""
+from __future__ import annotations
+
+import math
+
+from .view import PADROW, View
+
+
+class TowerBackward:
+    """Обратный ход и учёба Глубокого Потока (методы подмешаны к Tower)."""
+
+    def backward(self) -> None:
+        """Градиенты потери последнего loss(ids) по всем весам (в словарь g)."""
+        cfg, d, dff, H, T, rows = self.cfg, self.cfg.d, self.cfg.dff, self.cfg.heads, self.T, self.rows
+        p, g = self.p, self.g
+        for name in g:
+            g[name][:] = self._zg[name]
+        self.dXF[:] = self._zb["dXF"]
+        for t in range(T):                                   # потеря — среднее по позициям: источник градиента делится на T
+            self._mulv(View(self.PROB, t * rows), self.live, 1.0 / T)
+        self._rmv_u(p["U"], self.PROB, self.dXF, rows, T)
+        self._rk_u(g["U"], self.PROB, self.XF, rows, T)
+        self._nbwd_f(self.resf, p["Gf"], self.dXF, self.dX, g["Gf"], T, cfg.norm_eps)
+        kv0, pw = PADROW * 2 * d, cfg.ctx + PADROW
+        for l in reversed(range(cfg.layers)):
+            XN, XN2, Q, OUT, KVC, PW, Fr = (self.XN[l], self.XN2[l], self.Q[l], self.OUT[l], self.KVC[l], self.PW[l], self.Fr[l])
+            for name in ("dF", "dOUT", "dXN", "dXN2"):            # временные градиенты блока — заново на каждый слой
+                getattr(self, name)[:] = self._zb[name]
+            self.dKVC[:] = self._zkvc
+            self._rk_f(g[f"{l}.W2"], self.dX, Fr, d, T)
+            self._rmv_f(p[f"{l}.W2"], self.dX, self.dF, d, T)
+            self._relu_mask(self.dF, Fr, T * dff)
+            self._rk_d(g[f"{l}.W1"], self.dF, XN2, dff, T)
+            self._rmv_d(p[f"{l}.W1"], self.dF, self.dXN2, dff, T)
+            self._nbwd(self.res2[l], p[f"{l}.G2"], self.dXN2, self.dR, g[f"{l}.G2"], T, cfg.norm_eps)
+            self._addv(self.dX, self.dR, T * d)                # остаточная связь: dX = прямой путь + путь блока
+            self._rk_d(g[f"{l}.Wo"], self.dX, OUT, d, T)
+            self._rmv_d(p[f"{l}.Wo"], self.dX, self.dOUT, d, T)
+            for t in range(T):
+                npad = self._window(t)
+                off = (PADROW - npad) * 2 * d
+                self.dQ[t * d:(t + 1) * d] = self.zerod
+                self._attn.bwd(View(KVC, off), View(PW, t * H * pw), View(self.dOUT, t * d),
+                               View(Q, t * d), View(self.dQ, t * d), View(self.dKVC, off), self.S,
+                               t + 1 + npad, npad)
+            if self.wscale_attn != 1.0:                # ядро окна (этап 495) не умножает ds на масштаб 1/sqrt(dh):
+                self._mulv(self.dQ, T * d, self.wscale_attn)   # градиенты запроса и ключей верны лишь после поправки
+                for t in range(T):                            # (множитель измеряется пробой при сборке — model.probe_scale)
+                    self._mulv(View(self.dKVC, kv0 + t * 2 * d), d, self.wscale_attn)
+            self._rk_d(g[f"{l}.Wq"], self.dQ, XN, d, T)
+            self._rmv_d(p[f"{l}.Wq"], self.dQ, self.dXN, d, T)
+            self._rk_d(g[f"{l}.Wkv"], View(self.dKVC, kv0), XN, 2 * d, T)
+            self._rmv_d(p[f"{l}.Wkv"], View(self.dKVC, kv0), self.dXN, 2 * d, T)
+            self._nbwd(self.res1[l], p[f"{l}.G1"], self.dXN, self.dR, g[f"{l}.G1"], T, cfg.norm_eps)
+            self._addv(self.dX, self.dR, T * d)                # остаточная связь: dX = прямой путь + путь блока
+        self.dE[:T * d] = self.dX[:T * d]                      # градиент вложения слова — строка своей позиции
+        g["P"][:T * d] = self.dX[:T * d]                       # вложение позиции t влияет только на позицию t
+
+    def _alpha(self) -> tuple[float, float]:
+        """Шаг и малая добавка Адама с поправкой на номер шага и разгоном."""
+        self.t += 1
+        c2 = math.sqrt(1.0 - 0.999 ** self.t)
+        warm = min(1.0, self.t / max(1, self.cfg.warmup))
+        return self.cfg.lr * warm * c2 / (1.0 - 0.9 ** self.t), self.cfg.eps * c2
+
+    def apply(self, alpha: float, eps: float) -> None:
+        """Шаг Адама по всем весам (по градиентам словаря g)."""
+        p, g = self.p, self.g
+        for name, adam in self._adam.items():
+            adam(p[name], g[name], len(g[name]), alpha, eps)
+        self._adam_e(p["E"], self.ids, self.ones, self.dE, self.T, alpha, eps)
+
+    def step(self, ids) -> float:
+        """Один шаг учёбы окном ids: вернуть потерю окна ДО шага."""
+        loss = self.loss(ids)
+        self.backward()
+        alpha, eps = self._alpha()
+        self.apply(alpha, eps)
+        return loss

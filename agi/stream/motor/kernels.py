@@ -29,6 +29,8 @@ idx — номера строк (array('q')); «собрать» (gather) — в
 - addv()(x, y, n):                      x[i] += y[i]
 - relu(src, dst, n):                    dst[i] = max(0, src[i])
 - relu_mask(g, h, n):                   g[i] = 0 там, где h[i] ≤ 0
+- rmsnorm(d, xs, ys)(x, y, g, T, eps):  RMS-норма строк блока (T строк, шаг xs → шаг ys) · g — kernels_norm.py
+- rmsnorm_bwd(d, xs, ys)(x, g, dy, dx, dg, T, eps): обратный ход нормы (dx, dg +=) — kernels_norm.py
 
 Здесь α = шаг обучения с поправкой на номер шага, ε = малая добавка с той же
 поправкой (обе считает net.py): вес ← вес − α·m/(√v + ε).
@@ -42,9 +44,10 @@ from __future__ import annotations
 from .jit import ARG, RAX, RCX, RDX, R8, R9, R10, R11, Asm, Kernel, Machine, _restore_mxcsr, _save_mxcsr
 from .kparts import B1, B2, _adam_consts, _adam_tail, _hsum, _jnz, _pro, _splat  # noqa: F401 — B1/B2 читает ref.py
 from .kernels_block import BlockKernels
+from .kernels_norm import NormKernels
 
 
-class Kernels(BlockKernels):
+class Kernels(BlockKernels, NormKernels):
     """Ядра Мотора. Ширины строк фиксируются при сборке, длины — при вызове."""
 
     def __init__(self, m: Machine) -> None:
