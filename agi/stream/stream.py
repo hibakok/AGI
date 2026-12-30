@@ -32,6 +32,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .background import Background
 from .assocmix import AssocMix
+from .attnmix import AttnMix
 from .chunkmix import HISTORY, ChunkMix, _log
 from .chunks import Chunks
 from .config import DEFAULT, PROFILE, TINY, Config
@@ -74,6 +75,7 @@ class Stream(PersistMixin, ViewLines):
         self._deep_init()
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
         self._motor_init()                          # взгляд «мотор»: сеть на машинном коде (этап 494)
+        self._attn_init()                           # взгляд «внимание»: индукционные головки по окну 64 (этап 495)
         self._rehearse_init()                      # резервуар репетиции — пожизненная память сна (этап 488)
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.cshare = 0.0                          # доля взгляда повтора (учится в школе, этап 491)
@@ -152,6 +154,7 @@ class Stream(PersistMixin, ViewLines):
         dloss = self._deep_measure(lead, ids[:W_SYNC]) if every > 0 else None   # глубина: замер без учёбы (до 512 токенов)
         nloss = self._neuro_measure(lead, ids) if every > 0 else None   # кора: замер без учёбы (первые measure токенов)
         mloss = self._motor_measure(lead, ids) if every > 0 else None   # мотор: замер по полному словарю без учёбы
+        aloss = self._attn_measure(lead, ids) if every > 0 else None    # внимание: замер по полному словарю без учёбы (этап 495)
         loss = self.counter.learn(ids, measure=every > 0, every=every)
         if wloss is not None:
             self._learn_wshare(wloss, loss / len(ids))   # доля весов учится и на живой речи
@@ -163,6 +166,8 @@ class Stream(PersistMixin, ViewLines):
                 self._learn_nshare(nloss, min(loss / len(ids), wloss))
             if mloss is not None:
                 self._learn_mshare(mloss, min(loss / len(ids), wloss))
+            if aloss is not None:
+                self._learn_ashare(aloss, min(loss / len(ids), wloss))
         self._chunk(ids)
         spent = time.monotonic() - began
         self.steps += 1
@@ -250,6 +255,7 @@ class Stream(PersistMixin, ViewLines):
             self.classes.rebuild(self.vocab, self.counter, self.history)   # этап 487: и предсказатель классов
             self.weights.stale()
             self._motor_feed()                      # мотор: таблица соперников по выросшему словарю
+            self._attn_feed()                       # внимание: та же таблица (этап 495)
         if self.background_steps % GROW_EVERY == 0:
             born = 0
             for _ in range(4):                    # раунды: кусок из кусков рождается вслед за кусками
@@ -274,6 +280,8 @@ class Stream(PersistMixin, ViewLines):
             self._neuro_sleep(loss, wloss)    # шаг Коры: окно истории от своего курсора
         if self.background_steps % self.config.motor.every == 0:
             self._motor_sleep(loss, wloss)    # шаг Мотора: окно истории от своего курсора
+        if self.background_steps % self.config.attn.every == 0:
+            self._attn_sleep(loss, wloss)      # шаг Внимания: окно истории от своего курсора (этап 495)
         self.dirty = True
         budget = self.config.nodes
         if self.counter.nodes() > budget:
@@ -319,6 +327,7 @@ class Stream(PersistMixin, ViewLines):
                 syms.update(self.neuro.suggest(cctx, self.vocab, self.classes, self.config.neuro.cands))   # свои слова (этап 489)
                 nview = self.neuro.view(cctx, list(syms), self.vocab, self.classes)
             mview = self._motor_view(ctx + ids, syms) if self.mshare > 0.01 else {}   # взгляд «мотор» (этап 494)
+            aview = self._attn_view(ctx + ids, syms) if self.ashare > 0.01 else {}   # взгляд «внимание» (этап 495)
             best = None
             for sym in syms:
                 if sym in FORBID:
@@ -335,6 +344,8 @@ class Stream(PersistMixin, ViewLines):
                     prob = prob * (1.0 - self.nshare) + self.nshare * nview.p_of(sym)
                 if mview:
                     prob = prob * (1.0 - self.mshare) + self.mshare * mview.get(sym, 0.0)
+                if aview:
+                    prob = prob * (1.0 - self.ashare) + self.ashare * aview.get(sym, 0.0)
                 if cdist is not None:   # этап 491: взгляд повтора — слова вопроса как кандидаты ответа
                     prob = self._copy_mix(prob, sym, cdist, ctx + ids)
                 if aspread is not None:   # этап 492: слово фразы тянет свой ответ с любого расстояния

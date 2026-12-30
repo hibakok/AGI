@@ -66,6 +66,26 @@ def r_gather_add(dst: array, t: array, idx: array, d: int) -> None:
             dst[i] += t[k * d + i]
 
 
+def r_block_matvec(w: array, x: array, y: array, rows: int, cols: int, blocks: int) -> None:
+    for j in range(blocks):
+        for r in range(rows):
+            y[j * rows + r] = sum(w[r * cols + i] * x[j * cols + i] for i in range(cols))
+
+
+def r_block_rmatvec(w: array, a: array, y: array, rows: int, cols: int, blocks: int) -> None:
+    for j in range(blocks):
+        for r in range(rows):
+            for i in range(cols):
+                y[j * cols + i] += a[j * rows + r] * w[r * cols + i]
+
+
+def r_block_rank1(w: array, a: array, x: array, rows: int, cols: int, blocks: int) -> None:
+    for j in range(blocks):
+        for r in range(rows):
+            for i in range(cols):
+                w[r * cols + i] += a[j * rows + r] * x[j * cols + i]
+
+
 def r_adam(w: array, m: array, v: array, g: array, n: int, alpha: float, eps: float) -> None:
     for i in range(n):
         m[i] = B1 * m[i] + (1 - B1) * g[i]
@@ -87,6 +107,15 @@ class Ref:
 
     def rmatvec(self, cols: int):
         return lambda w, a, y, rows: r_rmatvec(w, a, y, rows, cols)
+
+    def block_matvec(self, cols: int):
+        return lambda w, x, y, rows, blocks: r_block_matvec(w, x, y, rows, cols, blocks)
+
+    def block_rmatvec(self, cols: int):
+        return lambda w, a, y, rows, blocks: r_block_rmatvec(w, a, y, rows, cols, blocks)
+
+    def block_rank1(self, cols: int):
+        return lambda w, a, x, rows, blocks: r_block_rank1(w, a, x, rows, cols, blocks)
 
     def gather_add(self, d: int):
         return r_gather_add
@@ -205,6 +234,19 @@ def selftest(k: Kernels, ref: Ref | None = None) -> list[str]:
     k.rmatvec(cols)(w, a, y1, rows)
     r_rmatvec(w, a, y2, rows, cols)
     chk("rmatvec", y1, y2)
+    blocks = 3
+    xb, yb1, yb2 = rnd(blocks * cols), zeros(blocks * rows), zeros(blocks * rows)
+    k.block_matvec(cols)(w, xb, yb1, rows, blocks)
+    r_block_matvec(w, xb, yb2, rows, cols, blocks)
+    chk("block_matvec", yb1, yb2)
+    ab, gb1, gb2 = rnd(blocks * rows), zeros(blocks * cols), zeros(blocks * cols)
+    k.block_rmatvec(cols)(w, ab, gb1, rows, blocks)
+    r_block_rmatvec(w, ab, gb2, rows, cols, blocks)
+    chk("block_rmatvec", gb1, gb2)
+    wb1, wb2 = array("f", w), array("f", w)
+    k.block_rank1(cols)(wb1, ab, xb, rows, blocks)
+    r_block_rank1(wb2, ab, xb, rows, cols, blocks)
+    chk("block_rank1", wb1, wb2)
     dst1 = rnd(d)
     dst2 = array("f", dst1)
     t, idx = rnd(5 * d), array("q", [4, 0, 3, 0])
@@ -306,7 +348,8 @@ def build() -> tuple[Kernels | Ref, list[str]]:
                 return Ref(), _VERDICT
         k = Kernels(_MACHINE)
         for name in ("matvec", "rank1", "rmatvec", "gather_add", "gather_put", "gather_matvec", "rmatvec_gather",
-                     "adam_dense", "adam_rank1", "expsum", "maxv", "mulv", "addv", "relu", "relu_mask"):
+                     "adam_dense", "adam_rank1", "expsum", "maxv", "mulv", "addv", "relu", "relu_mask",
+                     "block_matvec", "block_rmatvec", "block_rank1"):
             k.__dict__[name] = _shared(getattr(k, name), name)
         return k, []
     except Exception as exc:                        # noqa: BLE001 — любая поломка выключает Мотор

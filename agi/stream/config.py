@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .deep.config import DEEP_TINY, DeepConfig
+from .motor.attn import ATTN_TINY, AttnConfig
 from .motor.net import MOTOR_TINY, MotorConfig
 
 
@@ -75,6 +76,7 @@ class Config(NamedTuple):
     deep: DeepConfig = DeepConfig()   # обучаемая двоичная сеть (взгляд «глубина»)
     neuro: NeuroConfig = NeuroConfig()   # нейронный взгляд «Кора» (вложения слов)
     motor: MotorConfig = MotorConfig()   # взгляд «мотор»: сеть на машинном коде (этап 494)
+    attn: AttnConfig = AttnConfig()      # взгляд «внимание»: внимание по окну 64 на Моторе (этап 495)
 
 
 DEFAULT = Config()
@@ -82,4 +84,4 @@ DEFAULT = Config()
 TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
               w_nodes=30000, w_bits=6, m_clusters=16, rehearse_tokens=40000, w_every=64,
-              deep=DEEP_TINY, neuro=NEURO_TINY, motor=MOTOR_TINY)
+              deep=DEEP_TINY, neuro=NEURO_TINY, motor=MOTOR_TINY, attn=ATTN_TINY)

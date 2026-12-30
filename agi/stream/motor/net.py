@@ -84,7 +84,8 @@ class Motor:
         self.t = 0
         self._table = array("q", bytes(8 * cfg.table))
         self._logq = array("f", [-math.log(rows)] * rows)   # логарифм вероятности выбора соперника
-        self._ones = array("f", [1.0] * c)
+        self._one = array("f", [1.0])
+        self._i1 = array("q", [0])
         self._ident = array("q", range(rows))
         self._zero_x = zeros(self.dx)
         self._zero_h = zeros(self.uw)
@@ -208,7 +209,7 @@ class Motor:
         best = max(lc[i] - lq[cands[i]] for i in range(len(cands)))
         p = array("f", [math.exp(lc[i] - lq[cands[i]] - best) for i in range(len(cands))])
         z = math.fsum(p)
-        self._mulv(p, len(p), 1.0 / z)
+        p = array("f", [v / z for v in p])     # этап 495: масштаб в Python — mulv считает по 4 числа, а соперников 1 + negs (последний оставался без масштаба)
         return best + math.log(z) - lc[0], p
 
     def step(self, ctx: array, target: int) -> float:
@@ -244,7 +245,9 @@ class Motor:
         self._addv(self.gx, self.g2[self.hx:], self.dx)   # + прямая часть
         self._adam_u(self.U, cands, p, self.h2, nc, alpha, eps)
         self._adam_w(self.W, self.gw, h * self.dx, alpha, eps)
-        self._adam_e(self.E, ctx, self._ones, self.gx, self.cfg.ctx, alpha, eps)
+        for k in range(self.cfg.ctx):     # этап 495: градиент вложения — СВОЙ каждой позиции (прежде все получали gx[:dc] первой)
+            self._i1[0] = ctx[k]
+            self._adam_e(self.E, self._i1, self._one, self.gx[k * self.cfg.dc:(k + 1) * self.cfg.dc], 1, alpha, eps)
         return loss
 
     def state(self) -> dict:

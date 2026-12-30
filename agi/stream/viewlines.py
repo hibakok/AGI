@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from .chunkmix import ChunkMix
 from .assocmix import AssocMix
+from .attnmix import AttnMix
 from .copymix import CopyMix
 from .deepmix import DeepMix
 from .epismix import EpisMix
@@ -20,7 +21,7 @@ from .rehearsemix import RehearseMix
 from .sharemix import ShareMix
 
 
-class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix, CopyMix, AssocMix, MotorMix):
+class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix, CopyMix, AssocMix, MotorMix, AttnMix):
     """Примесь фасада: строки состояния."""
 
     def status_line(self) -> str:
@@ -36,7 +37,7 @@ class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix, Cop
                     pow(2.718281828, self.loss) if self.loss is not None else 0.0,
                     self.counter.nodes() + self.chunk_counter.nodes(), chunks,
                     self._weights_line(), self._deep_line(), self._neuro_line(),
-                    self._motor_line(), self._copy_line(), self._assoc_line()))
+                    self._motor_line(), self._attn_line(), self._copy_line(), self._assoc_line()))
 
     def _weights_line(self) -> str:
         """Часть строки состояния об обучаемом взглядe: клетки, потеря, доля, классы."""
