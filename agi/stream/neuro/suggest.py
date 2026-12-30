@@ -117,9 +117,13 @@ def exact(harr, flat, d: int, at: int) -> float:
 
 
 def suggest(net, ctx, vocab, classes=None, limit: int = 40, extra: Sequence[int] = (),
-             fresh: bool = True) -> List[int]:
+             fresh: bool = True, carry: bool = False) -> List[int]:
     """Слова-кандидаты продолжения: топ limit по логиту «частота + U_w·h» по всему словарю, затем extra
-    (fresh=False — столбцы могут отставать на EVERY шагов: так дешевле во время учёбы)."""
+    (fresh=False — столбцы могут отставать на EVERY шагов: так дешевле во время учёбы).
+    Память состояния (этап 493): carry=True — по несомому состоянию коры (внутри прохода
+    учёбы), иначе прогревается самим контекстом — ответ зависит только от ctx."""
+    if not carry:
+        net.warm(ctx, vocab, classes)
     words, cols, priors, flat, _, _ = matrix(net, vocab, fresh=fresh)
     feats = net._feats(ctx, vocab, classes)
     harr = net._activate(net._sum(feats)[0])[0]
@@ -132,19 +136,22 @@ def suggest(net, ctx, vocab, classes=None, limit: int = 40, extra: Sequence[int]
 
 
 def losses_own(net, ids: Sequence[int], vocab, lead: Sequence[int] = (), classes=None,
-               limit: int = 40, hits: Optional[List[bool]] = None) -> List[float]:
+               limit: int = 40, hits: Optional[List[bool]] = None, carry: bool = False) -> List[float]:
     """Потеря каждого номера по «своим» кандидатам ∪ «остальное» (без учёбы; цель не подглядывается).
 
     hits — необязательный список: в него пишется, была ли цель в своём топе
     (покрытие собственного предложения модели). Честная потеря по всему
     словарю — full.losses_full; эта — для сравнения со старой меркой по
-    чужим кандидатам (train.losses_cands).
+    чужим кандидатам (train.losses_cands). carry — продолжить память состояния
+    коры (иначе она прогревается на предыстории lead; этап 493).
     """
+    if not carry:
+        net.warm(lead, vocab, classes)
     ctx = list(lead)[-net.span:]
     keep = vocab.top(TOP_KEEP)
     out: List[float] = []
     for sym in ids:
-        own = suggest(net, ctx, vocab, classes, limit, keep)
+        own = suggest(net, ctx, vocab, classes, limit, keep, carry=carry)
         if hits is not None:
             hits.append(sym in own)
         rest = max(1e-9, 1.0 - sum(map(vocab.freq, own)))

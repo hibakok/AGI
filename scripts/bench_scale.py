@@ -82,7 +82,8 @@ def main() -> None:
             model.learn(train, vocab, classes)
             mark("учитель")
             propose = proposer(counter, model, vocab, classes, DEFAULT.neuro.cands)
-            net = Neuro(args.d, args.lr, DEFAULT.neuro.dev_max, rows=DEFAULT.neuro.rows, drop=DEFAULT.neuro.drop)
+            net = Neuro(args.d, args.lr, DEFAULT.neuro.dev_max, rows=DEFAULT.neuro.rows, drop=DEFAULT.neuro.drop,
+                        memory=DEFAULT.neuro.memory, keep=DEFAULT.neuro.keep)   # память состояния — как в живой модели (этап 493)
             began = time.monotonic()
             learn_cands(net, train, vocab, train[-SPAN:], propose, classes=classes)
             spent = time.monotonic() - began
@@ -96,7 +97,8 @@ def main() -> None:
                          for a, b, c in zip(count, weights, own)]
             lab, speed_lab = 0.0, 0.0
             if not args.no_sample:
-                twin = Neuro(args.d, args.lr, DEFAULT.neuro.dev_max, rows=DEFAULT.neuro.rows, drop=DEFAULT.neuro.drop)
+                twin = Neuro(args.d, args.lr, DEFAULT.neuro.dev_max, rows=DEFAULT.neuro.rows, drop=DEFAULT.neuro.drop,
+                             memory=DEFAULT.neuro.memory, keep=DEFAULT.neuro.keep)
                 began = time.monotonic()
                 neuro_learn(twin, train, vocab, count=DEFAULT.neuro.negatives, classes=classes)
                 speed_lab = size / (time.monotonic() - began)

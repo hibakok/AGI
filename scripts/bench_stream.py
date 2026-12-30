@@ -118,7 +118,8 @@ def cortex_losses(train: list, held: list, vocab: Vocab, cfg, epochs: int) -> tu
     """Кора (нейронный взгляд, Кора-2): эпохи по train, потеря на held по полному словарю. -> (потери, токенов/с)."""
     neuro = cfg.neuro
     _counter, classes = classes_of(train, vocab, cfg)
-    net = Neuro(neuro.d, neuro.lr, neuro.dev_max, rows=neuro.rows, drop=neuro.drop)
+    net = Neuro(neuro.d, neuro.lr, neuro.dev_max, rows=neuro.rows, drop=neuro.drop,
+                memory=neuro.memory, keep=neuro.keep)   # память состояния — как в живой модели (этап 493)
     began = time.monotonic()
     for _ in range(epochs):
         neuro_learn(net, train, vocab, count=neuro.negatives, classes=classes)

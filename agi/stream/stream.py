@@ -198,6 +198,11 @@ class Stream(PersistMixin, ViewLines):
             cut = len(self.history) - HISTORY
             self._rehearse_feed(self.history[:cut])
             del self.history[:cut]
+            self.wcursor = max(0, self.wcursor - cut)   # курсоры сна следуют за обрезкой истории (иначе молча перескакивали вперёд)
+            if self.ncursor >= cut:
+                self.ncursor -= cut
+            else:
+                self.ncursor, self.nstate = 0, 0        # окно Коры ушло в резервуар: память состояния начинается заново
 
     def _count(self, loss: float, count: int, spent: float) -> None:
         """Статистика шага: бегущая потеря, секунды, скорость."""

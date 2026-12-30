@@ -44,7 +44,7 @@ def kora_ppl(train: list, held: list, vocab, cfg, classes) -> float:
     from agi.stream.neuro import learn as neuro_learn
     from agi.stream.neuro import losses as neuro_losses
     n = cfg.neuro
-    net = Neuro(n.d, n.lr, n.dev_max, rows=n.rows, drop=n.drop)
+    net = Neuro(n.d, n.lr, n.dev_max, rows=n.rows, drop=n.drop, memory=n.memory, keep=n.keep)
     neuro_learn(net, train, vocab, count=n.negatives, classes=classes)
     return ppl(neuro_losses(net, held, vocab, train[-net.span:], classes))
 

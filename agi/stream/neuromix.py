@@ -41,7 +41,8 @@ class NeuroMix:
     def _neuro_init(self) -> None:
         """Создать кору заданного размера и её счётчики."""
         cfg = self.config.neuro
-        self.neuro = Neuro(cfg.d, cfg.lr, cfg.dev_max, rows=cfg.rows, drop=cfg.drop)
+        self.neuro = Neuro(cfg.d, cfg.lr, cfg.dev_max, rows=cfg.rows, drop=cfg.drop, memory=cfg.memory, keep=cfg.keep)
+        self.nstate = 0        # память состояния Коры на входе следующего окна истории (этап 493)
         self.nshare = 0.0
         self.nloss: Optional[float] = None
         self.nretention: Optional[float] = None
@@ -80,23 +81,36 @@ class NeuroMix:
         self.nloss = mean if self.nloss is None else 0.9 * self.nloss + 0.1 * mean
         return mean
 
+    def _neuro_pass(self, run, window: List[int], lead: List[int], propose) -> list:
+        """Прохождение окна ОТ ОДНОГО состояния памяти (nstate): замер ДО учёбы, сама учёба
+        и замер ПОСЛЕ отправляются от одного состояния и потому сравнимы (этап 493)."""
+        self.neuro.reset(self.nstate)
+        return run(self.neuro, window, self.vocab, lead, propose, classes=self.classes, carry=True)
+
     def _neuro_sleep(self, loss_count: float, loss_weights: Optional[float]) -> None:
         """Шаг сна: с долей rehearse_share — РЕПЕТИЦИЯ (блок из резервуара: замер ДО учёбы,
         шаг обучения, приоритет блока — новая потеря); иначе окно истории от своего курсора
-        (первый круг — замер ДО учёбы честный и запоминается блоку как входной приоритет)."""
+        (первый круг — замер ДО учёбы честный и запоминается блоку как входной приоритет).
+        Память состояния (этап 493): соседние окна истории несут состояние через nstate;
+        блок репетиции прогревает состояние на своей предыстории и возвращает состояние окна истории."""
         cfg = self.config.neuro
         need = cfg.batch
+        carried = self.nstate
         block = self._rehearse_block()
         if block is not None:
             lead, window, slot = block
             propose = self._rehearse_propose
             try:
-                before = sum(losses_cands(self.neuro, window, self.vocab, lead, propose, self.classes)) / need
-                learn_cands(self.neuro, window, self.vocab, lead, propose, classes=self.classes)
-                after = sum(losses_cands(self.neuro, window, self.vocab, lead, propose, self.classes)) / need
+                self.neuro.warm(lead, self.vocab, self.classes)
+                self.nstate = self.neuro.state
+                before = sum(self._neuro_pass(losses_cands, window, lead, propose)) / need
+                self._neuro_pass(learn_cands, window, lead, propose)
+                after = sum(self._neuro_pass(losses_cands, window, lead, propose)) / need
             except NUMERIC:
+                self.nstate = carried
                 return
             self.rehearse.note(slot, before, after, self.background_steps)
+            self.nstate = carried
             self.dirty = True
             return
         if len(self.history) < need:
@@ -105,17 +119,19 @@ class NeuroMix:
         if start + need > len(self.history):
             start = 0
             self.nepochs += 1
+            self.nstate = 0                 # новый круг по истории — память состояния начинается заново
         lead = self.history[max(0, start - self.neuro.span):start]
         window = self.history[start:start + need]
         try:
             if self.nepochs == 0:       # токены ещё не слышаны корой: потеря до учёбы — честная
                 self.nretention = self._neuro_note(self.nretention, sum(
-                    losses_cands(self.neuro, window, self.vocab, lead, self._neuro_propose,
-                                 self.classes)) / need)
-            learn_cands(self.neuro, window, self.vocab, lead, self._neuro_propose, classes=self.classes)
+                    self._neuro_pass(losses_cands, window, lead, self._neuro_propose)) / need)
+            self._neuro_pass(learn_cands, window, lead, self._neuro_propose)
         except NUMERIC:
+            self.nstate = carried
             return
         self.ncursor = start + need
+        self.nstate = self.neuro.state    # следующее соседнее окно начнётся с этого состояния
         if self.nepochs == 0 and self.nretention is not None:
             other = loss_count if loss_weights is None else min(loss_count, loss_weights)
             self._learn_nshare(self.nretention, other)

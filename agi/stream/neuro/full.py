@@ -43,27 +43,31 @@ ONE = 1 << pack.G             # квантованная единица
 
 
 def _logits(net, ctx, vocab, classes, learn: bool):
-    """Контекст -> (слова, логиты всего словаря, горячие (логит, место), h, производная, h упакованный, признаки, плоско)."""
+    """Контекст -> (слова, логиты всего словаря, горячие (логит, место), h, производная, h упакованный, признаки, плоско,
+    вещественные срезы, частоты, tail; состояние на входе шага и производная тангенса — памяти состояния, этап 493)."""
     words, cols, priors, flat, flatT, tail = matrix(net, vocab, fresh=False)
     if not words:
-        return words, None, None, None, None, None, None, None, None, None, None
+        return words, None, None, None, None, None, None, None, None, None, None, None, None
+    state_in = net.state
     feats = net._feats(ctx, vocab, classes)
     s, feats = net._sum(feats, learn)
-    harr, qarr, hp = net._activate(s)
+    harr, qarr, hp, darr = net._activate(s)
     cap, d = net.dev_max, net.d
     lanes = pack.unpack(scores(harr, cols), len(words))
     logits = array('d', map(add, priors, map(INV.__mul__, lanes)))    # столбцы (могут отставать на EVERY шагов)
     hot = heapq.nlargest(KEEP, zip(logits, count()))
     for _, at in hot:                                                   # горячие — точно
         logits[at] = priors[at] + min(cap, max(-cap, exact(harr, flat, d, at)))
-    return words, logits, hot, harr, qarr, hp, feats, flat, flatT, priors, tail
+    return words, logits, hot, harr, qarr, hp, feats, flat, flatT, priors, tail, state_in, darr
 
 
 def step_full(net, ctx, target: int, vocab, classes=None, learn: bool = True) -> float:
     """Один токен полным softmax: -> потеря цели ДО обновления; при learn — шаг входных и выходных векторов."""
     if learn:
         net._evict()
-    words, logits, hot, harr, qarr, hp, feats, flat, flatT, priors, tail = _logits(net, ctx, vocab, classes, learn)
+    words, logits, hot, harr, qarr, hp, feats, flat, flatT, priors, tail, state_in, darr = _logits(net, ctx, vocab, classes, learn)
+    if net.rec:
+        net.state = pack.exact(hp, net.d)                # память состояния двигается вперёд (этап 493)
     if logits is None:                                  # словарь пуст: нечему учиться, потеря — частотная база
         if learn:
             net.orow(target)
@@ -81,7 +85,9 @@ def step_full(net, ctx, target: int, vocab, classes=None, learn: bool = True) ->
     if hit:
         row = at * net.d
         expect = [value - flat[row + i] for i, value in enumerate(expect)]   # − U_цели
-    net._step_input(feats, pack.unpack(pack.pack([int(value * GQ) for value in expect]), net.d), qarr)
+    ds = net._step_input(feats, pack.unpack(pack.pack([int(value * GQ) for value in expect]), net.d), qarr)
+    if net.rec:
+        net._recur(feats, state_in, darr, ds)
     cap = net.dev_max
     ups = []
     for _, w in hot:
@@ -104,8 +110,11 @@ def step_full(net, ctx, target: int, vocab, classes=None, learn: bool = True) ->
 # (cands_mixed), а мерка — losses_full (для замера Σ p·U не нужно). step_full/learn_full — лаборатория.
 
 
-def learn_full(net, ids, vocab, lead=(), classes=None) -> float:
-    """Учесть номера полным softmax (каждый предсказан ДО обновления). -> сумма −ln P."""
+def learn_full(net, ids, vocab, lead=(), classes=None, carry=False) -> float:
+    """Учесть номера полным softmax (каждый предсказан ДО обновления). -> сумма −ln P.
+    carry — продолжить память состояния коры (иначе прогрев на lead; этап 493)."""
+    if not carry:
+        net.warm(lead, vocab, classes)
     ctx = list(lead)[-net.span:]
     total = 0.0
     for sym in ids:
@@ -114,10 +123,13 @@ def learn_full(net, ids, vocab, lead=(), classes=None) -> float:
     return total
 
 
-def losses_full(net, ids, vocab, lead=(), classes=None) -> list:
+def losses_full(net, ids, vocab, lead=(), classes=None, carry=False) -> list:
     """Потеря каждого номера по ПОЛНОМУ словарю (без учёбы) — честная мерка своих слов.
-    Столбцы пересобираются один раз перед замером (во время него веса не меняются)."""
+    Столбцы пересобираются один раз перед замером (во время него веса не меняются).
+    carry — продолжить память состояния коры (иначе прогрев на lead; этап 493)."""
     matrix(net, vocab, fresh=True)
+    if not carry:
+        net.warm(lead, vocab, classes)
     ctx = list(lead)[-net.span:]
     out = []
     for sym in ids:

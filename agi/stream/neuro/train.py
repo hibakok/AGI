@@ -8,6 +8,11 @@
 Классы слов (classes) — необязательный аргумент: без них признаки классов
 просто отсутствуют.
 
+Память состояния (этап 493): каждый проход начинается с состояния после
+предыстории lead (прогрев без учёбы), если carry=False; carry=True — проход
+продолжает состояние, оставшееся в коре (сон несёт состояние через соседние
+окна истории, а замер ДО учёбы и сама учёба отправляются от одного состояния).
+
 Кирпичики: uniform_table (словарь -> номера пропорционально частоте),
 negatives (таблица, цель -> соперники и их q), learn (кора, номера, словарь,
 классы -> сумма потерь; веса обновлены), quick_losses (кора, номера ->
@@ -54,9 +59,16 @@ def negatives(rng, table: List[int], vocab, target: int, count: int):
     return out, qs
 
 
+def _start(net: Neuro, lead: Sequence[int], vocab, classes, carry: bool) -> None:
+    """Состояние на входе прохода: после предыстории (прогрев без учёбы) либо оставшееся в коре (carry)."""
+    if not carry:
+        net.warm(lead, vocab, classes)
+
+
 def learn(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int] = (),
-          count: int = 32, cache: Optional[list] = None, classes=None) -> float:
+          count: int = 32, cache: Optional[list] = None, classes=None, carry: bool = False) -> float:
     """Учесть номера (каждый предсказан ДО обновления) сэмплированным softmax. -> сумма −ln P."""
+    _start(net, lead, vocab, classes, carry)
     ctx = list(lead)[-net.span:]
     rng = net.rng
     table = uniform_table(vocab, cache)
@@ -69,8 +81,10 @@ def learn(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int] = (),
 
 
 def quick_losses(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int] = (),
-                 count: int = 32, cache: Optional[list] = None, classes=None) -> List[float]:
+                 count: int = 32, cache: Optional[list] = None, classes=None,
+                 carry: bool = False) -> List[float]:
     """Сэмплированная потеря каждого номера после lead (без учёбы)."""
+    _start(net, lead, vocab, classes, carry)
     ctx = list(lead)[-net.span:]
     rng = net.rng
     table = uniform_table(vocab, cache)
@@ -83,20 +97,21 @@ def quick_losses(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int] = ()
 
 
 def losses(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int] = (),
-           classes=None) -> List[float]:
+           classes=None, carry: bool = False) -> List[float]:
     """−ln P каждого номера после lead (без учёбы), softmax по всему словарю опыта.
 
     Слово, которого не было в опыте, получает ровно априорную частоту
     (у него нулевой вектор — отклонение ноль): поэтому до учёбы потеря
     равна частотной базе, и замер показывает только наученное.
     """
+    _start(net, lead, vocab, classes, carry)
     ctx = list(lead)[-net.span:]
     counted = sorted(vocab.counts().keys() | set(ids))   # слова опыта + слова замера
     place = {word: at for at, word in enumerate(counted)}
     smooth = SMOOTH
     out = []
     for sym in ids:
-        probs = net.probs(ctx, counted, vocab, classes)
+        probs = net.probs(ctx, counted, vocab, classes)   # память состояния прогревается самим ctx
         model = probs[place[sym]] if sym in place else 0.0
         out.append(-math_log((1.0 - smooth) * model + smooth * vocab.smooth(sym)))
         ctx = (ctx + [sym])[-net.span:]
@@ -121,16 +136,17 @@ def cands_mixed(net, ctx, target: int, propose, vocab, classes, own: int) -> lis
     кандидаты + цель + частые (этап 489). Без own — прежний список с целью."""
     cands = list(propose(ctx, target)) if propose is not None else []
     if own:
-        cands += suggest(net, ctx, vocab, classes, own, vocab.top(8), fresh=False)   # во время учёбы столбцы могут отставать
+        cands += suggest(net, ctx, vocab, classes, own, vocab.top(8), fresh=False, carry=True)   # во время учёбы столбцы могут отставать; состояние — несомое
     if target not in cands:
         cands.append(target)                        # цель — всегда в списке обучения
     return list(dict.fromkeys(cands))
 
 
 def learn_cands(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int], propose,
-                cache: Optional[list] = None, classes=None, own: int = OWN) -> float:
+                cache: Optional[list] = None, classes=None, own: int = OWN, carry: bool = False) -> float:
     """Учесть номера softmax по кандидатам ∪ «остальное» (каждый предсказан ДО обновления; цель — в списке;
     own > 0 — в списке и свои топ-own слов модели, смотрите cands_mixed)."""
+    _start(net, lead, vocab, classes, carry)
     ctx = list(lead)[-net.span:]
     total = 0.0
     for sym in ids:
@@ -142,8 +158,9 @@ def learn_cands(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int], prop
 
 
 def losses_cands(net: Neuro, ids: Sequence[int], vocab, lead: Sequence[int], propose,
-                 classes=None) -> List[float]:
+                 classes=None, carry: bool = False) -> List[float]:
     """Потеря каждого номера по кандидатам ∪ «остальное» (без учёбы)."""
+    _start(net, lead, vocab, classes, carry)
     ctx = list(lead)[-net.span:]
     out = []
     for sym in ids:
