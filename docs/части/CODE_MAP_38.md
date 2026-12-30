@@ -71,3 +71,19 @@ attnmix → motor/attnpool (шов — часть 36, карточки attnmix �
 - `mean_into(tower, parts, addv, mulv)` — вход: башня, словари весов работников, ядра; выход: число частей; функция: среднее (веса, m, v) в tower.p ядрами Мотора.
 - `TowerPool(rows, cfg, workers)` — `dispatch(weights, jobs)` раздать окна живым работникам; `poll()` — None (круг идёт) или результаты; `busy()`, `live()`, `elapsed()`; `close()` — остановить работников.
 - Швы: towermix.py `tower_wake` / `tower_sleep_end` / `_tower_pool_turn` / `_tower_merge`; background.py зовёт их из resume/stop; config.py `tower_workers`; `_tower_sleep` при живом пуле работает через него.
+
+## Этап 500 — ядра «записанными блоками» (0.485.0; сессия 290)
+
+### agi/stream/motor/gemm.py — быстрые блочные ядра (AVX2+FMA, 16 регистров YMM)
+
+- `gemm_nt(m, cols)` — вход: Machine, ширина строки; выход: ядро (W, X, Y, rows, blocks, panel): Y[j][r] = Σ_i W[r][i]·X[j][i] по r < panel.
+- `gemm_tn(m, cols)` — ядро (W, A, Y, rows, blocks, panel): Y[j][i] += Σ_r A[j][r]·W[r][i] по r < panel.
+- `gemm_ru(m, cols)` — ядро (W, A, X, rows, blocks, panel): W[r][i] += Σ_j A[j][r]·X[j][i] по r < panel.
+- `_nt_body/_tn_body/_ru_body` — тела регистровых блоков (R × J накопителей); `_panels(cols, chunks)` — разбиение строки на панели векторов (хвост в 4 числа — L = 0).
+- `_vex/_mem/_ld/_st/_fma/_bc/_rr/_hsum` — команды VEX для регистров 0–15; `_push/_pop` — сохранение YMM6–YMM15 через стек; `_jz/_to/_test/_and/_bit/_addmem` — целые команды и переходы.
+- `block_matvec/block_rmatvec/block_rank1(m, cols, budget)` — фабрики с теми же аргументами (…, rows, blocks): обёртка делит матрицу на панели по budget байт (`_Off` — массив со сдвигом без копирования).
+- `selftest(m)` — сверка с ref.r_block_* (два бюджета панели); `upgrade(k, m)` — поставить ядра в объект ядер Мотора, если самопроверка чиста.
+- agi/stream/motor/gemmvex.py — кирпич кодирования: `_vex` (регистры 0–15), `_mem/_ld/_st/_fma/_bc/_rr/_zero/_hsum`, `_st64/_jz/_to/_test/_and/_bit/_addmem`, `_push/_pop` (YMM6–YMM15 через стек), `_panels`, константы карманов.
+- agi/stream/transformer/view.py `View`: адрес (`buffer_info`) считается один раз при рождении — этап 500.
+- agi/stream/transformer/model.py `Tower._views()`: виды ядра внимания всех позиций окна (`vf` — прямой ход, `vb` — обратный); читают `_forward_core` и `backward.backward` (раньше 2048 видов строились на каждом шаге).
+- Швы: avx.py `upgrade` зовёт gemm.upgrade прежде старых AVX2-ядер; jit.py `Asm.sub64`; tools/stage500_check.py (11 проверок).

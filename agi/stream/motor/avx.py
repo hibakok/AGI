@@ -310,6 +310,9 @@ def upgrade(k, m: Machine):
             _VERDICT = ["%s: %s" % (type(exc).__name__, exc)]
     if _VERDICT:
         return k
+    from . import gemm                   # этап 500: ядра «записанными блоками» (16 регистров, панели под кэш) —
+    if gemm.upgrade(k, m):               # быстрее этих в 1,6–2,8 раза; не сошлись с эталоном — прежние AVX2-ядра
+        return k
     for name, make in (("block_matvec", block_matvec), ("block_rmatvec", block_rmatvec), ("block_rank1", block_rank1)):
         setattr(k, name, _pick(k, m, name, make))
     return k

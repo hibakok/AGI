@@ -173,7 +173,21 @@ class Tower(TowerBackward):
             self.XF[t * (d + 4) + d] = 1.0                         # хвост-единица: столбец смещения выхода
         self.L, self.PROB, self.pos_loss = zeros(T * rows), zeros(T * rows), zeros(T)
         self.ones, self.zerod = array("f", [1.0] * T), zeros(d)
+        self._views()                                     # виды ядра внимания для каждой позиции — один раз
         self._zb = {name: zeros(len(getattr(self, name))) for name in ("dF", "dOUT", "dXN", "dXN2", "dXF")}
+
+    def _views(self) -> None:
+        """Виды (адреса со сдвигом) для ядра внимания каждой позиции окна — прямого и обратного хода.
+        Буферы не меняются, поэтому адреса считаются один раз, а не в 2048 вызовах на шаг."""
+        d, H, T, pw = self.cfg.d, self.cfg.heads, self.cfg.ctx, self.cfg.ctx + PADROW
+        self.vf, self.vb = [], []
+        for l in range(self.cfg.layers):
+            KVC, Q, OUT, PW = self.KVC[l], self.Q[l], self.OUT[l], self.PW[l]
+            self.vf.append([(View(KVC, (PADROW - self._window(t)) * 2 * d), View(Q, t * d), View(PW, t * H * pw),
+                             View(OUT, t * d), t + 1 + self._window(t), self._window(t)) for t in range(T)])
+            self.vb.append([(View(KVC, (PADROW - self._window(t)) * 2 * d), View(PW, t * H * pw), View(self.dOUT, t * d),
+                             View(Q, t * d), View(self.dQ, t * d), View(self.dKVC, (PADROW - self._window(t)) * 2 * d),
+                             t + 1 + self._window(t), self._window(t)) for t in range(T)])
 
     # ---- вперёд ----
     def _window(self, t: int) -> int:
@@ -194,9 +208,8 @@ class Tower(TowerBackward):
             self._mv_d(p[f"{l}.Wq"], XN, Q, d, T)
             self._mv_d(p[f"{l}.Wkv"], XN, View(KVC, kv0), 2 * d, T)
             for t in range(T):
-                npad = self._window(t)
-                self._attn.fwd(View(KVC, (PADROW - npad) * 2 * d), View(Q, t * d),
-                               View(PW, t * H * pw), View(OUT, t * d), self.S, t + 1 + npad, npad)
+                kv, q, pwv, out, n, npad = self.vf[l][t]
+                self._attn.fwd(kv, q, pwv, out, self.S, n, npad)
             self._mv_d(p[f"{l}.Wo"], OUT, self.dX, d, T)
             self._addv(X, self.dX, T * d)
             self._norm(X, XN2, p[f"{l}.G2"], T, cfg.norm_eps)

@@ -56,12 +56,9 @@ class TowerBackward:
             self._rk_d(g[f"{l}.Wo"], self.dX, OUT, d, T)
             self._rmv_d(p[f"{l}.Wo"], self.dX, self.dOUT, d, T)
             for t in range(T):
-                npad = self._window(t)
-                off = (PADROW - npad) * 2 * d
+                kv, pwv, dout, q, dq, dkv, n, npad = self.vb[l][t]
                 self.dQ[t * d:(t + 1) * d] = self.zerod
-                self._attn.bwd(View(KVC, off), View(PW, t * H * pw), View(self.dOUT, t * d),
-                               View(Q, t * d), View(self.dQ, t * d), View(self.dKVC, off), self.S,
-                               t + 1 + npad, npad)
+                self._attn.bwd(kv, pwv, dout, q, dq, dkv, self.S, n, npad)
             if self.wscale_attn != 1.0:                # ядро окна (этап 495) не умножает ds на масштаб 1/sqrt(dh):
                 self._mulv(self.dQ, T * d, self.wscale_attn)   # градиенты запроса и ключей верны лишь после поправки
                 for t in range(T):                            # (множитель измеряется пробой при сборке — model.probe_scale)

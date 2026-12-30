@@ -17,15 +17,16 @@ PADROW = 3   # пустые строки перед окном ключей: я�
 class View:
     """Массив, начинающийся на off чисел позже."""
 
-    __slots__ = ("a", "off")
+    __slots__ = ("a", "off", "_bi")
 
     def __init__(self, a, off: int) -> None:
         self.a, self.off = a, off
+        bi = a.buffer_info()                             # адрес массива не меняется — считать один раз (этап 500)
+        self._bi = (bi[0] + 4 * off, bi[1] - off)
 
     def buffer_info(self) -> tuple:
         """Адрес и длина так, как их ждёт Kernel.__call__ (jit.py)."""
-        bi = self.a.buffer_info()
-        return bi[0] + 4 * self.off, bi[1] - self.off
+        return self._bi
 
     def _key(self, key):
         """Индекс или срез — с поправкой на сдвиг (для эталона на Python)."""

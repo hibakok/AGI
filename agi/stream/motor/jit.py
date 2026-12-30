@@ -92,6 +92,12 @@ class Asm:
         self.b(0x01)
         self.modrm(3, src, dst)
 
+    def sub64(self, dst: int, src: int) -> None:
+        """dst -= src (регистры)."""
+        self.rex(1, dst >> 3, 0, src >> 3)                 # у SUB (2B) поле reg — приёмник
+        self.b(0x2B)
+        self.modrm(3, dst, src)
+
     def imul64(self, dst: int, base: int, imm: int) -> None:
         """dst = 8 байт по адресу [base], умноженные на imm."""
         self.rex(1, dst >> 3, 0, base >> 3)

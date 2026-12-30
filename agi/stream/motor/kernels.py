@@ -37,7 +37,8 @@ idx — номера строк (array('q')); «собрать» (gather) — в
 
 Этап 496 (гигиена потолка 500 строк): общие команды сборки (начала ядра,
 суммы по четырём числам, окончание Адама) — kparts.py; блочные ядра окна —
-примесь BlockKernels (kernels_block.py); AVX2-версии блочных ядер — avx.py.
+примесь BlockKernels (kernels_block.py); AVX2-версии блочных ядер — avx.py;
+быстрые версии «записанными блоками» (этап 500) — gemm.py (ставит avx.upgrade).
 """
 from __future__ import annotations
 
