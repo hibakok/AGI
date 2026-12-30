@@ -73,6 +73,7 @@ class Stream(PersistMixin, ViewLines):
         self._episodes_init()                      # быстрая память (эпизоды) и сеть «глубина»
         self._deep_init()
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
+        self._motor_init()                          # взгляд «мотор»: сеть на машинном коде (этап 494)
         self._rehearse_init()                      # резервуар репетиции — пожизненная память сна (этап 488)
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.cshare = 0.0                          # доля взгляда повтора (учится в школе, этап 491)
@@ -150,6 +151,7 @@ class Stream(PersistMixin, ViewLines):
         wloss = self._weights_measure(ids[:W_SYNC]) if every > 0 else None   # оборот: только замер весов (хвост контроля)
         dloss = self._deep_measure(lead, ids[:W_SYNC]) if every > 0 else None   # глубина: замер без учёбы (до 512 токенов)
         nloss = self._neuro_measure(lead, ids) if every > 0 else None   # кора: замер без учёбы (первые measure токенов)
+        mloss = self._motor_measure(lead, ids) if every > 0 else None   # мотор: замер по полному словарю без учёбы
         loss = self.counter.learn(ids, measure=every > 0, every=every)
         if wloss is not None:
             self._learn_wshare(wloss, loss / len(ids))   # доля весов учится и на живой речи
@@ -159,6 +161,8 @@ class Stream(PersistMixin, ViewLines):
                 self._learn_dshare(dloss, min(loss / len(ids), wloss))
             if nloss is not None:
                 self._learn_nshare(nloss, min(loss / len(ids), wloss))
+            if mloss is not None:
+                self._learn_mshare(mloss, min(loss / len(ids), wloss))
         self._chunk(ids)
         spent = time.monotonic() - began
         self.steps += 1
@@ -245,6 +249,7 @@ class Stream(PersistMixin, ViewLines):
         if self.background_steps % self.config.w_every == 0:
             self.classes.rebuild(self.vocab, self.counter, self.history)   # этап 487: и предсказатель классов
             self.weights.stale()
+            self._motor_feed()                      # мотор: таблица соперников по выросшему словарю
         if self.background_steps % GROW_EVERY == 0:
             born = 0
             for _ in range(4):                    # раунды: кусок из кусков рождается вслед за кусками
@@ -267,6 +272,8 @@ class Stream(PersistMixin, ViewLines):
             self._deep_sleep(loss, wloss)     # шаг Глубины: окно истории от своего курсора
         if self.background_steps % self.config.neuro.every == 0:
             self._neuro_sleep(loss, wloss)    # шаг Коры: окно истории от своего курсора
+        if self.background_steps % self.config.motor.every == 0:
+            self._motor_sleep(loss, wloss)    # шаг Мотора: окно истории от своего курсора
         self.dirty = True
         budget = self.config.nodes
         if self.counter.nodes() > budget:
@@ -311,6 +318,7 @@ class Stream(PersistMixin, ViewLines):
                 cctx = (ctx + ids)[-self.neuro.span:]
                 syms.update(self.neuro.suggest(cctx, self.vocab, self.classes, self.config.neuro.cands))   # свои слова (этап 489)
                 nview = self.neuro.view(cctx, list(syms), self.vocab, self.classes)
+            mview = self._motor_view(ctx + ids, syms) if self.mshare > 0.01 else {}   # взгляд «мотор» (этап 494)
             best = None
             for sym in syms:
                 if sym in FORBID:
@@ -325,6 +333,8 @@ class Stream(PersistMixin, ViewLines):
                     prob = prob * (1.0 - self.dshare) + self.dshare * dview.p_of(sym)
                 if nview is not None:
                     prob = prob * (1.0 - self.nshare) + self.nshare * nview.p_of(sym)
+                if mview:
+                    prob = prob * (1.0 - self.mshare) + self.mshare * mview.get(sym, 0.0)
                 if cdist is not None:   # этап 491: взгляд повтора — слова вопроса как кандидаты ответа
                     prob = self._copy_mix(prob, sym, cdist, ctx + ids)
                 if aspread is not None:   # этап 492: слово фразы тянет свой ответ с любого расстояния

@@ -165,7 +165,38 @@ neuromix → stream.)
 - `Stream._remember` — дополнено: курсоры `wcursor`/`ncursor` следуют за обрезкой истории; окно Коры, ушедшее в резервуар, начинает память заново.
 - `NeuroConfig.memory`, `NeuroConfig.keep` — глубина памяти состояния (полная модель: 0 — выключена до устранения вреда на большом опыте; малая: 4) и стартовая диагональ R (0,9).
 
+
+## Этап 494 — МОТОР: нейросеть на машинном коде (0.479.0; сессия 284)
+
+### agi/stream/motor/jit.py — память, ассемблер, вызов
+
+- `Machine(cap)` — вход: размер; выход: `load(asm, ret_float)` → `Kernel`; функция: одна исполняемая память на все ядра (mmap / VirtualAlloc), `close`.
+- `Asm` — вход: команды; выход: байты `code`; функция: мини-ассемблер x86-64 (`ld64/mov64/add64/addr64/imul64/dec64/shl64/shr64/jnz/ret`, `ldps/stps/ldss/stss`, `op/op66/opimm/opmem/ldconst`, `const4/const4i/const_fix`). Префикс REX идёт ДО кода операции; в `89 /r` reg — источник, rm — приёмник.
+- `Kernel(fn, nslots).__call__(*args)` — вход: массивы array, целые, float; выход: float или None; функция: заполнить блок аргументов и вызвать машинный код.
+- `MotorUnavailable` — исключение: память с правом исполнения не получена.
+
+### agi/stream/motor/kernels.py — 15 ядер
+
+- `Kernels.matvec(cols)(W, x, y, rows)`, `rank1(cols)(W, a, x, rows)`, `rmatvec(cols)(W, a, y, rows)` — вход: матрица (строки подряд), векторы; выход: y / изменённая W; функция: произведение, внешнее произведение, транспонированное произведение.
+- `gather_add(d)(dst, T, idx, n)`, `gather_put(d)(dst, T, idx, n)`, `gather_matvec(d)(U, idx, h, out, n)`, `rmatvec_gather(d)(U, idx, g, y, n)` — вход: таблица строк и номера строк; выход: суммы/произведения выбранных строк; функция: работа со строками по номерам без копирования.
+- `adam_dense(om, ov)(W, g, n, α, ε)`, `adam_rank1(d, om, ov)(U, idx, g, h, n, α, ε)` — вход: веса с моментами m, v в том же массиве (смещения om, ov байт) и градиент; выход: изменённые веса; функция: шаг Адама (веса − α·m/(√v + ε)).
+- `expsum()(src, dst, n, m)`, `maxv()(src, n)`, `mulv()(x, n, s)`, `addv()(x, y, n)`, `relu()(src, dst, n)`, `relu_mask()(g, h, n)` — вход: векторы; выход: сумма / максимум / изменённые векторы; функция: softmax-части и relu.
+
+### agi/stream/motor/ref.py, net.py, store.py, agi/stream/motormix.py
+
+- `ref.Ref` — те же имена ядер циклами Python (запасной путь); `ref.selftest(k)` — вход: ядра; выход: список ошибок; `ref.build()` — вход: ничего; выход: (ядра, ошибки), память и ядра одного размера — общие для процесса.
+- `net.MotorConfig` — размеры и правила: `dc` (ширина вложения слова), `ctx`, `h`, `lr`, `negs`, `exact_every`, `keep`, `batch`, `every`, `table`, `escale`, `uscale`, `eps`; `MOTOR_TINY`.
+- `net.Motor(rows, cfg, priors)` — вход: число строк словаря (+1 класс «редкое»), конфигурация, логарифмы частот; выход: сеть; функция: `forward(ctx)`, `logits_full(ctx)`, `loss_full(ctx, target)`, `probs(ctx, ids)`, `top(ctx, n)`, `step(ctx, target)`, `set_counts`, `set_priors`, `state()`.
+- `store.dumps/loads/save/load` — Мотор ↔ байты/файл (заголовок JSON + float32, zlib).
+- `MotorMix._motor_init/_motor_counts/_motor_priors/_motor_feed/_motor_rows/_motor_measure/_motor_sleep/_learn_mshare/_motor_view/_motor_line/_motor_save/_motor_load` — вход: поток опыта; выход: обученный взгляд и его вероятности; функция: шов Мотора в фасад (как `NeuroMix`).
+- `Stream.__init__/_hear/replay_step/forecast`, `ViewLines.status_line`, `PersistMixin.save/load`, `Config.motor` — дополнено вызовами `motor`.
+
 ### Мастерская
+
+- `tools/stage494_check.py` — 15 проверок: самопроверка ядер, согласие с эталоном, период обоими режимами, поправка на выбор, запись/чтение, живой путь (оборот, сон, порождение, «статус», файл).
+- `scripts/bench494_motor.py` — честный замер (протокол bench_stream): перплексия по полному словарю против частотной базы, скорость; `scripts/probe494_jit.py` — замер ядер.
+
+### Мастерская (этап 493)
 
 - `tools/stage493_check.py` — 44 проверки: арифметика сдвига и форм, память выключена/включена, перезагрузка, дальний сигнал, сон и репетиция, обрезка, порождение.
 - `scripts/bench493_memory.py` — честный замер: Кора без памяти и с памятью при равном опыте (полная перплексия, скорость).

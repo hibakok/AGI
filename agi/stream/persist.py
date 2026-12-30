@@ -58,6 +58,7 @@ class PersistMixin:
         (self.folder / "stream.meaning").write_bytes(self.classes.pack())   # векторы смысла и предсказатель классов
         self._deep_save()
         self._neuro_save()
+        self._motor_save()
         self._rehearse_save()
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
             (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
@@ -116,6 +117,7 @@ class PersistMixin:
                          for k, v in data.get("copygate", {}).items()}
         self._assoc_load(data)
         self._neuro_load()
+        self._motor_load()
         self._rehearse_load()
         try:
             self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
