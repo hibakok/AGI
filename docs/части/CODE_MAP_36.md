@@ -59,3 +59,5 @@ viewlines → stream.)
 - `agi/stream/viewlines.py` — `AttnMix` в базах `ViewLines`; `_attn_line()` в строке состояния.
 - `agi/stream/motor/net.py` — исправления этапа 495: `_corrected` масштабирует доли в Python (mulv считает по 4 числа); `step` даёт градиент вложения каждой позиции окна (`_one`, `_i1`).
 - `tools/stage495_check.py` — 22 проверки этапа; `tools/stages.py` — регистрация.
+
+(продолжение — CODE_MAP_37.md)

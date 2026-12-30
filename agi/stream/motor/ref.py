@@ -8,7 +8,9 @@
 
 Урок сессии 280: любую упакованную арифметику сверять с вещественным
 эталоном ДО замеров. Здесь это правило — сама конструкция: Мотор включается
-только если selftest вернул пустой список.
+только если selftest вернул пустой список. Этап 496: при наличии AVX2+FMA
+(avx.py: проверка CPUID и сверка с эталоном) три блочных ядра заменяются
+8-числовыми версиями; иначе остаются SSE2.
 """
 from __future__ import annotations
 
@@ -347,6 +349,8 @@ def build() -> tuple[Kernels | Ref, list[str]]:
                 _MACHINE = None
                 return Ref(), _VERDICT
         k = Kernels(_MACHINE)
+        from . import avx                   # этап 496: блочные ядра — AVX2+FMA, если процессор и система дают
+        k = avx.upgrade(k, _MACHINE)
         for name in ("matvec", "rank1", "rmatvec", "gather_add", "gather_put", "gather_matvec", "rmatvec_gather",
                      "adam_dense", "adam_rank1", "expsum", "maxv", "mulv", "addv", "relu", "relu_mask",
                      "block_matvec", "block_rmatvec", "block_rank1"):

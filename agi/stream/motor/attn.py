@@ -52,6 +52,12 @@ dWkv, dWq и dE на КАЖДУЮ позицию окна — в Моторе э
 Мерка — потеря по ПОЛНОМУ словарю (loss_full).
 
 Если машинный код недоступен, те же ядра работают на эталоне Python (ref).
+
+Этап 496 — СЛИТЫЕ ЯДРА ОКНА (attnk.py): вход-тройки, прямой ход внимания по всем
+головам (оценки, ALiBi, softmax, взвешенная сумма), обратный ход (dp, центр, ds,
+dq, dK, dV), разбор градиента троек по соседям и шаг Адама вложений окна исполняются
+пятью вызовами машинного кода вместо сотен вызовов и тысяч операций Python на токен.
+Математика та же (сверка — attnk.selftest и независимый эталон tools/stage495_check.py).
 """
 from __future__ import annotations
 
@@ -60,7 +66,7 @@ import random
 from array import array
 from typing import NamedTuple
 
-from . import ref
+from . import attnk, ref
 from .net import _random
 from .ref import zeros
 
@@ -118,19 +124,13 @@ class Attn:
         self._table = array("q", bytes(8 * cfg.table))
         self._logq = array("f", [-math.log(rows)] * rows)
         self._ident = array("q", range(rows))
-        self._i1 = array("q", [0])
-        self._one = array("f", [1.0])
         self._slopes = [2.0 ** (-8.0 / (hh + 1)) for hh in range(H)]
-        # строки ключей и значений головы hh: KV[j] = (k_j; v_j) длиной 2d;
-        # номер строки dh-поля: (j·2d + hh·dh) / dh = j·2H + hh (ключи), + H (значения)
-        self._ik = [array("q", [j * 2 * H + hh for j in range(self.T)]) for hh in range(H)]
-        self._iv = [array("q", [j * 2 * H + H + hh for j in range(self.T)]) for hh in range(H)]
         # буферы
         self.X, self.IN, self.gX = zeros(self.T * d), zeros(self.T * 4 * d), zeros(self.T * d)
         self.GIN = zeros(self.T * 4 * d)          # градиент входа-тройки по всем позициям (блочное ядро)
         self.KV, self.dKV = zeros(self.T * 2 * d), zeros(self.T * 2 * d)
-        self._in = zeros(4 * d)
-        self.P = zeros(H * self.T)
+        self.P = zeros(H * self.T)                    # веса внимания: [голова][позиция окна]
+        self._S = zeros(self.T + 4)                   # черновик слитых ядер окна (оценки, ds, центр)
         self.Q, self.out, self.gq, self.gx = zeros(d), zeros(d), zeros(d), zeros(d)
         self.z, self.gz = zeros(self.dx), zeros(self.dx)
         self.pre, self.hdn, self.gh = zeros(h), zeros(self.hx), zeros(self.hx)
@@ -138,30 +138,24 @@ class Attn:
         self.gw, self.gWkv, self.gWq = zeros(h * self.dx), zeros(8 * d * d), zeros(d * d)
         self.gE = zeros(self.T * d)                  # градиенты вложений позиций окна (проверка градиента)
         self._gin, self._gj = zeros(4 * d), zeros(d)
-        self._kv1, self._gk, self._gv, self._dkv = zeros(2 * d), zeros(2 * d), zeros(2 * d), zeros(2 * d)
-        self.s, self.p, self.dp, self.ds = zeros(self.T), zeros(self.T), zeros(self.T), zeros(self.T)
-        self._qh, self._oh, self._dqh, self._go = zeros(dh), zeros(dh), zeros(dh), zeros(dh)
         self.logits, self.prob = zeros(rows), zeros(rows)
         self.wctx, self.npad = array("q"), 0
         self._zero = {name: zeros(len(getattr(self, name))) for name in
                       ("X", "IN", "GIN", "gX", "KV", "dKV", "Q", "out", "gq", "z", "gz", "hdn", "h2", "g2", "gh",
-                       "gw", "gWkv", "gWq", "gE", "_kv1", "_gk", "_gv", "_oh", "_dqh", "gx", "_in", "_gin")}
+                       "gw", "gWkv", "gWq", "gE", "gx")}
         self.k, self.errors = ref.build()
         k = self.k
         self._gput = k.gather_put(d)
         self._mv, self._rmv, self._rk = k.matvec(d), k.rmatvec(d), k.rank1(d)
-        self._mv4, self._rmv4, self._rk4 = k.matvec(4 * d), k.rmatvec(4 * d), k.rank1(4 * d)
         self._blk, self._blkr, self._blkrk = k.block_matvec(4 * d), k.block_rmatvec(4 * d), k.block_rank1(4 * d)
+        self._w = attnk.build(k, d, H, cfg.ctx, self.scale, self._slopes, 4 * rows * d, 8 * rows * d)
         self._mvx, self._rmvx, self._rkx = k.matvec(self.dx), k.rmatvec(self.dx), k.rank1(self.dx)
-        self._rk2 = k.rank1(2 * d)
-        self._gmh, self._rmgh = k.gather_matvec(dh), k.rmatvec_gather(dh)
         self._gmv, self._rmg = k.gather_matvec(self.uw), k.rmatvec_gather(self.uw)
         n_kv, n_q, n_w, n_u, n_e = 8 * d * d, d * d, h * self.dx, rows * self.uw, rows * d
         self._adam_kv = k.adam_dense(4 * n_kv, 8 * n_kv)
         self._adam_q = k.adam_dense(4 * n_q, 8 * n_q)
         self._adam_w = k.adam_dense(4 * n_w, 8 * n_w)
         self._adam_u = k.adam_rank1(self.uw, 4 * n_u, 8 * n_u)
-        self._adam_e = k.adam_rank1(d, 4 * n_e, 8 * n_e)
         self._expsum, self._maxv, self._mulv, self._addv = k.expsum(), k.maxv(), k.mulv(), k.addv()
         self._relu, self._relu_mask = k.relu(), k.relu_mask()
 
@@ -206,36 +200,14 @@ class Attn:
         if npad:
             ctx = array("q", [self.pad] * npad + list(ctx))
         T = len(ctx)
-        self._zero_out("X", "out")
-        self._gput(self.X, self.E, ctx, T)
-        KV, X, IN = self.KV, self.X, self.IN
-        self._zero_out("IN")
-        for j in range(T):                               # вход-тройка [e_{j−1}; e_j; e_{j+1}]
-            x = j * d
-            IN[x * 4 + d:x * 4 + 2 * d] = X[x:x + d]
-            if j:
-                IN[x * 4:x * 4 + d] = X[x - d:x]
-            if j < T - 1:
-                IN[x * 4 + 2 * d:x * 4 + 3 * d] = X[x + d:x + 2 * d]
-        self._blk(self.Wkv, IN, KV, 2 * d, T)            # ключи и значения всех позиций — один вызов
+        self._zero_out("X")
+        X = self.X
+        self._gput(X, self.E, ctx, T)
+        self._w.triples(X, self.IN, T)                    # вход-тройки всех позиций — один вызов
+        self._blk(self.Wkv, self.IN, self.KV, 2 * d, T)   # ключи и значения всех позиций — один вызов
         last = (T - 1) * d
         self._mv(self.Wq, X[last:last + d], self.Q, d)
-        far, s, p = T - 1, self.s, self.p
-        for hh in range(H):
-            off = hh * dh
-            self._gmh(KV, self._ik[hh], self.Q[off:off + dh], s, T)
-            slope = self._slopes[hh]
-            for j in range(npad):               # пустые строки не получают внимания
-                s[j] = -1e9
-            for j in range(npad, T):
-                s[j] = s[j] * self.scale - slope * (far - j)
-            mx = self._maxv(s, T)
-            z = self._expsum(s, p, T, mx)
-            self._mulv(p, T, 1.0 / z)
-            self.P[hh * self.T:hh * self.T + T] = p[:T]
-            self._zero_out("_oh")
-            self._rmgh(KV, self._iv[hh], p, self._oh, T)
-            self.out[off:off + dh] = self._oh
+        self._w.fwd(self.KV, self.Q, self.P, self.out, self._S, T, npad)   # внимание по всем головам — один вызов
         self._zero_out("z")
         self.z[:d] = self.out
         self.z[d:2 * d] = X[last:last + d]
@@ -283,7 +255,7 @@ class Attn:
         строки окна (пустая набивка впереди остаётся за кадром; для показа и проверок)."""
         H, npad = self.cfg.heads, self.npad
         T = npad + len(ctx)
-        return [self.P[hh * self.T + npad:hh * self.T + T] for hh in range(H)]
+        return [self.P[hh * T + npad:(hh + 1) * T] for hh in range(H)]     # шаг голов — длина окна
 
     # ---- учёба ----
     def _alpha(self) -> tuple[float, float]:
@@ -324,41 +296,14 @@ class Attn:
         last = (T - 1) * d
         gout = self.gz[:d]
         self._zero_out("gq", "dKV", "gWq", "gWkv")
-        KV, dp, ds = self.KV, self.dp, self.ds
-        for hh in range(H):
-            off, base = hh * dh, hh * self.T
-            self._go[:] = gout[off:off + dh]
-            self._gmh(KV, self._iv[hh], self._go, dp, T)             # dp_j = v_j[h]·gout
-            centre = math.fsum(self.P[base + j] * dp[j] for j in range(T))
-            for j in range(T):
-                ds[j] = self.P[base + j] * (dp[j] - centre)
-            self._zero_out("_dqh")
-            self._rmgh(KV, self._ik[hh], ds, self._dqh, T)            # dq_h = Σ ds_j k_j[h]
-            self.gq[off:off + dh] = self._dqh
-            self._zero_out("_gv")
-            self._gv[d + off:d + off + dh] = self._go
-            self._rk2(self.dKV, self._pp(hh, T), self._gv, T)         # dV += p ⊗ gout
-            self._zero_out("_gk")
-            self._gk[off:off + dh] = self.Q[off:off + dh]
-            self._rk2(self.dKV, ds, self._gk, T)                      # dK += ds ⊗ q
+        last = (T - 1) * d
+        self._w.bwd(self.KV, self.P, self.gz, self.Q, self.gq, self.dKV, self._S, T, self.npad)   # все головы — один вызов
         self._rk(self.gWq, self.gq, self.X[last:last + d], d)
-        self._zero_out("gx", "gX")
+        self._zero_out("gx", "gX", "GIN")
         self._rmv(self.Wq, self.gq, self.gx, d)
-        self._zero_out("GIN")
         self._blkr(self.Wkv, self.dKV, self.GIN, 2 * d, T)          # градиент входа-тройки — все позиции одним вызовом
         self._blkrk(self.gWkv, self.dKV, self.IN, 2 * d, T)         # градиент матрицы проекции — сумма по окну
-        GIN, gX = self.GIN, self.gX
-        for j in range(T):                                # вклад тройки расходится трём соседям
-            x, g = j * d, j * 4 * d
-            gX[x:x + d] = GIN[g + d:g + 2 * d]
-            if j:                                         # правая часть тройки j−1 — позиции j
-                self._gj[:] = gX[x:x + d]
-                self._addv(self._gj, GIN[g - 2 * d:g - d], d)
-                gX[x:x + d] = self._gj
-            if j < T - 1:                                 # левая часть тройки j+1 — позиции j
-                self._gj[:] = gX[x:x + d]
-                self._addv(self._gj, GIN[g + 4 * d:g + 5 * d], d)
-                gX[x:x + d] = self._gj
+        self._w.scatter(self.GIN, self.gX, T)                       # вклад троек трём соседям — один вызов
         self.gE[:T * d] = self.gX[:T * d]
         self._gj[:] = self.gE[last:last + d]                      # последняя позиция: ещё прямой путь и запрос
         self._addv(self._gj, self.gz[d:2 * d], d)
@@ -390,9 +335,7 @@ class Attn:
         nc = len(cands)
         p[0] -= 1.0
         self._backward(ctx, tgt, cands, p)
-        for j in range(T):
-            self._i1[0] = self.wctx[j]
-            self._adam_e(self.E, self._i1, self._one, self.gE[j * d:(j + 1) * d], 1, alpha, eps)
+        self._w.adam_rows(self.E, self.wctx, self.gE, T, alpha, eps)   # вложения всего окна — один вызов
         self._adam_kv(self.Wkv, self.gWkv, 8 * d * d, alpha, eps)
         self._adam_q(self.Wq, self.gWq, d * d, alpha, eps)
         self._adam_w(self.W, self.gw, h * self.dx, alpha, eps)
@@ -407,7 +350,8 @@ class Attn:
     def state(self) -> dict:
         """Слово о себе (для «статуса»)."""
         return {"шагов": self.t, "строк": self.rows, "окно": self.cfg.ctx,
-                "мотор": "эталон Python" if self.errors else "машинный код"}
+                "мотор": "эталон Python" if self.errors else "машинный код",
+                "окно-ядра": "эталон Python" if attnk.verdict() else "слитые"}
 
 
 def build(rows: int, cfg: AttnConfig = AttnConfig(), priors: list[float] | None = None) -> Attn:
