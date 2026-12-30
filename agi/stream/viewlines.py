@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from .chunkmix import ChunkMix
+from .assocmix import AssocMix
 from .copymix import CopyMix
 from .deepmix import DeepMix
 from .epismix import EpisMix
@@ -18,7 +19,7 @@ from .rehearsemix import RehearseMix
 from .sharemix import ShareMix
 
 
-class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix, CopyMix):
+class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix, CopyMix, AssocMix):
     """Примесь фасада: строки состояния."""
 
     def status_line(self) -> str:
@@ -29,12 +30,12 @@ class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix, Cop
         chunks = ", кусочки {} (покрытие {:.0%})".format(
             self.chunks.size(), self.chunks.covered(self.items)) if self.chunks.size() else ""
         return ("токенов услышано {}, слов в словаре {}, шагов {}{}, "
-                "потеря {} (перплексия {:.0f}), узлы памяти {}{}{}{}{}{}".format(
+                "потеря {} (перплексия {:.0f}), узлы памяти {}{}{}{}{}{}{}".format(
                     self.tokens, self.vocab.words(), self.steps, back, loss,
                     pow(2.718281828, self.loss) if self.loss is not None else 0.0,
                     self.counter.nodes() + self.chunk_counter.nodes(), chunks,
                     self._weights_line(), self._deep_line(), self._neuro_line(),
-                    self._copy_line()))
+                    self._copy_line(), self._assoc_line()))
 
     def _weights_line(self) -> str:
         """Часть строки состояния об обучаемом взглядe: клетки, потеря, доля, классы."""

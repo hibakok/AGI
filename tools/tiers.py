@@ -51,6 +51,7 @@ import structure  # гигиена этапа 112: структурная про
 # секундами — дорос до потолка, значит база обросла и её пора резать
 # (страховка этапа 352 против повторения истории роста полного прогона).
 EXPRESS_BUDGET = 60.0
+pending: list = []   # сквозные проверки экспресса, собранные для пула
 
 # С какого размера окно контроля гоняется параллельно (сессия 218):
 # меньше — накладные расходы процесса дороже выигрыша; больше —
@@ -92,7 +93,10 @@ def check_golden() -> None:
            not broken, "; ".join(broken))
 
 
-def run_express() -> None:
+EXPRESS_JOBS = 4   # потолок процессов сквозных проверок экспресса (память среднего ПК)
+
+
+def run_express(jobs: int = 1) -> None:
     """Ярус «экспресс»: статика + ядро + база + иммунитет.
 
     Набор НЕ зависит от числа этапов (правило этапа 352) — секунды
@@ -100,62 +104,97 @@ def run_express() -> None:
     и CI (--full). Новый БАЗОВЫЙ кирпичик добавляется сюда ОДНОЙ
     строкой (прецедент — реестр команд); новый ЭТАП сюда не добавляется
     вовсе — его держат stage<N>_check.py и CI.
+    Сессия 282: сквозные проверки (каждая запускает программу
+    целиком — ~75 из 89 с базы) при jobs > 1 идут ПАРАЛЛЕЛЬНО
+    (tools/parallel.py: своя свежая папка данных на проверку, потолок
+    EXPRESS_JOBS процессов); --jobs 1 — прежний последовательный путь.
+    Каждая сквозная вызывается через _e2e(jobs, имя) — порядок прежний.
     """
-    selfcheck.check_core()
+    _timed("selfcheck.check_core", selfcheck.check_core)
     structure.check()  # этап 111: переопределения имён ловятся целиком
     doclimit.check()  # этап 141: потолок строк документации
     limitcheck.check()  # этап 268: потолок строк кода
-    selfcheck.check_console()
-    selfcheck.check_interface()
-    selfcheck.check_mind()
-    selfcheck.check_learning()
-    selfcheck.check_storage()
-    selfcheck.check_entry()
-    e2e.check_e2e()
-    e2e.check_persist_e2e()
-    e2e.check_learning_persist_e2e()
-    selfcheck.check_synonyms_commands()
-    e2e.check_synonyms_e2e()
-    selfcheck.check_transitive_commands()
-    e2e.check_transitive_e2e()
-    selfcheck.check_reverse_commands()
-    e2e.check_reverse_e2e()
-    selfcheck.check_conflicts_commands()
-    e2e.check_conflicts_e2e()
-    selfcheck.check_journal_commands()
-    e2e.check_journal_e2e()
-    selfcheck.check_goals_commands()
-    e2e.check_goals_e2e()
-    selfcheck.check_scripts_commands()
-    e2e.check_scripts_e2e()
-    e2e.check_recall_e2e()
-    e2e.check_why_e2e()
-    selfcheck.check_chains_unit()
-    e2e.check_chains_e2e()
-    stage_check.check_paths_unit()
-    e2e.check_paths_e2e()
-    stage_check.check_noanswer_counter()
-    stage_check.check_gaps_commands()
-    e2e.check_gaps_e2e()
-    e2e.check_hint_e2e()
-    stage_check.check_gap_groups()
-    e2e.check_similar_e2e()
-    e2e.check_composite_e2e()
-    stage_check.check_fuzzy_lessons()
-    e2e.check_fuzzy_e2e()
-    stage_check.check_known_words_commands()
-    e2e.check_known_words_e2e()
-    stage_check.check_knowledge_closes_zones()
-    e2e.check_zone_close_e2e()
-    stage_check.check_zone_details()
-    e2e.check_hygiene_e2e()
-    stage14_check.check_zones_filter()
-    e2e.check_filter_e2e()
-    stage14_check.check_zone_rule_hint()
-    stage14_check.check_zones_progress()
+    _timed("selfcheck.check_console", selfcheck.check_console)
+    _timed("selfcheck.check_interface", selfcheck.check_interface)
+    _timed("selfcheck.check_mind", selfcheck.check_mind)
+    _timed("selfcheck.check_learning", selfcheck.check_learning)
+    _timed("selfcheck.check_storage", selfcheck.check_storage)
+    _timed("selfcheck.check_entry", selfcheck.check_entry)
+    _e2e(jobs, "check_e2e")
+    _e2e(jobs, "check_persist_e2e")
+    _e2e(jobs, "check_learning_persist_e2e")
+    _timed("selfcheck.check_synonyms_commands", selfcheck.check_synonyms_commands)
+    _e2e(jobs, "check_synonyms_e2e")
+    _timed("selfcheck.check_transitive_commands", selfcheck.check_transitive_commands)
+    _e2e(jobs, "check_transitive_e2e")
+    _timed("selfcheck.check_reverse_commands", selfcheck.check_reverse_commands)
+    _e2e(jobs, "check_reverse_e2e")
+    _timed("selfcheck.check_conflicts_commands", selfcheck.check_conflicts_commands)
+    _e2e(jobs, "check_conflicts_e2e")
+    _timed("selfcheck.check_journal_commands", selfcheck.check_journal_commands)
+    _e2e(jobs, "check_journal_e2e")
+    _timed("selfcheck.check_goals_commands", selfcheck.check_goals_commands)
+    _e2e(jobs, "check_goals_e2e")
+    _timed("selfcheck.check_scripts_commands", selfcheck.check_scripts_commands)
+    _e2e(jobs, "check_scripts_e2e")
+    _e2e(jobs, "check_recall_e2e")
+    _e2e(jobs, "check_why_e2e")
+    _timed("selfcheck.check_chains_unit", selfcheck.check_chains_unit)
+    _e2e(jobs, "check_chains_e2e")
+    _timed("stage_check.check_paths_unit", stage_check.check_paths_unit)
+    _e2e(jobs, "check_paths_e2e")
+    _timed("stage_check.check_noanswer_counter", stage_check.check_noanswer_counter)
+    _timed("stage_check.check_gaps_commands", stage_check.check_gaps_commands)
+    _e2e(jobs, "check_gaps_e2e")
+    _e2e(jobs, "check_hint_e2e")
+    _timed("stage_check.check_gap_groups", stage_check.check_gap_groups)
+    _e2e(jobs, "check_similar_e2e")
+    _e2e(jobs, "check_composite_e2e")
+    _timed("stage_check.check_fuzzy_lessons", stage_check.check_fuzzy_lessons)
+    _e2e(jobs, "check_fuzzy_e2e")
+    _timed("stage_check.check_known_words_commands", stage_check.check_known_words_commands)
+    _e2e(jobs, "check_known_words_e2e")
+    _timed("stage_check.check_knowledge_closes_zones", stage_check.check_knowledge_closes_zones)
+    _e2e(jobs, "check_zone_close_e2e")
+    _timed("stage_check.check_zone_details", stage_check.check_zone_details)
+    _e2e(jobs, "check_hygiene_e2e")
+    _timed("stage14_check.check_zones_filter", stage14_check.check_zones_filter)
+    _e2e(jobs, "check_filter_e2e")
+    _timed("stage14_check.check_zone_rule_hint", stage14_check.check_zone_rule_hint)
+    _timed("stage14_check.check_zones_progress", stage14_check.check_zones_progress)
     # Иммунитет — всегда локально (этап 352): глобальная сеть экспресса.
     check_quick_fuzz()
     check_golden()
+    if pending and jobs > 1:   # сквозные — пулом процессов, по проверке на процесс
+        parallel.run_parallel(pending, min(jobs, EXPRESS_JOBS))
+    _report_slow()
+
+
+
+
+SLOW: list = []   # (секунды, имя) последовательных проверок экспресса — для отчёта о самых медленных
+
+
+def _timed(name: str, check, *args) -> None:
+    """Одна проверка экспресса с замером времени (самые медленные печатаются в конце)."""
+    import time
+    started = time.monotonic()
+    check(*args)
+    SLOW.append((time.monotonic() - started, name))
+
+
+def _report_slow() -> None:
+    """Пять самых медленных последовательных проверок — первые кандидаты «режь базу»."""
+    for seconds, name in sorted(SLOW, reverse=True)[:5]:
+        print("  медленно: {:<40} {:.1f} с".format(name, seconds))
+
+
+def _e2e(jobs: int, name: str) -> None:
+    """Сквозная проверка: своим процессом пула (jobs > 1) или здесь же (--jobs 1)."""
+    if jobs > 1:
+        pending.append("e2e:" + name)
+    else:
+        getattr(e2e, name)()
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -291,7 +330,7 @@ def main(argv=None) -> int:
     data_folder = isolated_data_dir()
     verdict = "последовательно (один процесс)"
     try:
-        run_express()
+        run_express(jobs_of(args))
         express_spent = time.monotonic() - started
         if args.full:
             # Все модули этапов из STAGE_MODULES (tools/stages.py):

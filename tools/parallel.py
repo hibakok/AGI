@@ -40,7 +40,9 @@
 Кирпичики (по методике: вход, выход, функция):
 
 - run_parallel(names, jobs) -> bool: правда ли всё зелёное; прогон
-  модулей пулом процессов, свод счётчиков, итог с самыми медленными;
+  модулей пулом процессов, свод счётчиков, итог с самыми медленными
+  (сессия 282: имя вида «модуль:функция» гоняет ОДНУ проверку — так
+  экспресс гоняет свои сквозные проверки параллельно);
 - _worker(name) -> dict: один модуль в СВОЁМ процессе — свежая
   папка AGI_DATA, захват вывода, время, счётчики, падение;
 - auto_jobs() -> int: сколько процессов по умолчанию (число ядер,
@@ -113,7 +115,9 @@ def _worker(name: str) -> Dict:
                 contextlib.redirect_stderr(output):
             import importlib
 
-            importlib.import_module(name).run_all()
+            module, _, attr = name.partition(":")   # «модуль» — run_all(); «модуль:функция» — одна проверка
+            loaded = importlib.import_module(module)
+            (getattr(loaded, attr) if attr else loaded.run_all)()
     except BaseException:  # падение модуля — тоже результат (отчёт)
         error = traceback.format_exc(limit=8)
     finally:
