@@ -12,7 +12,8 @@
 
 Кирпичики: Background.resume (разрешить учёбу), Background.pause
 (остановить и дождаться конца шага), Background.start (рабочий поток),
-Background.stop (завершить поток), Background._loop (тело потока).
+Background.stop (завершить поток; прежде — закрыть работников сна Внимания,
+этап 497), Background._loop (тело потока).
 """
 from __future__ import annotations
 
@@ -58,6 +59,10 @@ class Background:
             if self._stop.is_set():
                 return
             if self._thread is None:
+                wake = getattr(self.stream, "attn_wake", None)   # этап 497: работники сна рождаются в ГЛАВНОЙ нити
+                if wake is not None:                               # (породить процесс из нити фона небезопасно)
+                    wake()
+
                 self._thread = threading.Thread(target=self._loop,
                                                 name="поток-учёба", daemon=True)
                 self._thread.start()
@@ -82,6 +87,9 @@ class Background:
         if self._thread is not None:
             self._idle.wait()        # шаг в полёте закончится — модель свободна
             self._thread.join(JOIN_SECONDS)
+        end = getattr(self.stream, "attn_sleep_end", None)   # этап 497: работники сна закрыть ДО записи модели
+        if end is not None:
+            end()
 
     def _loop(self) -> None:
         """Тело потока: шаг «сна» (удержание, обрезка памяти), пока разрешено.

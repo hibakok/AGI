@@ -13,6 +13,8 @@
 только по тексту учёбы; перплексия — по ПОЛНОМУ словарю (6000 слов + «редкое»);
 рядом частотная база.
 
+Экзамен — замороженный текст scripts/exam_holdout.txt (с этапа 497; прежние числа README —
+экзамен на продолжении живой документации, несравним с текущим).
 Запуск: python3 scripts/bench495_attn.py [--bind] [--sizes 20000,60000] [--held 600]
            [--ctx 64] [--heads 4] [--d 64] [--h 256] [--lr 0.002]
 """
@@ -77,7 +79,7 @@ def bind(models: dict, examples: int = 2500, seed: int = 7) -> None:
 
 
 def run(words: list, n: int, held: int, make) -> tuple[float, float, float]:
-    train, exam = words[:n], words[n:n + held]
+    train, exam = words[:n], tokenize(holdout())[:held]   # замороженный экзамен (этап 497): одно и то же между сессиями
     vocab = Vocab(DEFAULT)
     train_ids = vocab.encode(" ".join(train))
     vocab.count(train_ids)
@@ -140,6 +142,13 @@ def corpus() -> str:
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     from bench_stream import corpus as c
     return c()
+
+
+def holdout() -> str:
+    """Замороженный текст экзамена (этап 497): одно и то же между сессиями."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    from bench_stream import holdout as h
+    return h()
 
 
 if __name__ == "__main__":

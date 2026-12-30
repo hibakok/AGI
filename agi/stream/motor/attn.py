@@ -334,6 +334,7 @@ class Attn:
             loss, p = self._corrected(lc, cands)
         nc = len(cands)
         p[0] -= 1.0
+        self.cands = cands                   # строки выхода, которых коснулся шаг (многоядерный сон: среднее по участникам, этап 497)
         self._backward(ctx, tgt, cands, p)
         self._w.adam_rows(self.E, self.wctx, self.gE, T, alpha, eps)   # вложения всего окна — один вызов
         self._adam_kv(self.Wkv, self.gWkv, 8 * d * d, alpha, eps)

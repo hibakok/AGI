@@ -26,7 +26,7 @@ from agi.stream.motor.net import Motor, MotorConfig  # noqa: E402
 from agi.stream.tokens import Vocab, tokenize  # noqa: E402
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from bench_stream import corpus  # noqa: E402
+from bench_stream import corpus, holdout  # noqa: E402
 
 RARE = DEFAULT.vocab_max
 
@@ -38,7 +38,7 @@ def rows_of(ids: list) -> array:
 
 def run(words: list, n: int, held: int, cfg: MotorConfig) -> tuple[float, float, float]:
     """Учеба на n токенах, экзамен на held; возврат — (перплексия Мотора, базы, т/с)."""
-    train, exam = words[:n], words[n:n + held]
+    train, exam = words[:n], tokenize(holdout())[:held]   # замороженный экзамен (этап 497): одно и то же между сессиями
     vocab = Vocab(DEFAULT)
     train_ids = vocab.encode(" ".join(train))
     vocab.count(train_ids)

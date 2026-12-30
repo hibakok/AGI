@@ -45,15 +45,27 @@ from agi.stream.weights import Weights  # noqa: E402
 
 
 
+HOLDOUT = os.path.join(ROOT, "docs", "Цель AGI.md")      # экзамен: замороженная копия — scripts/exam_holdout.txt
+
+
 def corpus() -> str:
-    """Документация проекта: каждый .md целиком, по порядку имён (без Наработок)."""
+    """Документация проекта: каждый .md целиком, по порядку имён (без Наработок и без
+    файла экзамена — docs/Цель AGI.md: его замороженная копия scripts/exam_holdout.txt
+    экзаменует все режимы одним и тем же текстом, этап 497; прежде экзамен брали из
+    живой документации, которую каждая сессия правит, — числа сессий были несравнимы)."""
     parts = []
     for path in sorted(glob.glob(os.path.join(ROOT, "**", "*.md"), recursive=True)):
-        if os.sep + "Наработки" + os.sep in path or os.sep + ".git" + os.sep in path:
+        if os.sep + "Наработки" + os.sep in path or os.sep + ".git" + os.sep in path or path == HOLDOUT:
             continue
         with open(path, encoding="utf-8") as handle:
             parts.append(handle.read())
     return "\n".join(parts)
+
+
+def holdout() -> str:
+    """Текст экзамена — замороженный (не меняется между сессиями)."""
+    with open(os.path.join(ROOT, "scripts", "exam_holdout.txt"), encoding="utf-8") as handle:
+        return handle.read()
 
 
 def vocab_from(cfg, train_words: list, held_words: list) -> tuple:

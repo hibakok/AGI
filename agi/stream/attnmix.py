@@ -16,14 +16,26 @@
 _learn_ashare (доля в смеси), _attn_view (контекст, кандидаты -> вероятности),
 _attn_line (строка «статуса»), _attn_save/_attn_load (файл stream.attn).
 Номера строк и частоты общие с Мотором (_motor_rows, _motor_counts, _motor_priors).
+
+Этап 497 — МНОГОЯДЕРНЫЙ СОН: workers сна — процессы (agi/stream/motor/attnpool.py).
+attn_wake (главная нить, из Background.resume) создаёт их; тогда _attn_sleep
+РАЗДАЁТ работникам куски истории (POOL_TOKENS токенов каждому) и не ждёт —
+остальной сон идёт дальше; готовый круг собирает _attn_merge: среднее весов
+работников, потеря первого круга, доля в смеси. config.attn_workers: -1 — по
+числу ядер (все, кроме одного), 0 — сон в одной нити (прежний путь), k — k
+работников. attn_sleep_end (из Background.stop) закрывает работников до записи
+модели на диск.
 """
 from __future__ import annotations
 
+import random
+import threading
+import time
 from typing import Dict, Optional
 
 from .attnmix_config import ATTN_MEASURE, NUMERIC
 from .motor.attn import Attn
-from .motor import attnstore
+from .motor import attnpool, attnstore
 from .weights import SURE_LOG
 
 __all__ = ["AttnMix", "ATTN_MEASURE", "NUMERIC"]
@@ -41,16 +53,103 @@ class AttnMix:
         self.absorb_a: Optional[float] = None
         self.acursor = self.config.attn.ctx
         self.aepochs = 0
+        self._attn_pool = None                 # работники сна (этап 497) или None
+        self._attn_pool_off = False            # работников не будет (выключено или недоступно)
+        self._attn_feedgen = 0                 # поколение частот (меняется с ростом словаря)
+        self.atokens = 0                       # токенов, выученных работниками
+        self.aspeed: Optional[float] = None    # их скорость, т/с (живая: с паузами диалога)
         self._attn_feed()
         self.attn.set_priors(self._motor_priors())
 
     def _attn_feed(self) -> None:
         """Обновить таблицу соперников (словарь растёт — частоты меняются)."""
+        self._attn_feedgen += 1
         try:
             self.attn.set_counts(self._motor_counts())
         except NUMERIC:
             pass
 
+    # ---- этап 497: работники сна ----
+    def attn_wake(self) -> None:
+        """Главная нить перед паузой диалога: создать работников многоядерного сна.
+
+        Породить процесс из нити фона небезопасно — поэтому только главная нить;
+        повторные вызовы ничего не делают. Работники недоступны (платформа, квота)
+        — сон остаётся в одной нити, как прежде."""
+        if self._attn_pool is not None or self._attn_pool_off:
+            return
+        if threading.current_thread() is not threading.main_thread():
+            return
+        workers = self.config.attn_workers
+        if workers < 0:
+            workers = attnpool.auto_workers()
+        if workers == 0:
+            self._attn_pool_off = True
+            return
+        try:
+            self._attn_pool = attnpool.AttnPool(self.attn, workers)
+        except Exception:  # noqa: BLE001 — любые аварии создания процессов: сон в одной нити
+            self._attn_pool_off = True
+
+    def attn_sleep_end(self) -> None:
+        """Прощание: закрыть работников (до записи модели на диск)."""
+        self._attn_pool_close()
+        self._attn_pool_off = True
+
+    def _attn_pool_close(self) -> None:
+        pool, self._attn_pool = self._attn_pool, None
+        if pool is not None:
+            try:
+                pool.close()
+            except Exception:  # noqa: BLE001 — завершение не должно рвать прощание
+                pass
+
+    def _attn_merge(self, pool, done: list, loss_count: float, loss_weights: Optional[float]) -> None:
+        """Готовый круг: среднее весов работников -> в модель; потеря первого круга -> доля в смеси; скорость."""
+        results = [r for r in done if r is not None]
+        if not results:
+            return
+        first = [r["before"] for r in results if r["before"] is not None]
+        if first:
+            self.aretention = self._ema(self.aretention, sum(first) / len(first))
+        attnpool.mean_into(self.attn, [r["weights"] for r in results], [r["touch"] for r in results])
+        self.attn.t = sum(r["t"] for r in results) // len(results)
+        spent = max(pool.elapsed(), 1e-6)
+        self.atokens += self._attn_job_tokens
+        self.aspeed = self._ema(self.aspeed, self._attn_job_tokens / spent)
+        if first and self.aretention is not None:
+            other = loss_count if loss_weights is None else min(loss_count, loss_weights)
+            self._learn_ashare(self.aretention, other)
+        self.dirty = True
+
+    def _attn_sleep_pool(self, pool, loss_count: float, loss_weights: Optional[float]) -> None:
+        """Многоядерный сон: собрать готовый круг, затем раздать следующий (без ожидания)."""
+        cfg = self.config.attn
+        ctx_len, need = cfg.ctx, attnpool.POOL_TOKENS
+        done = pool.poll()
+        if done:
+            self._attn_merge(pool, done, loss_count, loss_weights)
+        if not pool.alive():
+            self._attn_pool_close()
+            return
+        if pool.busy() or len(self.history) < cfg.batch + ctx_len:
+            return
+        jobs, start = [], self.acursor
+        for _ in range(pool.live()):
+            if start + need > len(self.history):
+                start, self.aepochs = ctx_len, self.aepochs + 1
+            jobs.append(self._motor_rows(self.history[start - ctx_len:start + need]))
+            start += need
+        self.acursor = start
+        self._attn_job_tokens = sum(len(seq) - ctx_len for seq in jobs)
+        try:
+            counts = None if pool.gen == self._attn_feedgen else self._motor_counts()
+        except NUMERIC:
+            return
+        pool.dispatch(self.attn, [(seq, self.aepochs == 0) for seq in jobs], counts,
+                      self._attn_feedgen, random.getrandbits(28))
+
+    # ---- замер и учёба ----
     def _attn_measure(self, lead, ids) -> Optional[float]:
         """Живой оборот: средняя потеря Внимания по полному словарю ДО учёбы (первые токены оборота)."""
         ctx_len = self.config.attn.ctx
@@ -71,7 +170,12 @@ class AttnMix:
 
     def _attn_sleep(self, loss_count: float, loss_weights: Optional[float]) -> None:
         """Шаг сна: окно истории batch токенов от своего курсора; первый круг — замер до учёбы,
-        затем учёба каждого токена; доля в смеси учится по замеру первого круга."""
+        затем учёба каждого токена; доля в смеси учится по замеру первого круга.
+        Есть работники сна (этап 497) — то же делают они, каждое ядро — свой кусок."""
+        pool = self._attn_pool
+        if pool is not None:
+            self._attn_sleep_pool(pool, loss_count, loss_weights)
+            return
         cfg = self.config.attn
         need, ctx_len = cfg.batch, cfg.ctx
         if len(self.history) < need + ctx_len:
@@ -115,6 +219,10 @@ class AttnMix:
         """Часть строки состояния о Внимании: шаги, потеря, доля, речь предсказана заранее, круги сна."""
         attn = self.attn
         kind = "эталон Python" if attn.errors else "машинный код"
+        pool = self._attn_pool
+        if pool is not None:
+            speed = "" if self.aspeed is None else ", {:.0f} т/с".format(self.aspeed)
+            kind += ", сон на {} работниках{}".format(pool.workers, speed)
         if attn.t == 0 and self.aloss is None:
             return ", внимание: ещё не училось ({})".format(kind)
         loss = self.aloss
