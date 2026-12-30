@@ -47,6 +47,11 @@ class Background:
         """Рабочий поток создан и не завершён."""
         return self._thread is not None and self._thread.is_alive()
 
+    @property
+    def stopping(self) -> bool:
+        """Программа прощается: тяжёлую учёбу не начинать (этап 488 — прощание не ждёт шага Глубины)."""
+        return self._stop.is_set()
+
     def resume(self) -> None:
         """Разрешить учёбу (и создать рабочий поток при первом вызове)."""
         with self._lock:
@@ -65,11 +70,17 @@ class Background:
         self._idle.wait()
 
     def stop(self) -> None:
-        """Завершить рабочий поток (программа прощается)."""
+        """Завершить рабочий поток (программа прощается).
+
+        СНАЧАЛА дождаться конца текущего шага (этап 488): прежде join с потолком
+        5 секунд возвращался при долгом шаге (пересчёт классов смысла на полной
+        модели дольше), и прощание писало модель на диск, пока фон ещё учил —
+        RuntimeError «словарь изменился» и несогласованный снимок на диске."""
         with self._lock:
             self._stop.set()
             self._run.set()          # разбудить ожидание, чтобы поток увидел стоп
         if self._thread is not None:
+            self._idle.wait()        # шаг в полёте закончится — модель свободна
             self._thread.join(JOIN_SECONDS)
 
     def _loop(self) -> None:
@@ -100,24 +111,24 @@ class Background:
             except Exception as error:  # noqa: BLE001 — аварийный стоп с записью причины
                 self.error = "{}: {}".format(type(error).__name__, error)
                 break
-            if loss is None:
-                self._idle.set()
-                self._run.wait(IDLE_SLEEP)
-                continue
-            self.steps += 1
-            self._since_flush += 1
-            if self._since_flush >= FLUSH_EVERY:
-                self._since_flush = 0
-                try:
-                    stream.flush()
+            if loss is not None:
+                self.steps += 1
+                self._since_flush += 1
+                if self._since_flush >= FLUSH_EVERY:
+                    self._since_flush = 0
+                    try:
+                        stream.flush()
+                    except OSError:
+                        pass
+            hook = getattr(stream, "hook", None)   # побочная работа сна (этап 487: добытый текст в поток)
+            if hook is not None and not self._stop.is_set():   # ВНУТРИ окна «модель занята» (этап 488: прежде
+                try:                                       # hook шёл после idle.set — главная нить трогала модель,
+                    hook()                                  # пока фон писал); при прощании — не начинать
                 except OSError:
                     pass
             self._idle.set()
-            hook = getattr(stream, "hook", None)   # побочная работа сна (этап 487: добытый текст в поток)
-            if hook is not None:
-                try:
-                    hook()
-                except OSError:
-                    pass
+            if loss is None:
+                self._run.wait(IDLE_SLEEP)
+                continue
             time.sleep(PACE)   # модель свободна; темп сна — 5 шагов в секунду
         self._idle.set()

@@ -73,9 +73,24 @@ class NeuroMix:
         return mean
 
     def _neuro_sleep(self, loss_count: float, loss_weights: Optional[float]) -> None:
-        """Шаг сна: окно истории от своего курсора -> замер ДО учёбы (первый круг — честный), шаг обучения."""
+        """Шаг сна: с долей rehearse_share — РЕПЕТИЦИЯ (блок из резервуара: замер ДО учёбы,
+        шаг обучения, приоритет блока — новая потеря); иначе окно истории от своего курсора
+        (первый круг — замер ДО учёбы честный и запоминается блоку как входной приоритет)."""
         cfg = self.config.neuro
         need = cfg.batch
+        block = self._rehearse_block()
+        if block is not None:
+            lead, window, slot = block
+            propose = self._rehearse_propose
+            try:
+                before = sum(losses_cands(self.neuro, window, self.vocab, lead, propose, self.classes)) / need
+                learn_cands(self.neuro, window, self.vocab, lead, propose, classes=self.classes)
+                after = sum(losses_cands(self.neuro, window, self.vocab, lead, propose, self.classes)) / need
+            except NUMERIC:
+                return
+            self.rehearse.note(slot, before, after, self.background_steps)
+            self.dirty = True
+            return
         if len(self.history) < need:
             return
         start = self.ncursor
@@ -115,10 +130,10 @@ class NeuroMix:
             return ", кора: ещё не училась"
         loss = self.nloss
         heard = "" if self.absorb_n is None else ", речь предсказана заранее {:.0%}".format(self.absorb_n)
-        return ", кора: шагов {}, потеря {} (перплексия {:.0f}), доля в смеси {:.0%}, слов с вектором {}{}, кругов сна {}".format(
+        return ", кора: шагов {}, потеря {} (перплексия {:.0f}), доля в смеси {:.0%}, слов с вектором {}{}, кругов сна {}{}".format(
             neuro.steps, "—" if loss is None else "{:.2f}".format(loss),
             pow(2.718281828, loss) if loss is not None else 0.0,
-            self.nshare, len(neuro.emb), heard, self.nepochs)
+            self.nshare, len(neuro.emb), heard, self.nepochs, self._rehearse_line())
 
     def _neuro_save(self) -> None:
         """Записать кору (авария диска не рвёт запись остального)."""

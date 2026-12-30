@@ -13,10 +13,11 @@ from .chunkmix import ChunkMix
 from .deepmix import DeepMix
 from .epismix import EpisMix
 from .neuromix import NeuroMix
+from .rehearsemix import RehearseMix
 from .sharemix import ShareMix
 
 
-class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix):
+class ViewLines(ShareMix, ChunkMix, EpisMix, DeepMix, NeuroMix, RehearseMix):
     """Примесь фасада: строки состояния."""
 
     def status_line(self) -> str:

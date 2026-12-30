@@ -62,6 +62,8 @@ class Config(NamedTuple):
     w_bits: int = 10        # гиперплоскостей классов слов (2^w_bits классов) — прежние LSH-подписи (classes.py, лаборатория сравнения)
     m_clusters: int = 128   # классов смысла (meaning.py, Каркас — этап 487)
     w_every: int = 256      # шагов сна между пересчётами классов
+    rehearse_tokens: int = 2_000_000   # бюджет резервуара репетиции в токенах (~9 МБ ОЗУ; этап 488)
+    rehearse_share: float = 0.5        # доля шагов сна Коры из резервуара (остальные — свежая история)
     deep: DeepConfig = DeepConfig()   # обучаемая двоичная сеть (взгляд «глубина»)
     neuro: NeuroConfig = NeuroConfig()   # нейронный взгляд «Кора» (вложения слов)
 
@@ -70,4 +72,5 @@ DEFAULT = Config()
 # Малая модель: проверки мастерской (сотни реплик фаззинга за секунды).
 TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
-              w_nodes=30000, w_bits=6, m_clusters=16, w_every=64, deep=DEEP_TINY, neuro=NEURO_TINY)
+              w_nodes=30000, w_bits=6, m_clusters=16, rehearse_tokens=40000, w_every=64,
+              deep=DEEP_TINY, neuro=NEURO_TINY)

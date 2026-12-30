@@ -8,22 +8,28 @@
 1. СВОЯ ДОКУМЕНТАЦИЯ (офлайн, первый старт). Новорождённая система (опыта
    меньше OWN_FRESH токенов) первым делом читает README и docs/ репозитория
    как книгу: миллион токенов русского текста — и заодно знание о себе.
+   Первая порция — при старте (старт остаётся мгновенным), остальные —
+   порциями во сне через ту же очередь, что и сеть (этап 488: до этого
+   самочтение молча читало пустую папку — root() смотрел выше корня).
 2. СЕТЬ (во сне). Пока человек печатает, отдельная нить раз в PACE_NET секунд
    просит у публичного API русской Википедии порцию случайных статей
    (только чтение), чистит викитекст и складывает готовый текст в очередь;
    поток сна забирает очередную порцию в Поток тем же путём, что и файлы
-   опыта (Stream.text). Потолки: MAX_ARTICLES статей и MAX_BYTES знаков за
-   жизнь папки данных; очередь невыученного полна — сеть ждёт. Флаг среды
-   AGI_NONET=1 выключает сеть; проверки мастерской (AGI_STREAM_TINY) сети
-   и самочтения не знают вовсе.
+   опыта (Stream.text). Потолки (этап 488): MAX_ARTICLES статей за жизнь
+   папки и потолок знаков, РАСТУЩИЙ С ОПЫТОМ (ceiling: не меньше MAX_BYTES и
+   GROW × токенов опыта) — рост системы не закрыт; очередь невыученного полна —
+   сеть ждёт. Копии прочитанного — скользящее окно KEEP_FILES файлов: старые
+   удаляются, диск не растёт. Флаг среды AGI_NONET=1 выключает сеть;
+   проверки мастерской (AGI_STREAM_TINY) сети и самочтения не знают вовсе.
 
 Вход — поток опыта, папка данных, корень программы; выход — знаки опыта,
 число статей, файлы data/сеть/NNNN.txt (прозрачность: что прочитано).
 
 Кирпичики: plain (викитекст -> чистый текст), own_text (корень -> текст
 документации), Seeker.read_own (первый старт -> знаков), Seeker.fetch (одна
-порция из сети -> (текст, статей)), Seeker.drain (очередь -> поток),
-Seeker.start/stop (нить).
+порция из сети -> (текст, статей)), Seeker.ceiling (потолок знаков с ростом
+опыта), Seeker._store (порция -> файл; старые копии удалены), Seeker.drain
+(очередь -> поток), Seeker.start/stop (нить).
 """
 from __future__ import annotations
 
@@ -35,12 +41,15 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from ..system import web
+from ..stream.config import DEFAULT
 
 API = "https://ru.wikipedia.org/w/api.php"
 BATCH = 50               # статей за один запрос
 PACE_NET = 4.0           # секунд между запросами (вежливость к сервису)
-MAX_ARTICLES = 5000      # потолок статей за жизнь папки данных
-MAX_BYTES = 30_000_000   # потолок знаков из сети
+MAX_ARTICLES = 250_000   # потолок статей за жизнь папки данных (≈ 100 млн токенов опыта)
+MAX_BYTES = 500_000_000  # потолок знаков из сети — и не меньше GROW × токенов опыта (растёт с системой)
+GROW = 8                 # знаков на токен опыта: потолок растёт вместе с опытом (этап 488)
+KEEP_FILES = 100        # копий прочитанного в data/сеть (последние 100 файлов ≈ 30 МБ): старые удаляются — диск не растёт
 OWN_FRESH = 5000         # токенов опыта меньше — система новорождённая
 OWN_CHUNK = 20000        # знаков документации за порцию
 OWN_MAX = 4_000_000      # потолок знаков документации
@@ -77,8 +86,12 @@ def plain(wiki: str) -> str:
 
 
 def root() -> Path:
-    """Корень программы — папка пакета agi (документация репозитория живёт здесь)."""
-    return Path(__file__).resolve().parents[3]
+    """Корень программы — папка репозитория (agi/core/seeker.py → parents[2]).
+
+    Рана этапа 487: было parents[3] — папка ВЫШЕ корня; самочтение при рождении
+    молча читало пустоту (own_text прощал отсутствие файлов). Исправлено этапом 488.
+    """
+    return Path(__file__).resolve().parents[2]
 
 
 def own_text(root: Path) -> str:
@@ -120,12 +133,21 @@ class Seeker:
 
     # --- первый старт ------------------------------------------------------
     def read_own(self, root: Path) -> int:
-        """Новорождённой системе прочитать документацию репозитория. -> знаков."""
-        if os.environ.get("AGI_STREAM_TINY") or self.stream.tokens > OWN_FRESH:
+        """Новорождённой системе прочитать документацию репозитория. -> знаков.
+
+        В режиме проверок не читает: малая модель Потока (профиль TINY — по
+        бюджету счёта) или флаг AGI_STREAM_TINY. Рана этапа 487: судили только
+        по флагу окружения, а модули этапов идут в одном процессе без него.
+        """
+        if os.environ.get("AGI_STREAM_TINY") or self.stream.config.nodes < DEFAULT.nodes:
+            return 0
+        if self.stream.tokens > OWN_FRESH:
             return 0
         text = own_text(root)
-        for at in range(0, len(text), OWN_CHUNK):
-            self.stream.text(text[at:at + OWN_CHUNK])
+        head, rest = text[:OWN_CHUNK], text[OWN_CHUNK:]
+        self.stream.text(head)                      # первая порция сразу — старт мгновенный, сну есть окно
+        with self._lock:                             # остальные (≈ 0,9 млн токенов) — порциями во сне, раньше сети
+            self.ready.extend(rest[at:at + OWN_CHUNK] for at in range(0, len(rest), OWN_CHUNK))
         self.own_chars = len(text)
         self.stream.dirty = bool(text)
         return self.own_chars
@@ -144,9 +166,13 @@ class Seeker:
         if self._thread is not None:
             self._thread.join(2.0)
 
+    def ceiling(self) -> int:
+        """Потолок знаков из сети: не меньше MAX_BYTES и GROW × токенов опыта — растёт с системой."""
+        return max(MAX_BYTES, GROW * self.stream.tokens)
+
     def full(self) -> bool:
         """Достаточно ли уже добыто (потолки) и успевает ли поток переваривать."""
-        return (self.articles >= MAX_ARTICLES or self.chars >= MAX_BYTES
+        return (self.articles >= MAX_ARTICLES or self.chars >= self.ceiling()
                 or len(self.stream.wqueue) > QUEUE_FULL)
 
     def fetch(self) -> Optional[Tuple[str, int]]:
@@ -185,8 +211,7 @@ class Seeker:
                 continue
             text, count = got
             try:
-                self.folder.mkdir(parents=True, exist_ok=True)
-                (self.folder / "%04d.txt" % (self.articles // BATCH)).write_text(text, encoding="utf-8")
+                self._store(text)
             except OSError:
                 self.error = "не писать файл опыта сети"
                 continue
@@ -195,11 +220,22 @@ class Seeker:
             with self._lock:
                 self.ready.append(text)
 
+    def _store(self, text: str) -> None:
+        """Записать порцию в data/сеть/NNNN.txt (номер = статьи / BATCH); копии старше
+        KEEP_FILES удалить — скользящее окно: прозрачность без роста диска."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        number = self.articles // BATCH
+        (self.folder / ("%04d.txt" % number)).write_text(text, encoding="utf-8")
+        if number >= KEEP_FILES:
+            (self.folder / ("%04d.txt" % (number - KEEP_FILES))).unlink()
+
     # --- очередь в поток ---------------------------------------------------
     def drain(self) -> int:
-        """Сон забирает добытый текст в Поток (вызывается потоком сна — модель свободна)."""
+        """Сон забирает добытый текст в Поток (вызывается потоком сна — модель свободна):
+        ОДНА порция за вызов (этап 488 — прежде вся очередь разом: 0,9 млн токенов
+        самочтения держали бы прощание полминуты). -> число порций."""
         with self._lock:
-            batch, self.ready = self.ready, []
+            batch, self.ready = self.ready[:1], self.ready[1:]
         for text in batch:
             self.stream.text(text)
         if batch:

@@ -120,7 +120,11 @@ def check_live() -> None:
     expect("сон пересчитал классы смысла", stream.classes.words() > 0, str(stream.classes.words()))
     state.seeker.ready.append("дельфины плавают в океане")
     expect("искатель отдаёт очередь в поток", state.seeker.drain() == 1)
-    expect("в режиме проверок себя не читает", state.seeker.read_own(Path(ROOT)) == 0)
+    os.environ["AGI_STREAM_TINY"] = "1"          # режим проверок — явно, как у сквозных запусков (рана этапа 487: ждали флага, которого в процессе нет)
+    try:
+        expect("в режиме проверок себя не читает", state.seeker.read_own(Path(ROOT)) == 0)
+    finally:
+        os.environ.pop("AGI_STREAM_TINY", None)
     folder = Path(tempfile.mkdtemp())
     stream.folder = folder
     stream.save()

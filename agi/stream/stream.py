@@ -75,6 +75,7 @@ class Stream(ViewLines):
         self._episodes_init()                      # быстрая память (эпизоды) и сеть «глубина»
         self._deep_init()
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
+        self._rehearse_init()                      # резервуар репетиции — пожизненная память сна (этап 488)
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.wloss: Optional[float] = None         # потеря весов на окне сна
         self.wcursor = 0                           # курсор замера удержания счёта по истории (ходит кругами)
@@ -175,10 +176,12 @@ class Stream(ViewLines):
         return loss
 
     def _remember(self, ids: List[int]) -> None:
-        """Помнить опыт для «сна»; старое сверх HISTORY забывается."""
+        """Помнить опыт для «сна»; старое сверх HISTORY уходит из истории в РЕЗЕРВУАР репетиции (этап 488)."""
         self.history.extend(ids)
         if len(self.history) > 2 * HISTORY:
-            del self.history[:len(self.history) - HISTORY]
+            cut = len(self.history) - HISTORY
+            self._rehearse_feed(self.history[:cut])
+            del self.history[:cut]
 
     def _count(self, loss: float, count: int, spent: float) -> None:
         """Статистика шага: бегущая потеря, секунды, скорость."""
@@ -234,6 +237,11 @@ class Stream(ViewLines):
         self._learn_share()
         if wloss is not None:
             self._learn_wshare(wloss, loss)
+        if self.background.stopping:         # прощание: тяжёлую учёбу не начинать, шаг короткий (этап 488)
+            self.background_steps += 1
+            self.steps += 1
+            self.dirty = True
+            return loss
         if self.background_steps % self.config.deep.every == 0:
             self._deep_sleep(loss, wloss)     # шаг Глубины: окно истории от своего курсора
         if self.background_steps % self.config.neuro.every == 0:
@@ -371,6 +379,7 @@ class Stream(ViewLines):
         (self.folder / "stream.meaning").write_bytes(self.classes.pack())   # векторы смысла и предсказатель классов
         self._deep_save()
         self._neuro_save()
+        self._rehearse_save()
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
             (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
         (self.folder / "stream.chunks").write_bytes(dumps_count(self.chunk_counter))
@@ -423,6 +432,7 @@ class Stream(ViewLines):
         self.nloss = data.get("nloss")
         self.nretention = data.get("nretention")
         self._neuro_load()
+        self._rehearse_load()
         try:
             self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
             waiting = max(0, min(len(self.history), int(data.get("wqueue", 0))))
