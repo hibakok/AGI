@@ -75,16 +75,28 @@ class TowerBackward:
         self.dE[:T * d] = self.dX[:T * d]                      # градиент вложения слова — строка своей позиции
         g["P"][:T * d] = self.dX[:T * d]                       # вложение позиции t влияет только на позицию t
 
-    def _alpha(self) -> tuple[float, float]:
-        """Шаг и малая добавка Адама с поправкой на номер шага и разгоном."""
+    def _alpha(self) -> tuple[float, float, float]:
+        """(шаг Адама, малая добавка, шаг расписания): поправка на номер шага и разгон; при cycle > 0 — косинус
+        внутри круга с тёплым рестартом (этап 499): u = (t−1) mod cycle / cycle, множитель
+        lr_floor + (1 − lr_floor)·(1 + cos πu)/2. Длящемуся обучению нужен конец круга (закрепить
+        выученное малым шагом) и новый круг (учить дальше)."""
         self.t += 1
         c2 = math.sqrt(1.0 - 0.999 ** self.t)
         warm = min(1.0, self.t / max(1, self.cfg.warmup))
-        return self.cfg.lr * warm * c2 / (1.0 - 0.9 ** self.t), self.cfg.eps * c2
+        if self.cfg.cycle > 0:
+            u = (self.t - 1) % self.cfg.cycle / self.cfg.cycle
+            warm *= self.cfg.lr_floor + (1.0 - self.cfg.lr_floor) * 0.5 * (1.0 + math.cos(math.pi * u))
+        return self.cfg.lr * warm * c2 / (1.0 - 0.9 ** self.t), self.cfg.eps * c2, self.cfg.lr * warm
 
-    def apply(self, alpha: float, eps: float) -> None:
-        """Шаг Адама по всем весам (по градиентам словаря g)."""
+    def apply(self, alpha: float, eps: float, sched: float | None = None) -> None:
+        """Шаг Адама по всем весам (по градиентам словаря g); при decay > 0 — прежде весовой распад
+        w *= 1 − sched·decay (AdamW; только веса — моменты m, v в хвосте массива не трогаются)."""
         p, g = self.p, self.g
+        if self.cfg.decay > 0.0:
+            keep = 1.0 - (self.cfg.lr if sched is None else sched) * self.cfg.decay
+            for name, adam in self._adam.items():
+                self._mulv(p[name], len(g[name]), keep)
+            self._mulv(p["E"], self.rows * self.cfg.d, keep)
         for name, adam in self._adam.items():
             adam(p[name], g[name], len(g[name]), alpha, eps)
         self._adam_e(p["E"], self.ids, self.ones, self.dE, self.T, alpha, eps)
@@ -93,6 +105,6 @@ class TowerBackward:
         """Один шаг учёбы окном ids: вернуть потерю окна ДО шага."""
         loss = self.loss(ids)
         self.backward()
-        alpha, eps = self._alpha()
-        self.apply(alpha, eps)
+        alpha, eps, sched = self._alpha()
+        self.apply(alpha, eps, sched)
         return loss

@@ -330,7 +330,7 @@ def _m_fwd(m: Machine, d: int, heads: int, dh: int, scale: float, slopes: list[f
     return m.load(a)
 
 
-def _m_bwd(m: Machine, d: int, heads: int, dh: int, ctx: int):
+def _m_bwd(m: Machine, d: int, heads: int, dh: int, ctx: int, scale: float):
     a = Asm()
     _pro(a)
     chunks = dh // 4
@@ -382,13 +382,15 @@ def _m_bwd(m: Machine, d: int, heads: int, dh: int, ctx: int):
         a.add64(R10, 4)
         _loop(a, p1b)
         a.stss(0, R9, ctx * 4)
-        head_ptrs(h)                                     # ds_j = P_j·(dp_j − центр) → S[j]
+        head_ptrs(h)                                     # ds_j = P_j·(dp_j − центр)·scale → S[j] (этап 499: масштаб как в прямом ходе)
+        a.ldconst(4, "scale")
         p2 = a.here()
         _bc(a, 0, RCX)
         _bc(a, 3, R9, ctx * 4)
         a.op(0x5C, 0, 3)
         _bc(a, 1, R10)
         a.op(0x59, 0, 1)
+        a.op(0x59, 0, 4)
         a.stss(0, RCX)
         a.add64(RCX, 4)
         a.add64(R10, 4)
@@ -450,6 +452,7 @@ def _m_bwd(m: Machine, d: int, heads: int, dh: int, ctx: int):
         _loop(a, p3)
     _restore_mxcsr(a)
     a.ret()
+    a.const4("scale", scale)
     return m.load(a)
 
 
@@ -459,7 +462,7 @@ def machine(k, d: int, heads: int, ctx: int, scale: float, slopes: list[float], 
         raise ValueError("d кратно heads и 4; d / heads кратно 4 и не больше 16")
     m, dh = k.m, d // heads
     return attnref.Window(d, heads, ctx, _m_triples(m, d), _m_fwd(m, d, heads, dh, scale, slopes),
-                  _m_bwd(m, d, heads, dh, ctx), _m_scatter(m, d), _m_adam_rows(m, d, om, ov))
+                  _m_bwd(m, d, heads, dh, ctx, scale), _m_scatter(m, d), _m_adam_rows(m, d, om, ov))
 
 
 # ---- сборка с самопроверкой ----

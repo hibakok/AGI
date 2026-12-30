@@ -51,7 +51,9 @@ class PersistMixin:
                         "nloss": self.nloss, "nretention": self.nretention, "cshare": self.cshare,
                         "copyable": {str(k): v for k, v in self.copyable.items()},
                         "copygate": {"{},{}".format(*k): v for k, v in self.copygate.items()},
-                        "wqueue": len(self.wqueue), "memory": self._episodes_json(), **tail},
+                        "wqueue": len(self.wqueue), "memory": self._episodes_json(),
+                        "tshare": self.tshare, "tcursor": self.tcursor, "tepochs": self.tepochs,
+                        "tretention": self.tretention, "ttokens": self.ttokens, **tail},
                        ensure_ascii=False), encoding="utf-8")
         save_count(self.folder, self.counter)
         save_weights(self.folder, self.weights)
@@ -60,6 +62,7 @@ class PersistMixin:
         self._neuro_save()
         self._motor_save()
         self._attn_save()
+        self._tower_save()
         self._rehearse_save()
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
             (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
@@ -120,7 +123,13 @@ class PersistMixin:
         self._neuro_load()
         self._motor_load()
         self._attn_load()
+        self._tower_load()
         self._rehearse_load()
+        self.tshare = float(data.get("tshare", 0.0))
+        self.tcursor = int(data.get("tcursor", self.config.tower.ctx))
+        self.tepochs = int(data.get("tepochs", 0))
+        self.tretention = data.get("tretention")
+        self.ttokens = int(data.get("ttokens", 0))
         try:
             self.history = [int(one) for one in (self.folder / "stream.history").read_text(encoding="utf-8").split()][-HISTORY:]
             waiting = max(0, min(len(self.history), int(data.get("wqueue", 0))))

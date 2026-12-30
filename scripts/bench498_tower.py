@@ -50,13 +50,13 @@ def run(words: list, n: int, held: int, cfg: TowerConfig, seed: int) -> tuple[fl
     tw = Tower(RARE + 1, cfg, priors, seed)
     seq = rows_of(train_ids)
     t0 = time.process_time()
-    for s in range(cfg.ctx, len(seq) + 1, cfg.ctx):
-        tw.step(seq[s - cfg.ctx:s])
+    for s in range(cfg.ctx + 1, len(seq) + 1, cfg.ctx):     # окно: ctx входов + ctx целей (этап 499)
+        tw.step(seq[s - cfg.ctx - 1:s])
     speed = len(seq) / (time.process_time() - t0)
     full = seq[-cfg.ctx:] + rows_of(vocab.encode(" ".join(exam)))
     loss = base = 0.0
     for pos in range(cfg.ctx, len(full)):
-        tw.loss(full[pos - cfg.ctx:pos])
+        tw.loss(full[pos - cfg.ctx:pos + 1])
         loss += tw.pos_loss[cfg.ctx - 1]
         base -= math.log((counts[full[pos]] + 0.1) / (total + 0.1 * (RARE + 1)))
     return math.exp(loss / held), math.exp(base / held), speed
@@ -78,10 +78,13 @@ def main() -> None:
     ap.add_argument("--sizes", default="20000,60000")
     ap.add_argument("--held", type=int, default=600)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--decay", type=float, default=0.0)      # весовой распад AdamW (этап 499)
+    ap.add_argument("--cycle", type=int, default=0)          # шагов в круге спуска (0 — постоянный шаг)
     args = ap.parse_args()
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     from bench_stream import corpus
-    cfg = TowerConfig(d=args.d, layers=args.layers, heads=args.heads, dff=args.dff, ctx=args.ctx, lr=args.lr)
+    cfg = TowerConfig(d=args.d, layers=args.layers, heads=args.heads, dff=args.dff, ctx=args.ctx, lr=args.lr,
+                      decay=args.decay, cycle=args.cycle)
     words = _tokenize(corpus())
     print("ГЛУБОКИЙ ПОТОК d=%d слоёв=%d голов=%d dff=%d окно=%d lr=%g; корпус %d токенов" % (
         args.d, args.layers, args.heads, args.dff, args.ctx, args.lr, len(words)), flush=True)

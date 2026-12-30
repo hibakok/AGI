@@ -43,6 +43,7 @@ from .journal import turns_of  # переэкспорт: прежние вызо
 from .weights import SURE_LOG, Weights
 from .viewlines import ViewLines
 from .persist import PersistMixin
+from .towermix import TowerMix
 from .tokens import (AGENT_ID, BEGIN_ID, END_ID, EVENT_ID, FILE_ID, PAD_ID,
                      USER_ID, Vocab)
 
@@ -76,6 +77,7 @@ class Stream(PersistMixin, ViewLines):
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
         self._motor_init()                          # взгляд «мотор»: сеть на машинном коде (этап 494)
         self._attn_init()                           # взгляд «внимание»: индукционные головки по окну 64 (этап 495)
+        self._tower_init()                          # взгляд «башня»: Глубокий Поток, трансформер (этап 499)
         self._rehearse_init()                      # резервуар репетиции — пожизненная память сна (этап 488)
         self.wshare = 0.0                          # вес взгляда «веса» в смеси (учится во сне)
         self.cshare = 0.0                          # доля взгляда повтора (учится в школе, этап 491)
@@ -282,6 +284,8 @@ class Stream(PersistMixin, ViewLines):
             self._motor_sleep(loss, wloss)    # шаг Мотора: окно истории от своего курсора
         if self.background_steps % self.config.attn.every == 0:
             self._attn_sleep(loss, wloss)      # шаг Внимания: окно истории от своего курсора (этап 495)
+        if self.background_steps % self.config.tower.every == 0:
+            self._tower_sleep(loss, wloss)     # шаг Башни: окно ctx целей от своего курсора (этап 499)
         self.dirty = True
         budget = self.config.nodes
         if self.counter.nodes() > budget:
@@ -328,6 +332,7 @@ class Stream(PersistMixin, ViewLines):
                 nview = self.neuro.view(cctx, list(syms), self.vocab, self.classes)
             mview = self._motor_view(ctx + ids, syms) if self.mshare > 0.01 else {}   # взгляд «мотор» (этап 494)
             aview = self._attn_view(ctx + ids, syms) if self.ashare > 0.01 else {}   # взгляд «внимание» (этап 495)
+            tview = self._tower_view(ctx + ids, syms) if self.tshare > 0.01 else {}   # взгляд «башня» (этап 499)
             best = None
             for sym in syms:
                 if sym in FORBID:
@@ -346,6 +351,8 @@ class Stream(PersistMixin, ViewLines):
                     prob = prob * (1.0 - self.mshare) + self.mshare * mview.get(sym, 0.0)
                 if aview:
                     prob = prob * (1.0 - self.ashare) + self.ashare * aview.get(sym, 0.0)
+                if tview:
+                    prob = prob * (1.0 - self.tshare) + self.tshare * tview.get(sym, 0.0)
                 if cdist is not None:   # этап 491: взгляд повтора — слова вопроса как кандидаты ответа
                     prob = self._copy_mix(prob, sym, cdist, ctx + ids)
                 if aspread is not None:   # этап 492: слово фразы тянет свой ответ с любого расстояния

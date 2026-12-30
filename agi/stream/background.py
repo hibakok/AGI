@@ -62,6 +62,9 @@ class Background:
                 wake = getattr(self.stream, "attn_wake", None)   # этап 497: работники сна рождаются в ГЛАВНОЙ нити
                 if wake is not None:                               # (породить процесс из нити фона небезопасно)
                     wake()
+                wake2 = getattr(self.stream, "tower_wake", None)   # этап 499: работники сна башни — тоже из главной нити
+                if wake2 is not None:
+                    wake2()
 
                 self._thread = threading.Thread(target=self._loop,
                                                 name="поток-учёба", daemon=True)
@@ -90,6 +93,9 @@ class Background:
         end = getattr(self.stream, "attn_sleep_end", None)   # этап 497: работники сна закрыть ДО записи модели
         if end is not None:
             end()
+        end2 = getattr(self.stream, "tower_sleep_end", None)   # этап 499: работники башни — тоже до записи
+        if end2 is not None:
+            end2()
 
     def _loop(self) -> None:
         """Тело потока: шаг «сна» (удержание, обрезка памяти), пока разрешено.

@@ -21,6 +21,7 @@ from typing import NamedTuple
 from .deep.config import DEEP_TINY, DeepConfig
 from .motor.attn import ATTN_TINY, AttnConfig
 from .motor.net import MOTOR_TINY, MotorConfig
+from .transformer.config import TOWER_LIVE, TOWER_TINY, TowerConfig
 
 
 class NeuroConfig(NamedTuple):
@@ -77,6 +78,8 @@ class Config(NamedTuple):
     neuro: NeuroConfig = NeuroConfig()   # нейронный взгляд «Кора» (вложения слов)
     motor: MotorConfig = MotorConfig()   # взгляд «мотор»: сеть на машинном коде (этап 494)
     attn: AttnConfig = AttnConfig()      # взгляд «внимание»: внимание по окну 64 на Моторе (этап 495)
+    tower: TowerConfig = TOWER_LIVE   # взгляд «башня»: Глубокий Поток, декодер-трансформер (этап 499)
+    tower_workers: int = -1 # многоядерный сон башни (этап 499): -1 — по числу ядер (все, кроме одного), 0 — одна нить, k — k процессов
     attn_workers: int = -1   # многоядерный сон Внимания (этап 497): -1 — по числу ядер (все, кроме одного), 0 — сон в одной нити, k — k процессов-работников
 
 
@@ -86,4 +89,4 @@ TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
               w_nodes=30000, w_bits=6, m_clusters=16, rehearse_tokens=40000, w_every=64,
               deep=DEEP_TINY, neuro=NEURO_TINY, motor=MOTOR_TINY, attn=ATTN_TINY,
-              attn_workers=0)
+              attn_workers=0, tower=TOWER_TINY, tower_workers=0)

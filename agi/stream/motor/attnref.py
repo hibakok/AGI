@@ -54,7 +54,7 @@ def r_attn_fwd(kv: array, q: array, p: array, out: array, s: array, t: int, npad
 
 
 def r_attn_bwd(kv: array, p: array, gout: array, q: array, dq: array, dkv: array, s: array,
-               t: int, npad: int, d: int, heads: int, ctx: int) -> None:
+               t: int, npad: int, d: int, heads: int, ctx: int, scale: float = 1.0) -> None:
     dh = d // heads
     for hh in range(heads):
         off, base = hh * dh, hh * t
@@ -63,7 +63,7 @@ def r_attn_bwd(kv: array, p: array, gout: array, q: array, dq: array, dkv: array
             s[j] = sum(kv[j * 2 * d + d + off + i] * gout[off + i] for i in range(dh))
             centre += p[base + j] * s[j]
         for j in range(npad, t):
-            ds = p[base + j] * (s[j] - centre)
+            ds = p[base + j] * (s[j] - centre) * scale      # этап 499: масштаб 1/sqrt(dh) — как в прямом ходе
             s[j] = ds
             for i in range(dh):
                 dq[off + i] += ds * kv[j * 2 * d + off + i]
@@ -110,7 +110,7 @@ def python(d: int, heads: int, ctx: int, scale: float, slopes: list[float], om: 
     return Window(d, heads, ctx,
                   lambda x, inn, t: r_triples(x, inn, t, d),
                   lambda kv, q, p, out, s, t, npad: r_attn_fwd(kv, q, p, out, s, t, npad, d, heads, scale, slopes),
-                  lambda kv, p, gout, q, dq, dkv, s, t, npad: r_attn_bwd(kv, p, gout, q, dq, dkv, s, t, npad, d, heads, ctx),
+                  lambda kv, p, gout, q, dq, dkv, s, t, npad: r_attn_bwd(kv, p, gout, q, dq, dkv, s, t, npad, d, heads, ctx, scale),
                   lambda gin, gx, t: r_scatter(gin, gx, t, d),
                   lambda e, idx, g, n, alpha, eps: r_adam_rows(e, idx, g, n, d, om, ov, alpha, eps))
 

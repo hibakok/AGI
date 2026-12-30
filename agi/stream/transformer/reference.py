@@ -22,7 +22,7 @@ def ref_loss(p: dict, cfg: TowerConfig, rows: int, ids, eps: float | None = None
     """Потеря окна (среднее −log p следующего токена) — эталон двойной точности."""
     eps = cfg.norm_eps if eps is None else eps
     d, dff, H, L = cfg.d, cfg.dff, cfg.heads, cfg.layers
-    dh, live, T = d // H, rows - 4, len(ids)
+    dh, live, T = d // H, rows - 4, len(ids) - 1     # входы — все токены кроме последнего; цель t — ids[t + 1]
     scale, slopes = 1.0 / math.sqrt(dh), [2.0 ** (-8.0 / (h + 1)) for h in range(H)]
 
     def norm(x, g):
@@ -60,5 +60,5 @@ def ref_loss(p: dict, cfg: TowerConfig, rows: int, ids, eps: float | None = None
         xf = norm(X[t], p["Gf"]) + [1.0, 0.0, 0.0, 0.0]
         lg = [dot(p["U"], r * (d + 4), xf, d + 4) for r in range(live)]
         mx = max(lg)
-        tot += mx + math.log(sum(math.exp(v - mx) for v in lg)) - lg[min(ids[t], live - 1)]
+        tot += mx + math.log(sum(math.exp(v - mx) for v in lg)) - lg[min(ids[t + 1], live - 1)]
     return tot / T

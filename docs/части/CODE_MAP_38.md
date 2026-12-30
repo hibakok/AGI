@@ -40,3 +40,34 @@ attnmix → motor/attnpool (шов — часть 36, карточки attnmix �
 ### agi/stream/config.py — дополнение (этап 497)
 
 - `Config.attn_workers` — вход: ничего; выход: -1 (по числу ядер) | 0 (одна нить) | k; функция: режим многоядерного сна Внимания; TINY — 0 (проверки мастерской процессов не порождают).
+
+## Этап 499 — честная цель, правило на масштабе, шов башни (0.484.0; сессия 289)
+
+### agi/stream/towermix.py — примесь фасада: башня в живом Потоке
+
+- `TowerMix._tower_init()` — вход: config, частоты словаря (`_motor_priors`); выход: —; функция: создать башню `Tower(vocab_max + 1, config.tower, priors)`, обнулить долю, курсор, круги, скорость.
+- `_tower_rows(ids)` — вход: номера токенов; выход: array('q') строк (корзина редких — одна строка «редкое»); функция: тот же маппинг строк, что у Мотора.
+- `_tower_sleep(loss_count, loss_weights)` — вход: потеря счёта и весов на окне сна; выход: —; функция: шаг сна башни — с долей `rehearse_share` блок из резервуара репетиции (loss до → step → loss после → `rehearse.note`, приоритет по прогрессу), иначе окно истории ctx + 1 от своего курсора (на первом круге замер до учёбы → `_learn_tshare`); обновляет ttokens, tspeed, dirty.
+- `_learn_tshare(tloss, other)` — вход: потеря башни и лучший из соперников; выход: —; функция: доля в смеси сигмоидой разности потерь (EMA).
+- `_tower_view(ctx, syms)` — вход: контекст, кандидаты; выход: {номер: вероятность}; функция: `tower.probs_last` для следующего токена после ctx.
+- `_tower_line()`, `_tower_save()`, `_tower_load()` — строка «статуса»; файл stream.tower (чужой размер — новая).
+
+### Изменённые карточки
+
+- agi/stream/transformer/model.py `Tower.loss(ids)`: ids — 2…ctx + 1 токенов, цель позиции t — ids[t + 1] (этап 499).
+- agi/stream/transformer/backward.py `_alpha()` → (шаг Адама, ε, шаг расписания): косинус по кругам с рестартом; `apply(alpha, eps, sched)`: распад AdamW через `mulv`.
+- agi/stream/transformer/config.py: поля decay, cycle, lr_floor, every; TOWER_LIVE (d=128 × 4, круг 5000, распад 0,01).
+- agi/stream/config.py: `Config.tower` (TOWER_LIVE; в TINY — TOWER_TINY).
+- agi/stream/stream.py: `_tower_init` в конструкторе, `_tower_sleep` в replay_step, `_tower_view` в forecast.
+- agi/stream/persist.py: поля tshare/tcursor/tepochs/tretention/ttokens в stream.json, `_tower_save/_tower_load`.
+- agi/stream/viewlines.py: TowerMix в основаниях, `_tower_line` в статусе.
+- agi/stream/motor/attnk.py `_m_bwd`, attnref.py `r_attn_bwd`: ds умножается на scale (константа «scale»).
+- tools/stage499_check.py (13 проверок), tools/stage498_check.py (отрицательный контроль, честное связывание), tools/stage495_check.py (эталон с масштабом), scripts/bench498_tower.py (--decay, --cycle; окна ctx + 1).
+
+### agi/stream/towerpool.py — многоядерный сон башни (этап 499)
+
+- `auto_workers()` — вход: ничего; выход: число работников; функция: все ядра, кроме одного, но ≤ WORKERS_MAX (8) и ≥ 1.
+- `_worker(conn, rows, cfg)` — вход: канал, размер словаря, конфиг; выход: —; функция: тело процесса — построить свою башню, круг «получить веса → учить на своих окнах → вернуть веса» (потеря до/после по 4 окнам).
+- `mean_into(tower, parts, addv, mulv)` — вход: башня, словари весов работников, ядра; выход: число частей; функция: среднее (веса, m, v) в tower.p ядрами Мотора.
+- `TowerPool(rows, cfg, workers)` — `dispatch(weights, jobs)` раздать окна живым работникам; `poll()` — None (круг идёт) или результаты; `busy()`, `live()`, `elapsed()`; `close()` — остановить работников.
+- Швы: towermix.py `tower_wake` / `tower_sleep_end` / `_tower_pool_turn` / `_tower_merge`; background.py зовёт их из resume/stop; config.py `tower_workers`; `_tower_sleep` при живом пуле работает через него.

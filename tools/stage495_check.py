@@ -85,7 +85,7 @@ def _reference(m: Attn, ctx: list, tgt: int) -> dict:
         off = hh * dh
         dp = [sum(gout[off + i] * KV[j][d + off + i] for i in range(dh)) for j in range(T)]
         centre = sum(P[hh][j] * dp[j] for j in range(T))
-        ds = [P[hh][j] * (dp[j] - centre) for j in range(T)]
+        ds = [P[hh][j] * (dp[j] - centre) * m.scale for j in range(T)]   # этап 499: масштаб 1/sqrt(dh), как в прямом ходе
         for i in range(dh):
             gq[off + i] = sum(ds[j] * KV[j][off + i] for j in range(T))
         for j in range(T):

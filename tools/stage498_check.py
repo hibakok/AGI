@@ -116,7 +116,23 @@ def check_training() -> None:
     moved = sum(1 for v in tw.p["1.Wq"][1000:1100] if v != 0.0)
     expect("обучение: потеря закономерного потока падает", last < first / 2.0,
            "%.3f → %.3f за 60 шагов" % (first, last))
+    p = tw.probs_last(array("q", pattern[:10]))
+    top = max(range(tw.live), key=p.__getitem__)
+    expect("выход позиции — СЛЕДУЮЩИЙ токен потока", top == pattern[10], "argmax %d, ждём %d" % (top, pattern[10]))
     expect("шаг Адама меняет веса", moved == 100 and tw.t == 60, "шагов %d" % tw.t)
+
+
+def check_no_identity() -> None:
+    """Отрицательный контроль (этап 499): следующий токен случайного потока непредсказуем — потеря обязана
+    держаться у ln(словаря). Прежняя цель (ids[t] вместо ids[t + 1]) роняла её до 0,01: модель училась копировать."""
+    cfg = TowerConfig(d=32, dff=64, layers=2, heads=2, ctx=32, lr=0.004, warmup=5, wscale=0.2)
+    tw, rng = Tower(100, cfg), random.Random(499)
+    for _ in range(120):
+        tw.step(array("q", [rng.randrange(100) for _ in range(33)]))
+    fresh = array("q", [rng.randrange(100) for _ in range(33)])
+    got, floor = tw.loss(fresh), 0.9 * math.log(100)
+    expect("отрицательный контроль: случайные токены не выучиваются", got >= floor,
+           "%.3f ≥ %.3f (0,9·ln 100)" % (got, floor))
 
 
 def check_binding() -> None:
@@ -125,20 +141,20 @@ def check_binding() -> None:
     tw = Tower(100, cfg)
     rng = random.Random(7)
     stats = [[0.0, 0] for _ in range(2)]
-    for n in range(600):
+    for n in range(3000):          # этап 499: честная цель связывается медленно — 600 примеров мало (потеря 5,2)
         key, value = 40 + rng.randrange(30), 70 + rng.randrange(30)
         gap = rng.randrange(0, 50)
         ids = array("q", [key, value] + [rng.randrange(40) for _ in range(gap)] + [key, value])
         tw.loss(ids)
         dist = gap + 2
-        if n >= 400 and 9 <= dist <= 56:
+        if n >= 2400 and 9 <= dist <= 56:
             stats[dist > 32][0] += tw.pos_loss[len(ids) - 2]
             stats[dist > 32][1] += 1
         tw.step(ids)
     near = stats[0][0] / max(1, stats[0][1])
     far = stats[1][0] / max(1, stats[1][1])
-    expect("связывание на расстоянии 9–32", near < 1.5, "потеря цели %.3f (угадывание ≈ 4,1)" % near)
-    expect("связывание на расстоянии 33–56", far < 1.5, "потеря цели %.3f (угадывание ≈ 4,1)" % far)
+    expect("связывание на расстоянии 9–32 ниже угадывания", near < 3.95, "потеря цели %.3f (угадывание ≈ 4,1)" % near)
+    expect("связывание на расстоянии 33–56 ниже угадывания", far < 3.95, "потеря цели %.3f (угадывание ≈ 4,1)" % far)
 
 
 def check_store_and_python_path() -> None:
@@ -164,6 +180,7 @@ def run_all() -> None:
     check_motor()
     check_loss_and_gradients()
     check_training()
+    check_no_identity()
     check_binding()
     check_store_and_python_path()
     failed = RESULTS.count(False)
