@@ -22,7 +22,8 @@ import os
 from typing import List, Optional, Tuple
 
 from . import seeker
-from ..stream import recall, trunk
+from ..perception import envelope, pixels
+from ..stream import recall, talkmem, trunk
 from ..stream.stream import turns_of
 READY_STEPS = 12      # шагов обучения до первого ответа предсказанием
 READY_TOKENS = 100    # услышанных токенов до первого ответа
@@ -75,6 +76,35 @@ def hear_event(state, words: List[str]) -> None:
             pass
 
 
+def hear_picture(state, image) -> None:
+    """Шов картинки (этап 518): сами пиксели — сетка яркостей словами — событием в поток и в память разговора.
+
+    Сон учится на «пиксели -> описание» из истории; голос модели, отвечая на вопрос
+    о картинке, видит само изображение (память разговора). Авария модели не рвёт
+    просмотр: картинка просто не услышана.
+    """
+    words = pixels.words(image)
+    try:
+        ids = talkmem.picture_ids(state.stream.vocab, words)
+        state.stream.picture(ids)
+        state.stream.talk.add(ids)
+        state.stream.talk.sensed += 1
+    except (MemoryError, OverflowError, ValueError):
+        pass
+
+
+def hear_sound(state, levels) -> None:
+    """Шов звука (этап 518): огибающая громкости словами — данные чувств в поток и в память разговора."""
+    words = envelope.words(levels)
+    try:
+        ids = talkmem.picture_ids(state.stream.vocab, words)
+        state.stream.picture(ids)
+        state.stream.talk.add(ids)
+        state.stream.talk.sensed += 1
+    except (MemoryError, OverflowError, ValueError):
+        pass
+
+
 def novelty(phrase: str, state) -> Optional[float]:
     """Новизна фразы: средняя потеря её слов после живого контекста.
 
@@ -103,6 +133,10 @@ def startup(state, skip=frozenset()) -> int:
     try:   # этап 514: исходы оборотов прошлых встреч — в Поток (один раз; отметка — в статистике Потока)
         state.streamtalk.replay(lines, skip)
     except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError):
+        pass
+    try:   # этап 517: память разговора прошлой встречи — из уже услышанных строк, без повторной учёбы
+        talkmem.restore(stream, lines, stream.heard_lines, skip)
+    except (MemoryError, OverflowError, ValueError):
         pass
     if len(lines) <= stream.heard_lines:
         state.seeker.read_own(seeker.root())   # этап 487: новорождённая система читает себя

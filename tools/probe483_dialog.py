@@ -73,7 +73,8 @@ def main() -> int:
     replies = split_replies(run(text))
     good = 0
     for index, (phrase, wanted, banned) in enumerate(SCRIPT):
-        reply = " ".join(replies[index].split()) if index < len(replies) else ""
+        raw = replies[index] if index < len(replies) else ""
+        reply = " ".join(raw.split("\n")[0].split())   # судится первая строка — сам ответ; служебные строки («Кстати…») — не ответ
         flat = reply.lower()
         ok = all(piece.lower() in flat for piece in wanted) and not any(piece.lower() in flat for piece in banned)
         good += ok

@@ -68,8 +68,9 @@ def read_image(path: Path, stamp: Tuple[int, float],
                 "(базовый: ч/б и цветной); чужие форматы и большие "
                 "файлы не тяну.".format(path.name)), []
     vector = features.of_record(picture)  # цвет + форма (этап 76)
-    streammind.hear_event(state, words.image_words(   # этап 480: глаза — в поток токенов
-        picture.width, picture.height, vector))
+    streammind.hear_picture(state, picture)   # этап 518: сами пиксели — в поток и в память разговора
+    streammind.hear_event(state, words.image_words(   # этап 480: глаза — в поток токенов; после пикселей (этап 518) —
+        picture.width, picture.height, vector))      # сон учится «пиксели -> описание», а не наоборот
     state.album.note(path.name,
                      (path.name, picture.width, picture.height,
                       picture.total, picture.sampled),

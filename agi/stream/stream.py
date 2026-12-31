@@ -45,6 +45,8 @@ from .weights import SURE_LOG, Weights
 from .viewlines import ViewLines
 from .persist import PersistMixin
 from .towermix import TowerMix
+from .talkmem import TalkMemory, turn_ids
+from .senses import Senses
 from .tokens import (AGENT_ID, BEGIN_ID, END_ID, EVENT_ID, FILE_ID, PAD_ID,
                      USER_ID, Vocab)
 
@@ -59,7 +61,7 @@ W_QUEUE_CAP = 200_000  # потолок очереди весов: свыше у
 W_SPAN = 8            # окон очереди за шаг сна учат веса (этап 504: прежде одно — при быстрой подаче капля опыта)
 
 
-class Stream(PersistMixin, ViewLines):
+class Stream(PersistMixin, ViewLines, Senses):
     """Предсказывающая модель над потоком опыта (счёт переменного порядка)."""
 
     def __init__(self, config: Config = DEFAULT,
@@ -108,6 +110,7 @@ class Stream(PersistMixin, ViewLines):
         self.talk_lines = 0             # строк журнала, чьи исходы оборотов уже в Потоке (этап 514)
         self.flow: List[int] = []       # последние токены (контекст порождения)
         self.history: List[int] = []    # последние токены опыта (корм «сна»)
+        self.talk = TalkMemory(self.config.talk - 1)   # память разговора — контекст голоса модели (этап 517)
         self.pruned = 0                 # узлов, срезанных обрезкой памяти
         self.background_steps = 0       # шагов «сна» в паузах между репликами
         self.background = Background(self)
@@ -115,26 +118,26 @@ class Stream(PersistMixin, ViewLines):
         if self.folder:
             self.load()
 
-    def context(self, text: str) -> List[int]:
-        """Номера контекста для ответа на фразу: маркер человека, слова, конец."""
-        return ([USER_ID] + self.vocab.encode(text) + [END_ID, AGENT_ID])[:self.config.window - 1]
+    def context(self, text: str, wide: bool = False) -> List[int]:
+        """Контекст ответа: память разговора, <п>, слова, <к>, <а>; wide — всё окно памяти (голос Башни; этап 517/518)."""
+        limit = self.config.talk - 1 if wide else self.config.window - 1
+        return self.talk.context([USER_ID] + self.vocab.encode(text) + [END_ID, AGENT_ID], limit)
 
     def turn(self, user_text: str, agent_text: str) -> Optional[float]:
         """Услышать оборот целиком и учиться: -> средняя потеря оборота."""
-        ids = [USER_ID] + self.vocab.encode(user_text) + [END_ID, AGENT_ID] + self.vocab.encode(agent_text) + [END_ID]
+        ids = turn_ids(self.vocab, user_text, agent_text)
+        self.talk.add(ids)   # этап 517: оборот — в память разговора (контекст голоса модели)
         self._remember_episodes(user_text, agent_text)   # быстрая память: один раз услышал — помню
         self._assoc_turn(ids, school=False)   # взгляд связки: связи из живой пары
         return self._hear(ids, every=1)
 
     def school(self, user_text: str, agent_text: str) -> None:
         """Школьная пара «самовопрос → ответ учителя»: опыт БЕЗ замера и БЕЗ эпизодов (этап 491).
-
         Пара пишет в модель только опыт счёта и очередь весов: живые меры
         (потеря, поглощение) и эпизодическая память её не видят — урок
         не притворяется живой репликой.
         """
-        ids = [USER_ID] + self.vocab.encode(user_text) + [END_ID, AGENT_ID] \
-            + self.vocab.encode(agent_text) + [END_ID]
+        ids = turn_ids(self.vocab, user_text, agent_text)
         cut = ids.index(END_ID)          # вопрос — до конца реплики, ответ — после знака Агни
         self._copy_learn(ids[1:cut], ids[cut + 2:-1], ids[:cut + 2][-self.config.order:])
         self._assoc_turn(ids, school=True)   # взгляд связки: доля с вентилем — до учёта связей
@@ -144,31 +147,17 @@ class Stream(PersistMixin, ViewLines):
         self._hear([FILE_ID] + self.vocab.encode(material), every=0)
         return []
 
-    def event(self, text: str) -> None:
-        """Событие чувств (картинка, звук, кадр) — словами с маркером `<с>`, как файл."""
-        self._hear([EVENT_ID] + self.vocab.encode(text), every=0)
-
-    def event_parts(self, parts: List[str]) -> None:
-        """Событие из частей, после каждой — конец реплики `<к>` (этап 514).
-
-        Запись оборота диалога «действие <к> реакция <к>»: порождение после
-        первой части обрывается на её `<к>`, а продолжение остаётся опытом —
-        одна запись служит и выбору ответа, и предсказанию реакции человека."""
-        ids: List[int] = [EVENT_ID]
-        for part in parts:
-            ids += self.vocab.encode(part) + [END_ID]
-        self._hear(ids, every=0)
-
-    def _hear(self, ids: List[int], every: int) -> Optional[float]:
-        """Токены в поток: счёт; при every > 0 — замер потери каждого токена."""
+    def _hear(self, ids: List[int], every: int, sense: bool = False) -> Optional[float]:
+        """Токены в поток: счёт; при every > 0 — замер потери каждого токена; sense — данные чувств (этап 518)."""
         if not ids:
             return None
-        self.vocab.count(ids)
+        if not sense:   # этап 518: данные чувств (пиксели) — не речь: частотная таблица и очередь весов их не получают
+            self.vocab.count(ids)
+            self.wqueue.extend(ids)
         self.tokens += len(ids)
         self._feed_note()                      # этап 504: темп живой подачи для «статуса»
         lead = self.history[-(self.deep.span - 1):]   # контекст Глубины — конец истории
         self._remember(ids)
-        self.wqueue.extend(ids)                # весам: в очередь учёбы (файлы и обороты — одинаково)
         self._queue_trim()                      # этап 504: очередь ограничена — опыт не ждёт медленного взгляда
         self.flow = (self.flow + ids)[-self.config.window:]
         began = time.monotonic()
@@ -413,8 +402,9 @@ class Stream(PersistMixin, ViewLines):
             syms.update(view.probs)
         if dview is not None:
             syms.update(dview.probs)
-        cdist = self._copy_probs(ctx)   # взгляд повтора (этап 491; None — доля мала)
-        aspread = self._assoc_spread(ctx + ids)   # взгляд связки (этап 492; None — связей нет)
+        ask = ctx[len(ctx) - 1 - ctx[::-1].index(USER_ID):] if USER_ID in ctx else ctx   # этап 517: вопрос — после последнего маркера человека
+        cdist = self._copy_probs(ask)   # взгляд повтора (этап 491; None — доля мала); память разговора — не вопрос
+        aspread = self._assoc_spread(ask + ids)   # взгляд связки (этап 492; None — связей нет)
         nview = None
         if self.nshare > 0.01:
             syms.update(self.vocab.top(12))     # кора может назвать и частое слово

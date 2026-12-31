@@ -69,8 +69,9 @@ def read_sound(path: Path, stamp: Tuple[int, float],
         path.name,
         (path.name, heard.total_ms, heard.heard_ms, heard.windows),
         heard.levels, heard.segments, heard.pauses)
-    streammind.hear_event(state, words.sound_words(   # этап 480: уши — в поток токенов
-        heard.levels, heard.pauses, heard.total_ms))
+    streammind.hear_sound(state, heard.levels)   # этап 518: сама огибающая громкости — данные чувств
+    streammind.hear_event(state, words.sound_words(   # этап 480: уши — в поток токенов; после данных —
+        heard.levels, heard.pauses, heard.total_ms))  # сон учится «звук -> описание»
     # Этап 174 + 189 (модель событий на нейро-основе): громче/тише/
     # ровно/тишина — события отрезков звука по порядку границы
     # (прогноз каждого следующего события строится до его раскрытия).

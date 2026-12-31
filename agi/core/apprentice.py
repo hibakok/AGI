@@ -49,6 +49,7 @@ import re
 from typing import List, Optional, Tuple
 
 from . import streammind
+from ..stream import talkmem
 from .apprenticestore import ApprenticeStore  # noqa: F401 — сборка состояния (state.py)
 
 REASON = "поглощение потоком"
@@ -80,6 +81,10 @@ def propose(phrase: str, state) -> Optional[Proposal]:
         return None
     try:
         found = stream.forecast(stream.context(phrase))
+        if found is not None and stream.talk.ids:   # этап 517: живая мера памяти — первый шаг смеси без неё (один шаг, не порождение)
+            scores = stream.step_scores(talkmem.alone(stream.vocab, phrase))
+            alone = max(scores.items(), key=lambda item: item[1])[0] if scores else None
+            stream.talk.note(alone != found[0][0])
     except (FloatingPointError, OverflowError, ZeroDivisionError,
             ValueError, MemoryError):
         return None
@@ -102,7 +107,7 @@ def tower_propose(phrase: str, state) -> Optional[Proposal]:
     stream = state.stream
     if stream.ttokens < TOWER_LIFE:
         return None
-    said = stream.tower_say(stream.context(phrase), TOWER_TOKENS)
+    said = stream.tower_say(stream.context(phrase, wide=True), TOWER_TOKENS)   # этап 518: всё окно памяти (картинка — 73 токена)
     if said is None:
         return None
     ids, probs, ended = said
@@ -204,8 +209,9 @@ def status_line(state) -> str:
     total = store.totals()
     voice = "башня говорила своим голосом {} раз{}".format(
         store.spoken, " ({:.0%} оборотов)".format(store.spoken / total) if total else "") if store.spoken else ""
+    memory = state.stream.talk.line()   # этап 517: живая мера памяти разговора
     if not total:                                   # этап 512: доля голосов Башни в оборотах — автоматическая мера «Переворота»
-        return voice
+        return "; ".join(one for one in (voice, memory) if one)
     parts = ["{} {}/{}".format(kind, store.row(kind)["exact"],
                                store.row(kind)["totals"])
              for kind in store.kinds()[:SHOWN]]
@@ -214,5 +220,7 @@ def status_line(state) -> str:
         ", ".join(parts))
     if voice:
         line += "; " + voice
+    if memory:
+        line += "; " + memory
     leading = store.leading()
     return line + ("; ведёт сам: " + ", ".join(leading) if leading else "")

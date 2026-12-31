@@ -57,6 +57,7 @@
 """
 from __future__ import annotations
 
+import os
 from typing import Optional
 
 from .state import AppState
@@ -64,6 +65,11 @@ from .state import AppState
 
 def practice(state: AppState) -> Optional[str]:
     """Автономная практика: серия в каждом мире — рост действия и смысла.
+
+    Проверочный профиль (AGI_PRACTICE=0 — задают инструменты мастерской при сквозных
+    запусках) серию НЕ играет: сквозные запуски меряют диалог, а не практику (сама
+    практика — предмет своих проверок этапов); иначе каждый из ~80 запусков экспресса
+    платит по ~3 с за партии миров (экспресс 160 с при потолке 60 с; сессия 301).
 
     Вызывается при старте (main.run, ДО гигиены зон и выбора целей).
     Для каждого мира реестра играет одну серию (play_series): ходы
@@ -88,6 +94,8 @@ def practice(state: AppState) -> Optional[str]:
     Возвращает готовую строку баннера: сколько партий, сколько
     победами, лучший путь; миров нет — None (тишина).
     """
+    if os.environ.get("AGI_PRACTICE") == "0":
+        return None
     from ..worlds import experiments, insights_game
     from ..worlds import duel
     from ..worlds import player as player_module, registry

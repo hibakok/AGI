@@ -11,14 +11,20 @@ n-граммы вредят» был артефактом ошибочного �
 последних слов (морфология), классы слов (classes.py) и их пары.
 Бесполезный признак отсыхает: его вес учится к нулю.
 
+Память разговора (этап 517): последнее слово прошлого ответа (21), первое слово
+прошлой фразы (22) и пара «прошлое слово + голова текущего вопроса» (24) — так
+взгляд, который обобщает по признакам, отвечает на уточнение («а цвет?») по разговору.
+
 Кирпичики: suffix (слово -> номер суффикса), head_of (контекст -> голова
-фразы), featurize (контекст, словарь, классы -> ключи), HEAD_SCAN (глубина
-взгляда назад).
+фразы), previous (контекст -> прошлое слово ответа, головы прошлой и текущей фразы),
+featurize (контекст, словарь, классы -> ключи), HEAD_SCAN (глубина взгляда назад).
 """
 from __future__ import annotations
 
 import zlib
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
+
+from .tokens import RESERVED, USER_ID
 
 MASK = (1 << 61) - 1
 MULT = 1000003
@@ -49,6 +55,24 @@ def head_of(ctx: Sequence[int], marks) -> int:
     return 0
 
 
+def previous(ctx: Sequence[int]) -> Tuple[int, int, int]:
+    """Память разговора (этап 517): (последнее слово прошлого ответа, первое слово прошлой фразы,
+    первое слово текущей фразы).
+
+    Нули — памяти нет (контекст одной фразы). Служебные номера словом не считаются."""
+    if USER_ID not in ctx[:-1]:
+        return 0, 0, 0
+    at = len(ctx) - 1 - ctx[::-1].index(USER_ID)      # маркер ТЕКУЩЕЙ фразы
+    before = ctx[:at]
+    head = last = 0
+    for pos, one in enumerate(before):
+        if one == USER_ID and pos + 1 < len(before):
+            head = before[pos + 1]                # первое слово последней перед текущей фразы
+        elif one >= len(RESERVED):
+            last = one                             # последнее слово перед текущей фразей — из прошлого ответа
+    return last, head, ctx[at + 1] if at + 1 < len(ctx) and ctx[at + 1] >= len(RESERVED) else 0
+
+
 def featurize(ctx: Sequence[int], vocab, classes) -> List[int]:
     """Ключи признаков контекста ctx (последний токен — в конце)."""
     if not ctx:
@@ -66,6 +90,13 @@ def featurize(ctx: Sequence[int], vocab, classes) -> List[int]:
     head = head_of(ctx, vocab.sentence_marks())
     if head and head != w1 and head != w2:
         keys.append(_key(9, head))
+    last, prev_head, cur_head = previous(ctx)   # этап 517: память разговора — прошлое слово ответа, головы прошлой и текущей фраз
+    if last:
+        keys.append(_key(21, last))
+        if cur_head:
+            keys.append(_key(24, last, cur_head))     # «что было сказано + о чём спросили» — уточняющий вопрос
+    if prev_head:
+        keys.append(_key(22, prev_head))
     s1 = suffix(vocab.word_of(w1))
     s2 = suffix(vocab.word_of(w2)) if w2 else 0
     if s1:
