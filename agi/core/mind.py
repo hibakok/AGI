@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import analogy, answerwhy, answerkind, associations, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, explainhear, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, planthink, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, skillreg, stated, synapply, synthesis, tailask, text, topics, triples, whythink, wordfacts, wordsummary
+from . import analogy, answerwhy, answerkind, associations, bindmind, chainthink, composite, countlearn, crossmodal, disputesolve, embedmind, embedspeak, explainhear, factanswer, facts, fieldmind, freethink, gapthink, gaps, lessonreply, lookmind, numbers, passage, perceive, planthink, proofthink, recap, reflexes, relforms, relthink, reversemind, roles, sandbox, selfask, skillreg, stated, synapply, synthesis, tailask, text, topics, triples, whythink, wordfacts, wordsummary
 from .state import AppState
 
 # Переэкспорты (гигиена этапа 157, лимит строк): имена, переехавшие
@@ -139,6 +139,8 @@ def think_with_source(phrase: str, state: AppState) -> Tuple[str, str, str]:
         return "\n".join(_answers_for(parts, state)), \
             "составной вопрос: {} части".format(len(parts)), "уверен"
     reply, reason, confidence, kind = _single_answer(phrase, state)
+    if kind != bindmind.KIND:   # этап 520: мера замещения — могли ли связи ответить вместо ветви
+        bindmind.measure(phrase, state, kind)
     others = _also_matched(phrase, state, kind)
     if others:
         reason += " (подошло ещё: {}; {})".format(

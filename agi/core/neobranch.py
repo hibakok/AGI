@@ -10,13 +10,13 @@
 догадка словами опыта; с этапа 483 молчат под вопросом со знаком «?»),
 _trunk_branch (фраза -> признание услышанного или тема), _recall_branch
 (фраза -> ответ по памяти эпизодов), _stream_branch (фраза -> ответ
-предсказанием Потока).
+предсказанием Потока), _bind_branch (фраза -> ответ по связям слов).
 """
 from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from . import embedspeak, neurovoice, questionspot, recurspeak, streammind, text
+from . import bindmind, embedspeak, neurovoice, questionspot, recurspeak, streammind, text
 
 
 def _asked(phrase: str) -> bool:
@@ -98,6 +98,11 @@ def _trunk_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     определения ствол уступает (streammind.trunk_reply).
     """
     return streammind.trunk_reply(phrase, state)
+
+def _bind_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
+    """Связи (этап 519): вопрос отвечает память «слова, сказанные вместе» — знание из одного услышанного."""
+    return bindmind.reply(phrase, state)
+
 
 def _stream_branch(phrase: str, state) -> Optional[Tuple[str, str, str, str]]:
     """Ответ предсказанием единой обучаемой модели (Поток): молчит без опыта."""

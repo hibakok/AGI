@@ -59,7 +59,7 @@ _form_lesson = lessonreply.form_reply
 
 
 from .neobranch import (  # гигиена этапа 483: двери порождения и памяти — свой модуль
-    _recall_branch, _recurrent_branch, _spoken_branch, _stream_branch,
+    _bind_branch, _recall_branch, _recurrent_branch, _spoken_branch, _stream_branch,
     _symbolic_branch, _trunk_branch,
 )
 from .skillbranch import (  # гигиена этапа 379: обёртки — свой модуль
@@ -110,6 +110,13 @@ BRANCHES: List[Branch] = [
     ("вывод из 2 фактов", _derive_branch),
     ("цепной вывод", _chain_branch),
     ("обратная цепочка", _reverse_branch),
+    # ЭТАП 519 (связи): вопрос, на который эпизоды молчат (другой порядок слов,
+    # другая грамматическая форма), отвечает память «слова, сказанные вместе»
+    # (agi/stream/bindings.py): один раз услышанное — уже знание; ни одного
+    # имени отношения не вписано руками. Ярус 1 — знание из разговора.
+    ("связи", _bind_branch),
+    # Стоит ПЕРЕД «мост-незнание»: уверенное знание из памяти звучит раньше
+    # честного «про это я ещё не слышал» (живая проба, сессия 302).
     ("мост-незнание", _gap_branch),
     # ЭТАП 450 (фронт «порождение длинной речи»; проба ДО кода —
     # tools/probe450_before.py): ветвь рассказа — ПОСЛЕ моста-

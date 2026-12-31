@@ -34,6 +34,8 @@ class EpisMix:
         """Услышать оборот памятью эпизодов: реплика человека и ответ программы."""
         self.episodes.hear(user_text, USER, self.vocab, self.matcher, self.question_word)
         self.episodes.hear(agent_text, AGENT, self.vocab, self.matcher)
+        self._bind_hear(user_text, USER)     # этап 519: тот же оборот слышат связи (bindmix.py)
+        self._bind_hear(agent_text, AGENT)
 
     def _episodes_json(self) -> dict:
         """Память как данные файла stream.json: эпизоды и рамки."""

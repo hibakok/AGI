@@ -181,6 +181,7 @@ _KIND_OF_BRANCH: Dict[str, Tuple[int, str]] = {
     "обратный факт": (0, "факт: обратная цепочка"),
     "память": (1, "память"),   # этап 482: знание из разговора (эпизоды), не догадка — ярус 1
     "ствол": (1, "ствол"),     # этап 483: услышанное утверждение признано памятью — ярус 1
+    "связи": (1, "связи"),     # этап 519: ответ по связи слов из услышанного — знание из разговора, ярус 1
     "рефлексы": (2, "рефлекс"),
     "смысл по опыту": (2, "ассоциации"),
     "порождение": (2, "нейро-генерация"),
@@ -232,7 +233,6 @@ def tier_of(name: str, state=None) -> int:
             return TIER_MOUNTED
     return 2
 
-
 def _kind_of(name: str, state=None) -> str:
     """Вид ответа ветви по имени — валюта методстата (врождённая карта).
 
@@ -272,7 +272,6 @@ def _kind_of(name: str, state=None) -> str:
         if mount.is_mounted(name, state):
             return "кирпичик: " + name
     return name
-
 
 def segments(state=None) -> List[List[str]]:
     """Порядок состава мышления, нарезанный на сегменты одного яруса.
@@ -352,7 +351,6 @@ def segments(state=None) -> List[List[str]]:
             result.append([name])
     return result
 
-
 def order(state) -> List[str]:
     """Порядок имён ветвей для ответа: сегменты склеены, внутри — методстат.
 
@@ -380,7 +378,6 @@ def order(state) -> List[str]:
         ordered.extend(ranked)
     return ordered
 
-
 def _families(state) -> Dict[str, Tuple[int, float, bool]]:
     """Статистика семейств видов: {префикс: (ответов, доля уверен, остыл)}.
 
@@ -402,7 +399,6 @@ def _families(state) -> Dict[str, Tuple[int, float, bool]]:
                           was[2] or state.stats.cooled(kind))
     return result
 
-
 def _family_of(kind: str, state) -> str:
     """Семейство вида: «доказательство: путь» -> «доказательство:».
 
@@ -413,7 +409,6 @@ def _family_of(kind: str, state) -> str:
     if marker > 0:
         return kind[:marker + 1]
     return kind
-
 
 def _segment_key(name: str, families: Dict[str, Tuple[int, float, bool]],
                  state) -> Tuple[float, int]:
@@ -443,14 +438,12 @@ def _segment_key(name: str, families: Dict[str, Tuple[int, float, bool]],
         return (0.0, 0)
     return (0.5 - _share(kind, families), 0)
 
-
 def _share(kind: str, families: Dict[str, Tuple[int, float, bool]]) -> float:
     """Доля уверенных ответов семейства вида (0, если ответов нет)."""
     answers, sure, _cooled = families.get(kind, (0, 0, False))
     if answers == 0:
         return 0.0
     return sure / answers
-
 
 def routed(state) -> List[Tuple[str, object]]:
     """Ветви состава мышления в порядке роутера: [(имя, функция)].
@@ -465,7 +458,6 @@ def routed(state) -> List[Tuple[str, object]]:
     by_name = dict(mount.branches(state))
     return [(name, by_name[name]) for name in order(state)]
 
-
 def moved(state) -> List[str]:
     """Имена ветвей не на врождённых местах (мера роутера).
 
@@ -479,7 +471,6 @@ def moved(state) -> List[str]:
     innate = skillreg.names()
     now = order(state)
     return [old for old, new in zip(innate, now) if old != new]
-
 
 def status_line(state) -> str:
     """Строка «статуса»: что опыт изменил в порядке мышления.

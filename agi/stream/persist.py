@@ -4,7 +4,8 @@
 Фасад Stream подошёл к потолку 500 строк методики; сохранение и чтение —
 отдельный блок кирпичиков, который знает файлы данных и ничего не знает о
 мышлении. Словарь и статистика — json, счёт — свой формат, веса — свой,
-остальные взгляды — своими примесями (методы _*_save / _*_load).
+остальные взгляды — своими примесями (методы _*_save / _*_load); связи (слова,
+сказанные вместе) — отдельным файлом stream.bind (bindmix.py).
 
 Кирпичики: PersistMixin._stats (состояние -> словарь), PersistMixin.save
 (модель -> файлы), PersistMixin.flush (ленивая запись после обучения),
@@ -68,6 +69,7 @@ class PersistMixin:
         if self.history:      # история — корм сна: и после перезапуска весам есть что учить
             (self.folder / "stream.history").write_text(" ".join(map(str, self.history)), encoding="utf-8")
         (self.folder / "stream.chunks").write_bytes(dumps_count(self.chunk_counter))
+        self._bind_save()   # этап 519: связи — свой файл stream.bind, только если менялись
         self.dirty = False
 
     def flush(self) -> None:
@@ -155,3 +157,4 @@ class PersistMixin:
         self.talk_lines = int(stats.get("talk_lines", 0))   # строки журнала, чьи исходы уже повторены (этап 514)
         self.background_steps = int(stats.get("background_steps", 0))
         self.pruned = int(stats.get("pruned", 0))
+        self._bind_load()   # этап 519: связи читаются после словаря (нет файла — пустые)

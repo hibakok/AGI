@@ -11,8 +11,8 @@
 порождение (номера и вероятности), статистика. Функция — единственная
 точка, через которую опыт течёт в модель.
 
-Кирпичики: Stream.turn (реплика + ответ -> потеря), Stream.text
-(материал -> без потери: файлы кормят счёт без замера), Stream.replay_step
+Кирпичики: Stream.turn (реплика + ответ -> потеря; оборот слышат и связи — bindmix.py), Stream.text
+(материал -> без потери: файлы кормят счёт и связи без замера), Stream.replay_step
 (случайное окно истории -> потеря удержания; «сон»: обрезка памяти),
 Stream.context (фраза -> номера контекста), Stream.forecast (контекст ->
 номера, вероятности, конец; lead — заданные первые слова — этап 516),
@@ -32,6 +32,7 @@ from math import log
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .background import Background
+from .bindmix import BindMix
 from .assocmix import AssocMix
 from .attnmix import AttnMix
 from .chunkmix import HISTORY, ChunkMix, _log
@@ -61,7 +62,7 @@ W_QUEUE_CAP = 200_000  # потолок очереди весов: свыше у
 W_SPAN = 8            # окон очереди за шаг сна учат веса (этап 504: прежде одно — при быстрой подаче капля опыта)
 
 
-class Stream(PersistMixin, ViewLines, Senses):
+class Stream(PersistMixin, ViewLines, Senses, BindMix):
     """Предсказывающая модель над потоком опыта (счёт переменного порядка)."""
 
     def __init__(self, config: Config = DEFAULT,
@@ -78,6 +79,7 @@ class Stream(PersistMixin, ViewLines, Senses):
         self.weights = Weights(config.w_lr, config.w_cands)   # обучаемый взгляд (кора)
         self.classes = Meaning(config.m_clusters)   # классы смысла из счёта (Каркас, этап 487)
         self._episodes_init()                      # быстрая память (эпизоды) и сеть «глубина»
+        self._bind_init()                          # связи: память «слова, сказанные вместе» (этап 519)
         self._deep_init()
         self._neuro_init()                          # нейронный взгляд «Кора» (вложения слов)
         self._motor_init()                          # взгляд «мотор»: сеть на машинном коде (этап 494)
@@ -144,7 +146,9 @@ class Stream(PersistMixin, ViewLines, Senses):
         self._hear(ids, every=0)
     def text(self, material: str) -> List[float]:
         """Услышать материал (файл, книга): счёт без замера — быстро и целиком."""
-        self._hear([FILE_ID] + self.vocab.encode(material), every=0)
+        ids = [FILE_ID] + self.vocab.encode(material)
+        self._bind_feed(ids)   # этап 519: связи слышат файлы и книги теми же номерами токенов
+        self._hear(ids, every=0)
         return []
 
     def _hear(self, ids: List[int], every: int, sense: bool = False) -> Optional[float]:

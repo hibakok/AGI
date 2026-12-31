@@ -122,8 +122,16 @@ def ask_words(episodes: Episodes, words: List[int], vocab=None) -> set:
     vocab (этап 483) — слышанное считается и по основе слова («киты»
     слышано -> «котов» не слово вопроса).
     """
+    learned = {at for at, one in enumerate(words) if episodes.ask_like(one)}
+    if learned:
+        # Этап 519 (рана живой пробы): в вопросе ЕСТЬ выученное слово вопроса
+        # («какая столица РОССИИ?») — незнакомые слова в нём не спрос, а новый
+        # предмет: прежде «россии» считалось вопросом и заполнялось чужим
+        # «франции» из «столица франции — париж». Спросом незнакомое слово
+        # бывает, лишь когда выученного слова вопроса в предложении нет.
+        return learned
     return {at for at, one in enumerate(words)
-            if episodes.ask_like(one) or episodes.heard_in_statements(one, vocab) == 0}
+            if episodes.heard_in_statements(one, vocab) == 0}
 
 
 def _infer(episodes: Episodes, words: List[int], vocab, matcher: Matcher) -> Optional[Answer]:
