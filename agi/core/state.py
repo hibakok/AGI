@@ -15,6 +15,7 @@ from ..perception.soundlib import SoundLib
 from ..perception.videolib import VideoLib
 from ..system import paths
 from ..stream import Stream, profile
+from .streamplay import StreamPlay
 from ..worlds.player import Player
 from .anaphora import SubjectThread
 from .bio import Bio
@@ -319,6 +320,7 @@ class AppState:
         # ступень R13 — шаг 1: система играет серию партий и учится
         # из попыток сама; улучшенные ходы переживают перезапуск).
         self.player = Player() if ram else Player(path=paths.play_path())
+        self.player.adviser = StreamPlay(self.stream)   # этап 513: в мирах ходы предлагает обучаемая модель
         # Летопись роста: события научения «метка встречи, вид,
         # предмет» в data/bio.json (этап 108 docs/ROADMAP.md, ступень
         # R15 — шаг 1: автобиография без потолка выжимки — «чему ты

@@ -52,8 +52,14 @@ MIN_COVER = 0.5         # доля слов вопроса, закрываемы
 
 
 def _text(words, vocab) -> str:
-    """Слова предложения текстом (словарь может не знать номера — пусто)."""
-    return " ".join(vocab.word_of(one) or "" for one in words)
+    """Слова предложения текстом — дословно для любого слова (этап 514).
+
+    Прежде слово сверх потолка словаря (номер-корзина) превращалось в пустоту:
+    «собаки лают» -> «собаки » (живая проба probe483). Теперь — точное обращение
+    словаря (Vocab.decode); пустой результат — прежний путь по номерам слов.
+    """
+    out = vocab.decode(list(words))
+    return " ".join(out) if out else " ".join(vocab.word_of(one) or "" for one in words)
 
 
 def links(episodes: Episodes, vocab, innate=None) -> Set[int]:

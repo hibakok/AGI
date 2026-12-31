@@ -85,6 +85,9 @@ class Player:
         # и его ходы «состояние -> действие» — живут между репликами,
         # пока партия не кончится (None — совместной партии нет).
         self.game = None              # Optional[world.World]
+        self.adviser = None           # советник-Поток (core/streamplay.py, этап 513): предлагает ход первым и учится на исходе
+        self.world_name = "поляна"     # мир последней партии — записывается в Поток
+        self.last_answers: List[str] = []   # ответы мира на ходы последней сыгранной партии
         self.game_moves: List[Tuple[str, str]] = []
         # Улучшенный опыт: «состояние -> действие» — что вело к победе.
         self._good: Dict[str, str] = {}
@@ -118,6 +121,10 @@ class Player:
         ACTIONS); всё отвергнуто — снова первое (безвыходное
         состояние не должно остановить партию).
         """
+        if self.adviser is not None:   # этап 513: обучаемая модель предлагает ход первой
+            move = self.adviser.move(state, tried)
+            if move is not None:
+                return move
         good = self._good.get(state)
         if good is not None and good not in tried:
             return good
@@ -186,6 +193,10 @@ class Player:
         само. Возврат: стало ли лучше (для честной строки «статуса»).
         """
         self.games += 1
+        if self.adviser is not None:   # этап 513: исход партии — в Поток
+            answers = self.last_answers if len(self.last_answers) == len(moves) else None
+            self.adviser.note(moves, won, score, answers, self.world_name)
+            self.last_answers = []
         if won:
             better = self.best is None or score < self.best
             if better:
@@ -239,6 +250,7 @@ class Player:
         """
         game = world.World(layout=layout)
         moves: List[Tuple[str, str]] = []
+        answers: List[str] = []   # ответы мира — для записи партии в Поток (этап 513)
         deviated = False  # уклонение разведки — одно на партию
         while not game.finished() and game.steps < MAX_STEPS:
             state = game.state()
@@ -254,12 +266,15 @@ class Player:
                 action = self.choose(state, tried)
             moves.append((state, action))
             answer = game.act(action)
+            answers.append(answer)
             if answer.startswith("не могу"):
                 blocked = self._blocked.setdefault(state, [])
                 if action not in blocked:
                     blocked.append(action)
         won = game.finished()
         self._blocked = {}  # память «не могу» живёт одну партию
+        self.last_answers = answers
+        self.world_name = game.layout.name
         return won, game.score(), moves
 
     def _blocked_for(self, state: str) -> List[str]:
@@ -304,6 +319,8 @@ class Player:
             "Опыт действия: {} состояний с улучшенными ходами.".format(
                 len(self._good)),
         ] + insights_game.lessons(self)[:2]
+        if self.adviser is not None:   # этап 513: честное число ходов обучаемой модели
+            lines.extend(self.adviser.lines())
         from . import concepts
 
         concept = concepts.candidate_line(self)
