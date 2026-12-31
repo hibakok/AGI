@@ -189,8 +189,7 @@ def turn(text: str, state: AppState):
         return reply
     if reply is None:
         state.counters.bump("фразы")
-        # ЭТАП 258 (столп «Понимание — данные», живая проба ДО кода —
-        # tools/probe258_before.py): АНАФОРА — местоимение-подлежащее
+        # ЭТАП 258 (столп «Понимание — данные», живая проба ДО кода — # tools/probe258_before.py): АНАФОРА — местоимение-подлежащее
         # («он живёт в океане» после «кит это зверь») разрешается
         # предметом разговора ДО мышления. Живая речь анафорична:
         # человек, представив предмет, дальше говорит о нём местоиме-
@@ -213,6 +212,7 @@ def turn(text: str, state: AppState):
         # закрывает прошлый оборот исходом (повтор = «неудачен») и пишет его в Поток
         # ДО предложения ответа: повторная фраза уже знает, что прошлый ответ не помог.
         state.streamtalk.arrive(text, disputesolve.denial(text) is not None)
+        mind_voice.hear(text, state)   # этап 530: новый ум слышит реплику первым
         reasked = state.streamtalk.reasked   # уверенный ответ не помог — фраза станет зоной
         # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
         proposal = slowmap.timed("ученик", state, lambda: apprentice.propose(text, state))
@@ -491,10 +491,10 @@ def run(state: AppState) -> None:
             return
         # Журнал — данные, а не оформление: пометки статуса не пишем.
         state.journal.write_agent(ui.plain(reply))
+        mind_voice.lesson(reply, state)   # этап 530: ответ учителя — урок нового ума
         ui.print_reply(reply)
 
 
-# Семья учёта пробелов и ответов переехала в gapnote.py гигиеной
-# потолка 463 (прецедент — reflection.py этапа 173); переэкспорт
-# держит прежние вызовы (tools/checklib: repl.note_gap/note_answer).
+# Семья учёта пробелов и ответов переехала в gapnote.py (гигиена потолка 463); переэкспорт держит прежние вызовы.
 from .gapnote import learn_hint, note_answer, note_gap  # noqa: E402,F401
+from ..mind import voice as mind_voice

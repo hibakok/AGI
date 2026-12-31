@@ -15,6 +15,7 @@ from ..perception.soundlib import SoundLib
 from ..perception.videolib import VideoLib
 from ..system import paths
 from ..stream import Stream, profile
+from ..mind import voice as mind_voice
 from .streamplay import StreamPlay
 from .streamtalk import StreamTalk
 from ..worlds.player import Player
@@ -325,6 +326,9 @@ class AppState:
         self.player = Player() if ram else Player(path=paths.play_path())
         self.player.adviser = StreamPlay(self.stream)   # этап 513: в мирах ходы предлагает обучаемая модель
         self.streamtalk = StreamTalk(self.stream)   # этап 514: в диалоге реакция человека судит оборот — исход учит модель
+        # Этап 530 (новый обучаемый ум): ум, где всё знание выучено из опыта;
+        # слышит человека и учителя, читает файлы опыта, спит в паузах (agi/mind).
+        self.mind = mind_voice.make(ram)
         # Летопись роста: события научения «метка встречи, вид,
         # предмет» в data/bio.json (этап 108 docs/ROADMAP.md, ступень
         # R15 — шаг 1: автобиография без потолка выжимки — «чему ты
@@ -442,6 +446,7 @@ class AppState:
         самошкола (этап 526) — модель тренируется отвечать на вопросы по своим знаниям. Авария
         самошколы сон не рвёт."""
         self.seeker.drain()
+        mind_voice.sleep(self)   # этап 530: повтор эпизодов новым умом и ленивая запись
         try:
             self.selfschool.step(self)
         except Exception:  # noqa: BLE001 — уроки не должны останавливать сон

@@ -188,6 +188,7 @@ def _read_one(path: Path, stamp: Tuple[int, float],
     """
     size, mtime = stamp
     content = files.read_text(path)
+    mind_voice.file(content, state)   # этап 530: новый ум читает файл опыта как книгу
     if content is None:
         return ("— «{}»: не смог прочитать — нужен текст в кодировке "
                 "UTF-8.".format(path.name)), []
@@ -438,3 +439,4 @@ def read_new(state: AppState) -> str:
 # count работают как раньше — тонкие делегаты ниже, механика у своего
 # модуля (ритм, метки, потолок времени).
 from .filepoll import POLL_EVERY, count, poll  # noqa: E402,F401
+from ..mind import voice as mind_voice

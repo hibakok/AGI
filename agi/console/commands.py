@@ -22,6 +22,7 @@ from . import cmd_memory, cmd_learning, remind
 # (прецедент — help.py этапа 67+); поведение не менялось.
 from .help import help_text  # переэкспорт (гигиена этапа 67+): справка переехала в help.py
 from .status import cmd_diary, cmd_status
+from ..mind import voice as mind_voice
 
 # Ответ-сигнал «пользователь просит выйти» (сравнивается по is).
 EXIT_REPLY = "__ВЫХОД__"
@@ -217,6 +218,8 @@ COMMANDS: List[Command] = [
     Command(("почему", "why"), "почему: откуда взялся последний ответ (вопросы «почему …» идут мышлению)",
             "Самонаблюдение", cmd_why),
     Command(("время", "time"), "текущие дата и время", "Диалог", cmd_time),
+    Command(("ум", "mind"), "новый обучаемый ум: меры, его собственный ответ на последнюю реплику; ум слово — соседи по смыслу",
+            "Самонаблюдение", mind_voice.cmd_mind),
     Command(("запомни", "remember"), "запомнить факт: запомни ключ = значение (или X это Y — тройка)",
             "Память", cmd_memory.cmd_remember, deprecated=True),
     Command(("вспомни", "recall"), "вспомнить факт по ключу", "Память", cmd_memory.cmd_recall),

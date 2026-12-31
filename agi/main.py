@@ -5,6 +5,7 @@ from .console import commands, history, learn, remind, repl, ui
 from .core import (filefeed, identity, review, school, slowmap, streammind,
                    unknownvalue)
 from .core.state import AppState
+from .mind import voice as mind_voice
 
 
 def run() -> None:
@@ -296,6 +297,8 @@ def run() -> None:
     # короткая встреча переживает перезапуск (прецедент —
     # neurogen.flush выше).
     state.recurrent.flush()
+    # Этап 530 (новый обучаемый ум): записать ум при прощании, если он учился.
+    mind_voice.farewell(state)
     # Этап 143 (петля R20 — оборот «находка → правка»): ленивая
     # статистика методов дописывается при прощании — события
     # короткой встречи (короче FLUSH_EVERY) тоже переживают
