@@ -82,6 +82,7 @@ class Config(NamedTuple):
     tower_workers: int = -1 # многоядерный сон башни (этап 499): -1 — по числу ядер (все, кроме одного), 0 — одна нить, k — k процессов
     tower_rehearse_tokens: int = 16_000_000   # бюджет резервуара репетиции БАШНИ в токенах (~64 МБ ОЗУ; этап 501): пожизненный опыт главного двигателя
     attn_workers: int = -1   # многоядерный сон Внимания (этап 497): -1 — по числу ядер (все, кроме одного), 0 — сон в одной нити, k — k процессов-работников
+    pieces_max: int = 2000   # открытый словарь (этап 509): потолок выученных слияний подслов (строки Башни: слова + база + столько)
 
 
 DEFAULT = Config()
@@ -90,4 +91,4 @@ TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
               w_nodes=30000, w_bits=6, m_clusters=16, rehearse_tokens=40000, w_every=64,
               deep=DEEP_TINY, neuro=NEURO_TINY, motor=MOTOR_TINY, attn=ATTN_TINY,
-              attn_workers=0, tower=TOWER_TINY, tower_workers=0, tower_rehearse_tokens=40000)
+              attn_workers=0, tower=TOWER_TINY, tower_workers=0, tower_rehearse_tokens=40000, pieces_max=200)

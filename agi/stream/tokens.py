@@ -4,9 +4,11 @@
 Вход — текст; выход — список номеров; функция — одна валюта для всего
 опыта. Слова (буквы и цифры подряд) и одиночные знаки, нижний регистр.
 Знаки — канал смысла (вопрос, тире, равенство), поэтому остаются токенами.
-Новое слово получает номер, пока активных слов меньше vocab_max; дальше
-слово попадает в корзину по crc32 — у редких слов общие векторы, но никакое
-слово не теряется. Словарь растёт всю жизнь (этап 484): слово-кандидат,
+Новое слово получает номер, пока активных слов меньше vocab_max. Слово без
+своего номера (этап 509) режется на ПОДСЛОВА — односимвольные куски и слияния,
+выученные из опыта (subwords.py): никакое слово не теряется, а общие куски
+разных редких слов несут общую статистику (прежде — корзина crc32). Словарь
+растёт всю жизнь (этап 484): слово-кандидат,
 повторившееся не меньше PROMOTE_MIN раз и чаще самого редкого активного
 слова, получает СВОЙ номер, а редчайшее слово уступает место (счёт — в
 корзину). Номера никогда не переиспользуются: прежние клетки знания не
@@ -27,6 +29,7 @@ from math import log
 from typing import Dict, List, Optional
 
 from .config import Config
+from .subwords import SUB_BASE, Subwords
 
 PAD = "<пусто>"     # номер 0: никогда не порождается
 USER = "<п>"        # говорит человек
@@ -86,10 +89,11 @@ class Vocab:
         self._queue: set = set()          # кандидаты, ждущие решения в count()
         self.next_id = len(RESERVED)       # следующий свободный номер
         self.promoted = 0                  # сколько слов получили номер повышением
+        self.pieces = Subwords(getattr(config, "pieces_max", 0))   # подслова открытого словаря (этап 509; чужой конфиг без поля — только база)
 
     def size(self) -> int:
-        """Полное число номеров (служебные + активные слова + корзины)."""
-        return len(RESERVED) + len(self._words) + self.config.buckets
+        """Полное число номеров (служебные + активные слова + корзины + куски подслов)."""
+        return len(RESERVED) + len(self._words) + self.config.buckets + self.pieces.total()
 
     def speakable(self) -> int:
         """Сколько номеров можно произнести (служебные и слова)."""
@@ -211,8 +215,39 @@ class Vocab:
             heapq.heappush(self._heap, (count, index))    # активное слово изменило счёт — новая вершина
 
     def encode(self, text: str) -> List[int]:
-        """Текст -> номера (без учёта встреч)."""
-        return [self.id_of(word) for word in tokenize(text)]
+        """Текст -> номера (встречи не считаются; кандидаты — считаются). Активное слово — один
+        номер; слово без своего номера — куски подслов (этап 509: открытое словарное пространство)."""
+        out: List[int] = []
+        words = self._words
+        for word in tokenize(text):
+            index = self._ids.get(word)
+            if index is None:
+                index = self.id_of(word)
+            if index in words:
+                out.append(index)
+            else:
+                out.extend(self.pieces.encode(word))
+                if self.pieces.hear():
+                    self.pieces.learn(self._waiting)      # редких слов накопилось — выучить слияния
+        return out
+
+    def decode(self, ids: List[int]) -> List[str]:
+        """Номера -> слова (куски режутся по границам-«▁»; служебные и чужие номера пропускаются) —
+        точное обращение encode для любого текста."""
+        out, glue = [], []
+        for index in ids:
+            if index >= SUB_BASE:
+                glue.append(index)
+                continue
+            if glue:
+                out.extend(self.pieces.words(glue))
+                glue = []
+            word = self.word_of(index) if index >= len(RESERVED) else None
+            if word is not None:
+                out.append(word)
+        if glue:
+            out.extend(self.pieces.words(glue))
+        return out
 
     def count(self, ids: List[int]) -> None:
         """Учесть встречи номеров и поднять таблицу частот."""
@@ -322,7 +357,7 @@ class Vocab:
         return {"words": [[i, w] for i, w in self._words.items()],
                 "counts": {str(k): v for k, v in self._counts.items()},
                 "total": self.total, "next_id": self.next_id,
-                "promoted": self.promoted, "waiting": waiting}
+                "promoted": self.promoted, "waiting": waiting, "pieces": self.pieces.to_json()}
 
     @classmethod
     def from_json(cls, data: dict, config: Config) -> "Vocab":
@@ -342,6 +377,7 @@ class Vocab:
             vocab.promoted = int(data.get("promoted", 0))
             vocab._waiting = {str(w): int(n) for w, n in data.get("waiting", {}).items()}
             vocab._queue = {w for w, n in vocab._waiting.items() if n >= PROMOTE_MIN}
+            vocab.pieces = Subwords.from_json(data.get("pieces"), config.pieces_max)   # этап 509
         except (KeyError, TypeError, ValueError, IndexError):
             return cls(config)
         return vocab

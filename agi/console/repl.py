@@ -212,6 +212,9 @@ def turn(text: str, state: AppState):
         # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
         proposal = slowmap.timed("ученик", state,
                                  lambda: apprentice.propose(text, state))
+        tower = slowmap.timed("башня", state,   # этап 510: собственный голос Башни — предложение ДО учителя
+                              lambda: apprentice.tower_propose(text, state))
+        heard = None   # этап 510: ответ, которому учится Поток, если показан голос Башни (анти-самоэхо)
         # Этап 233 (столп «Ученик мышления», ревизия 37 разбора):
         # реплика пришла — ДО мышления читается ИСХОД прошлого
         # ответа на неё: повтор фразы, чей прошлый ответ нёс догадку
@@ -332,6 +335,16 @@ def turn(text: str, state: AppState):
             reply, reason, confidence = own
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
+        # Этап 510 (голос Башни): уверенное, законченное и невырожденное
+        # предложение Башни показывается человеком вместо ответа учителя;
+        # поток в этом обороте учится ответу УЧИТЕЛЯ (анти-самоэхо).
+        voice = slowmap.timed("голос башни", state,
+                              lambda: apprentice.tower_voice(state, tower))
+        if voice is not None:
+            heard = reply
+            reply, reason, confidence = voice
+            state.outcome.note(text, answerkind.kind(reason),
+                               embedspeak.carried(reply))
         slowmap.timed("модель себя", state,
                       lambda: state.embed.own.done(reply, selfguess, kind))
         # Этап 302 (столп «Порождение смыслом»): собственный ответ —
@@ -417,8 +430,8 @@ def turn(text: str, state: AppState):
         # ответ); вывод команд — не речь, поток его не учит. Тот же
         # шов живёт в пути проверок (tools/checklib.repl_learn).
         slowmap.timed("поток", state,
-                      lambda: streammind.learn_turn(text, ui.plain(reply),
-                                                    state))
+                      lambda: streammind.learn_turn(
+                          text, ui.plain(reply if heard is None else heard), state))
     else:
         # ЭТАП 291 (гигиена потолка 500 строк, прецеденты —
         # reflection.py этапа 173 и route.py этапа 288): оборот

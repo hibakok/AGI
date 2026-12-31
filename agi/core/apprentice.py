@@ -20,6 +20,15 @@
   предложение — ответ отдаётся ПОТОКУ (причина «поглощение потоком»,
   свой вид в статистике методов). Двойник стоит раньше: его претензии
   прежние, ученик берёт лишь то, чего двойник не взял.
+ЭТАП 510 — СОБСТВЕННЫЙ ГОЛОС БАШНИ: ученик мог взять лишь то, что дословно
+повторяет учителя, — сказать что-то сверх шаблона он не мог никогда. Теперь
+ДО учителя Башня (единственный обучаемый ум с глубиной) предлагает своё
+продолжение фразы силами самой модели (towermix.tower_say — слова и куски
+подслов); предложение показывается человеком, когда оно уверенно (каждый
+токен после первого ≥ 0,55), закончено (конец реплики) и не вырождено.
+Правила честности те же: молодой Башни (жизни меньше TOWER_LIFE) слова нет;
+поток учится в таком обороте ответу УЧИТЕЛЯ, а не своему голосу
+(анти-самоэхо); причина ответа называет голос честно.
 Правила честности (как у двойника): учителем всегда остаётся ответ
 рукописного мышления (анти-самоэхо); «запасной» и «прочее» ученику не
 принадлежат (незнание — работа ветви потока, не поглощение); авария
@@ -46,6 +55,9 @@ REASON = "поглощение потоком"
 NOT_MINE = ("", "прочее", "запасной")   # виды, которые ученику не передаются
 SURE_FLOOR = streammind.MIN_PROB   # нижняя вероятность слова предложения (та же валюта, что у ветви потока)
 SHOWN = 6           # сколько видов называет строка «статуса»
+TOWER_LIFE = 20_000    # токенов жизни Башни до первого собственного голоса (молодая молчит; этап 510)
+TOWER_TOKENS = 48      # потолок порождения Башни в токенах (слова и куски; этап 510)
+TOWER_REASON = "по предсказанию башни"   # начало причины собственного голоса
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 Proposal = Tuple[List[str], List[float], bool]
@@ -76,6 +88,44 @@ def propose(phrase: str, state) -> Optional[Proposal]:
     named = [stream.vocab.word_of(one) for one in ids]
     named = [one for one in named if one is not None]
     return named, list(probs), bool(ended)
+
+
+def tower_propose(phrase: str, state) -> Optional[Proposal]:
+    """Предложение БАШНИ ДО учителя (этап 510): (слова, вероятности, был ли конец) / None.
+
+    Продолжение контекста фразы силами одной Башни (towermix.tower_say): слова —
+    свои номера, слово без номера — куски подслов, склеенные чтением (Vocab.decode).
+    None — Башня молода (жизни меньше TOWER_LIFE), авария модели или Башня назвала
+    строку без слова.
+    """
+    stream = state.stream
+    if stream.ttokens < TOWER_LIFE:
+        return None
+    said = stream.tower_say(stream.context(phrase), TOWER_TOKENS)
+    if said is None:
+        return None
+    ids, probs, ended = said
+    return stream.vocab.decode(ids), list(probs), bool(ended)
+
+
+def tower_voice(state, proposal: Optional[Proposal]) -> Optional[Tuple[str, str, str]]:
+    """Собственный голос Башни: (текст, причина, уверенность) / None.
+
+    Не None — предложение уверено (каждый токен после первого выше нижнего порога —
+    та же валюта, что у ученика), закончено концом реплики и не вырождено; склад
+    считает голос. Поток в этом обороте учится ответу учителя (консоль), не голосу.
+    """
+    if proposal is None:
+        return None
+    tokens, probs, ended = proposal
+    if not ended or not tokens or not _plain(tokens) or not _sure(probs):
+        return None
+    state.apprentice.spoke()
+    text = streammind.speak(tokens)
+    sure = sum(probs) / len(probs)
+    return (text[:1].upper() + text[1:],
+            "{} (уверенность {:.0%}; выучено из опыта — не факт)".format(TOWER_REASON, sure),
+            "скорее уверен" if sure >= streammind.SURE_PROB else "не уверен")
 
 
 def _sure(probs: List[float]) -> bool:
@@ -141,14 +191,17 @@ def _turns(count: int) -> str:
 def status_line(state) -> str:
     """Честная строка «статуса»: сверено, дословно, по видам, что ведёт сам."""
     store = state.apprentice
+    voice = "башня говорила своим голосом {} раз".format(store.spoken) if store.spoken else ""
     total = store.totals()
     if not total:
-        return ""
+        return voice
     parts = ["{} {}/{}".format(kind, store.row(kind)["exact"],
                                store.row(kind)["totals"])
              for kind in store.kinds()[:SHOWN]]
     line = "сверено {} {}, дословно {} ({:.0%}); по видам: {}".format(
         total, _turns(total), store.exact(), store.exact() / total,
         ", ".join(parts))
+    if voice:
+        line += "; " + voice
     leading = store.leading()
     return line + ("; ведёт сам: " + ", ".join(leading) if leading else "")

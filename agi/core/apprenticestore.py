@@ -44,8 +44,14 @@ class ApprenticeStore:
         """path=None — склад только в ОЗУ (проверки); иначе — долговременный."""
         self._path = path
         self._rows: Dict[str, Dict[str, int]] = {}
+        self.spoken = 0             # сколько раз Башня говорила собственным голосом (этап 510)
         if path is not None:
             self._load()
+
+    def spoke(self) -> None:
+        """Башня показала собственный голос (этап 510): счёт и запись."""
+        self.spoken += 1
+        self._save()
 
     def note(self, kind: str, exact: bool, first: bool, led: bool) -> None:
         """Учесть свереный оборот вида (пустой вид не учится вовсе)."""
@@ -99,7 +105,7 @@ class ApprenticeStore:
         try:
             files.write_text(
                 self._path,
-                json.dumps({"kinds": self._rows}, ensure_ascii=False))
+                json.dumps({"kinds": self._rows, "spoken": self.spoken}, ensure_ascii=False))
         except (OSError, ValueError):
             pass
 
@@ -112,6 +118,8 @@ class ApprenticeStore:
             data = json.loads(raw)
         except ValueError:
             return
+        if isinstance(data, dict):
+            self.spoken = int(data.get("spoken", 0) or 0)
         kinds = data.get("kinds") if isinstance(data, dict) else None
         if not isinstance(kinds, dict):
             return

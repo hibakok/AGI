@@ -36,7 +36,14 @@
 круг), tepochs (слепых кругов), trehearse (резервуар Башни — рождается и кормится в
 rehearsemix.py), ttokens и tspeed (выучено токенов, скорость).
 
-Кирпичики: _tower_init, _tower_rows (номера -> строки), _tower_windows (блок -> окна),
+Строки Башни (этап 509 — открытый словарь): слова с номерами ниже vocab_max, затем
+куски подслов (subwords.py; слово без своего номера режется на них ещё при кодировании
+текста), затем одна строка «неизвестное слово» и 4 строки набивки.
+
+ГОЛОС (этап 510): tower_say — продолжение контекста силами одной Башни (слова и куски).
+
+Кирпичики: _tower_init, _tower_span/_tower_priors (число строк и стартовые частоты),
+_tower_rows (номера -> строки), _tower_windows (блок -> окна),
 _tower_sleep (шаг сна одной нити), tower_wake / tower_sleep_end (работники),
 tower_served / tower_turn (нить круга — этап 504),
 _tower_pool_turn, _tower_jobs / _tower_fresh / _tower_recall / _tower_take / _tower_lap
@@ -45,12 +52,16 @@ _tower_pool_turn, _tower_jobs / _tower_fresh / _tower_recall / _tower_take / _to
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from array import array
 from typing import Dict, List, Optional, Tuple
 
 from . import towerpool
+from .subwords import SUB_BASE
+from .tokens import END_ID
+from .transformer.speak import speak
 from .transformer import store as tstorage
 from .transformer import Tower
 
@@ -65,7 +76,7 @@ class TowerMix:
 
     def _tower_init(self) -> None:
         """Создать Башню заданного размера; смещения выхода — логарифмы частот (старт «угадыванием по частоте»)."""
-        self.tower = Tower(self.config.vocab_max + 1, self.config.tower, self._motor_priors())
+        self.tower = Tower(self._tower_span(), self.config.tower, self._tower_priors())
         self.tshare = 0.0
         self.tretention: Optional[float] = None
         self.tcursor = self.config.tower.ctx        # первый проход по истории: курсор без круга (этап 501)
@@ -79,10 +90,28 @@ class TowerMix:
         self._tower_other: Optional[float] = None   # лучший соперник на последнем окне сна (для доли при сборе)
         self._tlock = threading.RLock()   # этап 504: общее у нити круга Башни и шага сна (история, резервуар, веса башни)
 
+    def _tower_span(self) -> int:
+        """Число строк Башни: слова с номерами ниже vocab_max, куски подслов (этап 509), строка
+        «неизвестное слово» и 4 строки набивки (модель считает живыми все, кроме последних четырёх)."""
+        return self.config.vocab_max + self.vocab.pieces.total() + 1 + 4
+
+    def _tower_priors(self) -> List[float]:
+        """Стартовые смещения выхода Башни — логарифмы частот: слова — свои, куски подслов и
+        «неизвестное слово» — редкий класс поровну на каждую строку."""
+        counts = self._motor_counts()                 # частоты слов и редкого класса (последний)
+        n = self.vocab.pieces.total() + 1
+        total = sum(counts) + 0.1 * (len(counts) + n - 1)
+        out = [math.log((c + 0.1) / total) for c in counts[:-1]]
+        share = math.log((counts[-1] / n + 0.1) / total)
+        return out + [share] * n
+
     def _tower_rows(self, ids: List[int]) -> array:
-        """Номера токенов -> строки Башни (корзина редких — одна строка «редкое»)."""
-        rare = self.config.vocab_max
-        return array("q", [i if i < rare else rare for i in ids])
+        """Номера токенов -> строки Башни: слово с номером ниже vocab_max — своя строка; кусок
+        подслова (этап 509) — строка vocab_max + номер куска; иное (слово сверх потолка, корзина
+        прежних версий) — строка «неизвестное слово»."""
+        base, span = self.config.vocab_max, self.vocab.pieces.total()
+        return array("q", [i if i < base else (base + i - SUB_BASE if SUB_BASE <= i < SUB_BASE + span
+                                                else base + span) for i in ids])
 
     def _tower_windows(self, lead: List[int], win: List[int]) -> List[array]:
         """Блок репетиции (lead — контекст перед блоком, win — окно блока) -> окна по ctx целей
@@ -91,7 +120,10 @@ class TowerMix:
         ctx = self.config.tower.ctx
         seq = self._tower_rows(list(lead) + list(win))
         base = len(lead)
-        return [seq[max(0, base + end - ctx - 1): base + end] for end in range(ctx, len(win) + 1, ctx)]
+        ends = list(range(ctx, len(win) + 1, ctx))
+        if not ends or ends[-1] != len(win):
+            ends.append(len(win))      # этап 510: хвост блока короче ctx — тоже окно целей (прежде не учился)
+        return [seq[max(0, base + end - ctx - 1): base + end] for end in ends]
 
     # ---- состав круга (этап 501): свежее -> репетиция -> слепой круг ----
 
@@ -293,6 +325,30 @@ class TowerMix:
         """Доля Башни в смеси: чья потеря меньше на одном материале (как у Мотора и Внимания)."""
         weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, tloss - other)))
         self.tshare = weight if self.tshare == 0.0 else 0.9 * self.tshare + 0.1 * weight
+
+    def tower_say(self, ctx: List[int], limit: int) -> Optional[Tuple[List[int], List[float], bool]]:
+        """Породить продолжение контекста силами одной Башни (этап 510): контекст -> строки ->
+        speak -> номера Потока (слово — свой номер, кусок — SUB_BASE + номер куска).
+        -> (номера, вероятности, был ли конец) или None (пусто, авария, «неизвестное слово»)."""
+        cfg = self.config.tower
+        rows = self._tower_rows(ctx[-cfg.ctx:]) if ctx else array("q")
+        if not len(rows):
+            return None
+        try:
+            with self._tlock:     # веса общие с нитью круга (среднее работников) — снимок одним махом
+                said, probs, ended = speak(self.tower, rows, limit, END_ID)
+        except NUMERIC:
+            return None
+        base, span = self.config.vocab_max, self.vocab.pieces.total()
+        ids: List[int] = []
+        for row in said:
+            if row < base:
+                ids.append(int(row))
+            elif row < base + span:
+                ids.append(SUB_BASE + int(row) - base)
+            else:
+                return None      # «неизвестное слово»: Башня попыталась назвать то, чего не может
+        return ids, probs, ended
 
     def _tower_view(self, ctx: List[int], syms) -> Dict[int, float]:
         """Вероятности слов-кандидатов по полному словарю Башни для следующего токена после ctx."""

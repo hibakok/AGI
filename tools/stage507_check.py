@@ -32,7 +32,8 @@ from agi.core import seeker as S  # noqa: E402
 from agi.core.seeker import Seeker, plain  # noqa: E402
 from agi.stream.config import DEFAULT, TINY  # noqa: E402
 from agi.stream.stream import Stream  # noqa: E402
-from agi.stream.tokens import BUCKET_BASE, WAITING_CAP, Vocab  # noqa: E402
+from agi.stream.subwords import SUB_BASE  # noqa: E402
+from agi.stream.tokens import WAITING_CAP, Vocab  # noqa: E402
 
 FAILED = []
 T0 = time.time()
@@ -166,8 +167,8 @@ def check_vocab() -> None:
        len(calls) <= len(common) * 5 // WAITING_CAP + 2, "просмотров %d" % len(calls))
     ok("словарь: память кандидатов между просмотрами — не выше двух потолков", len(v._waiting) <= 2 * WAITING_CAP,
        "ожидающих %d при потолке %d" % (len(v._waiting), WAITING_CAP))
-    ok("словарь: слова сверх потолка словаря — в корзинах (номер от BUCKET_BASE)",
-       min(ids[len(rare):]) >= BUCKET_BASE, "минимальный номер %d" % min(ids[len(rare):]))
+    ok("словарь: слова сверх потолка — подслова (номер от SUB_BASE; этап 509 прежде были корзины BUCKET_BASE)",
+       min(ids[len(rare):]) >= SUB_BASE, "минимальный номер %d" % min(ids[len(rare):]))
     v.count(ids)
     ok("словарь: после счёта частые кандидаты получают свои номера (повышения работают)", v.promoted > 0,
        "повышено %d, ожидающих %d" % (v.promoted, len(v._waiting)))
