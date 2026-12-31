@@ -30,12 +30,21 @@
    диске, бесплатный опыт программирования. Потолок CODE_MAX знаков за жизнь папки;
    копии — data/сеть/кодNNNN.txt, тем же скользим окном.
 
+4. ДАМП (этап 507): прежде сети — часть дампа той же Википедии с сервера
+   дампов (agi/core/seekdump.py): первые 60 МБ сжатой части — ~15 млн токенов
+   статей за одну выгрузку, без счётчика запросов; порции — до DUMP_CHARS знаков
+   из локального буфера. Сеть недоступна или части исчерпаны — дамп выключается,
+   источник — API (пункт 2). Локальные порции (дамп, код) нить не выдерживает
+   PACE_NET: пауза — только после обращения к сети и при очереди из READY_MAX
+   порций (темп подачи — темп потребления потока сна, а не темп API).
+
 Вход — поток опыта, папка данных, корень программы; выход — знаки опыта,
 число статей, файлы data/сеть/NNNN.txt и data/сеть/кодNNNN.txt (прозрачность: что прочитано).
 
 Кирпичики: plain (викитекст -> чистый текст), own_text (корень -> текст
 документации), Seeker.read_own (первый старт -> знаков), Seeker.fetch (одна
-порция из сети -> (текст, статей)), Seeker.ceiling (потолок знаков с ростом
+порция добычи: дамп прежде сети -> (текст, статей)), Seeker._dump_portion (буфер
+дампа -> порция; пустой буфер — выгрузка следующей части), Seeker.ceiling (потолок знаков с ростом
 опыта), Seeker._store (порция -> файл; старые копии удалены), Seeker.next_code (следующий файл
 кода -> текст), Seeker._portion (одна порция: код или сеть), Seeker.drain
 (очередь -> поток), Seeker.start/stop (нить).
@@ -49,6 +58,7 @@ import threading
 from pathlib import Path
 from typing import Optional, Tuple
 
+from . import seekdump
 from ..system import web
 from ..stream.config import DEFAULT
 
@@ -65,6 +75,9 @@ CODE_MAX = 40_000_000   # потолок знаков кода за жизнь �
 CODE_FILE_MAX = 400_000 # файлы кода больше — не читаются (сгенерированные таблицы)
 CODE_SKIP = ("site-packages", "test", "tests", "idlelib", "lib2to3", "__pycache__", "turtledemo")
                         # пакеты без пользы для речи: чужие библиотеки, тесты, устаревшее, байткод
+DUMP_CHARS = 100_000     # знаков в порции дампа — как полная порция сети (шагу сна есть окно)
+READY_MAX = 8            # порций в очереди добычи, прежде чем нить ждёт: темп подачи — темп потребления
+DRAIN_FULL = 3           # порций за шаг сна при полной очереди (темп подачи догоняет многоядерную Башню)
 OWN_FRESH = 5000         # токенов опыта меньше — система новорождённая
 OWN_CHUNK = 20000        # знаков документации за порцию
 OWN_MAX = 4_000_000      # потолок знаков документации
@@ -143,6 +156,11 @@ class Seeker:
         self.fetches = 0            # обращений к добыче (счётчик доли кода)
         self.chars = 0             # знаков из сети
         self.own_chars = 0         # знаков своей документации
+        self.dump: list = []       # статьи дампа, ждущие порций (локальный буфер)
+        self.dump_part = 0         # какая часть дампа выгружается следующей
+        self.dump_articles = 0     # статей из дампа
+        self.dump_off = False      # дамп выключен (нет сети, части исчерпаны) — источник API
+        self.last_net = False      # последняя добыча ходила в сеть: пауза нити — только после неё
         self.requests = 0
         self.error: Optional[str] = None
         self.ready: list = []      # добытый текст, ждущий потока сна
@@ -204,8 +222,37 @@ class Seeker:
         и подача идёт темпом добычи: медленный взгляд не держит остальных."""
         return self.articles >= self.article_ceiling() or self.chars >= self.ceiling()
 
+    def _dump_portion(self) -> Optional[Tuple[str, int]]:
+        """Порция из буфера дампа: до DUMP_CHARS знаков (одна статья — минимум). Пустой буфер — выгрузить
+        следующую часть (~40 с в нити добычи); нет сети или части исчерпаны — дамп выключается до конца
+        работы и источник — API, как прежде. -> (текст, статей) или None."""
+        if self.dump_off:
+            return None
+        if not self.dump:
+            self.dump = seekdump.load(self.dump_part, plain)
+            self.dump_part += 1
+            if not self.dump:
+                self.dump_off = True
+                return None
+        parts, size = [], 0
+        while self.dump and (not parts or size < DUMP_CHARS):
+            article = self.dump.pop(0)
+            if len(article) > DUMP_CHARS:          # статья длиннее порции: режем по абзацу, хвост — вперёд буфера
+                cut = article.rfind("\n", DUMP_CHARS // 2, DUMP_CHARS) + 1 or DUMP_CHARS
+                self.dump.insert(0, article[cut:])
+                article = article[:cut]
+            parts.append(article)
+            size += len(article)
+        self.dump_articles += len(parts)
+        return "\n\n".join(parts), len(parts)
+
     def fetch(self) -> Optional[Tuple[str, int]]:
-        """Одна порция из сети: -> (текст статей, сколько статей) или None."""
+        """Одна порция добычи: дамп (локальный буфер) прежде сети; -> (текст статей, сколько статей) или None.
+        last_net — обращение к API было (пауза нити — только после него)."""
+        local = self._dump_portion()
+        if local is not None:
+            return local
+        self.last_net = True
         url = (API + "?action=query&format=json&formatversion=2&generator=random"
                "&grnnamespace=0&grnlimit=%d&prop=revisions&rvprop=content&rvslots=main" % BATCH)
         raw = web.get(url)
@@ -227,14 +274,18 @@ class Seeker:
         return ("\n\n".join(parts), len(parts)) if parts else None
 
     def _loop(self) -> None:
-        """Тело нити: пауза — порция (код или сеть) — в очередь; потолок сети — ждать (не выходить)."""
-        while not self._stop.wait(PACE_NET):
+        """Тело нити: порция (дамп, код или сеть) — в очередь; пауза PACE_NET — только после обращения
+        к сети, после пустой добычи и при полной очереди (READY_MAX): локальные порции не ждут (этап 507 —
+        темп подачи равен темпу потребления); потолок сети — ждать (не выход)."""
+        while not self._stop.wait(PACE_NET if self.last_net or len(self.ready) >= READY_MAX else 0.0):
             try:
                 got = self._portion()
             except Exception as error:  # noqa: BLE001 — сеть и диск не рвут программу
                 self.error = "{}: {}".format(type(error).__name__, error)
+                self.last_net = True
                 continue
             if not got:
+                self.last_net = True               # ждать: потолок сети или пустой ответ
                 continue
             text, count, code = got
             try:
@@ -257,6 +308,7 @@ class Seeker:
         диске); остальные, а после исчерпания кода, — сеть (потолки сети — ждать).
         -> (текст, статей, это код) или None."""
         self.fetches += 1
+        self.last_net = False
         if self.allow_code and self.fetches % CODE_EVERY == 0:
             code = self.next_code()
             if code is not None:
@@ -310,9 +362,11 @@ class Seeker:
     def drain(self) -> int:
         """Сон забирает добытый текст в Поток (вызывается потоком сна — модель свободна):
         ОДНА порция за вызов (этап 488 — прежде вся очередь разом: 0,9 млн токенов
-        самочтения держали бы прощание полминуты). -> число порций."""
+        самочтения держали бы прощание полминуту); полная очередь — DRAIN_FULL порции (этап 507:
+        темп подачи догоняет многоядерную Башню, не перегружая шаг сна). -> число порций."""
         with self._lock:
-            batch, self.ready = self.ready[:1], self.ready[1:]
+            want = DRAIN_FULL if len(self.ready) >= READY_MAX else 1
+            batch, self.ready = self.ready[:want], self.ready[want:]
         for text in batch:
             self.stream.text(text)
         if batch:

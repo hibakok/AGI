@@ -20,6 +20,7 @@ Vocab.count (учёт встреч для негативного сэмплир�
 """
 from __future__ import annotations
 
+import heapq
 import re
 import zlib
 from math import log
@@ -80,6 +81,8 @@ class Vocab:
         self._marks: Optional[frozenset] = None   # номера, начинающие фразу
         self._marks_at = 0
         self._waiting: Dict[str, int] = {} # слово вне словаря -> встречи (кандидаты)
+        self._waiting_at = WAITING_CAP   # память кандидатов, при превышении которой — просмотр забвения (этап 507)
+        self._heap: list = []            # ленивая куча (счёт, номер) активных слов: редчайшее — без просмотра всех
         self._queue: set = set()          # кандидаты, ждущие решения в count()
         self.next_id = len(RESERVED)       # следующий свободный номер
         self.promoted = 0                  # сколько слов получили номер повышением
@@ -117,7 +120,7 @@ class Vocab:
             index = self.bucket_of(word)
             seen = self._waiting.get(word, 0) + 1
             self._waiting[word] = seen
-            if len(self._waiting) > WAITING_CAP:
+            if len(self._waiting) > self._waiting_at:     # этап 507: просмотр забвения — раз на WAITING_CAP новых слов
                 self._forget_rare()
             if seen >= PROMOTE_MIN:
                 self._queue.add(word)      # повышение решится в count(): по свежим счётам
@@ -134,7 +137,7 @@ class Vocab:
     def _promote(self, word: str, seen: int) -> bool:
         """Кандидат чаще редчайшего активного слова: занять его место. -> удалось ли."""
         counts = self._counts
-        victim = min(self._words, key=lambda i: (counts.get(i, 0), i))
+        victim = self._rarest()
         if counts.get(victim, 0) >= seen:
             return False
         old = self._words.pop(victim)
@@ -156,10 +159,38 @@ class Vocab:
         self._table, self._top, self._table_at = [], [], 0
         return True
 
+    def _rarest(self) -> int:
+        """Редчайшее активное слово (при равном счёте — младший номер) из ленивой кучи. Этап 507: прежде
+        кандидат на повышение просматривал все активные слова (тысячи кандидатов в большой порции
+        богатого текста держали счёт словаря секундами). Вершина с устаревшим счётом или уступленным
+        номером сбрасывается; куча пуста или разрослась — строится из счётов."""
+        counts = self._counts
+        while self._heap:
+            count, index = self._heap[0]
+            if index in self._words and counts.get(index, 0) == count:
+                return index
+            heapq.heappop(self._heap)
+        self._rebuild_heap()
+        return self._heap[0][1]
+
+    def _rebuild_heap(self) -> None:
+        """Куча редкости из текущих счётов активных слов (пустая или вчетверо разросшаяся)."""
+        self._heap = [(count, index) for index, count in self._counts.items() if index in self._words]
+        heapq.heapify(self._heap)
+
     def _forget_rare(self) -> None:
-        """Память кандидатов полна: забыть встреченных один раз."""
+        """Память кандидатов полна: забыть встреченных один раз, затем дважды, затем лишние сверх
+        потолка (редчайшие). Просмотр — раз на WAITING_CAP новых слов (этап 507: прежде каждое новое
+        слово сверх потолка стоило полный просмотр 20 тысяч — кодирование 800 тыс. токенов Википедии
+        замедлялось в 7 раз)."""
         for word in [w for w, n in self._waiting.items() if n <= 1]:
             del self._waiting[word]
+        if len(self._waiting) > WAITING_CAP:
+            for word in [w for w, n in self._waiting.items() if n <= 2]:
+                del self._waiting[word]
+        for word in sorted(self._waiting, key=self._waiting.get)[:len(self._waiting) - WAITING_CAP]:
+            del self._waiting[word]
+        self._waiting_at = len(self._waiting) + WAITING_CAP
 
     def _set_count(self, index: int, count: int) -> None:
         """Задать счёт номера, обновив веса сэмплирования."""
@@ -176,6 +207,8 @@ class Vocab:
         now = count ** 0.75
         self._pow[index] = now
         self.pow_total += now - was
+        if index in self._words:
+            heapq.heappush(self._heap, (count, index))    # активное слово изменило счёт — новая вершина
 
     def encode(self, text: str) -> List[int]:
         """Текст -> номера (без учёта встреч)."""
@@ -185,6 +218,7 @@ class Vocab:
         """Учесть встречи номеров и поднять таблицу частот."""
         counts = self._counts
         powers = self._pow
+        touched = set()                      # активные слова этой порции: их новые счёты — в кучу редкости
         for index in ids:
             before = counts.get(index, 0)
             counts[index] = before + 1
@@ -193,7 +227,13 @@ class Vocab:
             powers[index] = now
             self.pow_total += now - was
             self._logn.pop(index, None)
+            if index in self._words:
+                touched.add(index)
         self.total += len(ids)
+        for index in touched:
+            heapq.heappush(self._heap, (counts[index], index))
+        if len(self._heap) > 4 * len(self._words) + 64:
+            self._rebuild_heap()
         if self._queue:
             self._promote_queued()
         if self.total >= self._table_at:

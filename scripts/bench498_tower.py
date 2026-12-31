@@ -7,8 +7,14 @@
 последней позиции по ПОЛНОМУ словарю (6000 слов + «редкое»). Рядом — частотная база.
 Сравнивать с bench495_attn.py / bench494_motor.py (тот же экзамен, та же перплексия).
 
+Другой корпус (этап 507): --corpus ФАЙЛ — учить на токенах текстового файла, экзамен —
+последние `held` токенов ТОГО ЖЕ файла (никогда не в учёбе); --marks 500000,1000000 —
+учить ОДИН раз до наибольшей отметки и мерить в каждой (прежде на каждый размер учили
+заново, а документации хватает только на 1,2 млн токенов).
+
 Запуск: python3 scripts/bench498_tower.py [--d 128] [--layers 4] [--heads 8] [--dff 512]
            [--ctx 128] [--lr 0.001] [--sizes 20000,60000] [--held 600] [--seed 0]
+           [--decay 0] [--cycle 0] [--floor 0.1] [--corpus ФАЙЛ] [--marks 300000,1000000]
 """
 from __future__ import annotations
 
@@ -29,37 +35,67 @@ from agi.stream.transformer.config import TowerConfig  # noqa: E402
 from agi.stream.tokens import Vocab  # noqa: E402
 
 RARE = DEFAULT.vocab_max
+LINE = "учёба %8d т: БАШНЯ %7.1f  частотная база %7.1f  (%.2f базы)  скорость %6.0f т/с"
 
 
 def rows_of(ids: list) -> array:
     return array("q", [i if i < RARE else RARE for i in ids])
 
 
-def run(words: list, n: int, held: int, cfg: TowerConfig, seed: int) -> tuple[float, float, float]:
+def run(words: list, n: int, held: int, cfg: TowerConfig, seed: int, marks=None,
+        exam_words=None, report=None) -> list:
+    """Учёба на первых n токенах words (окнами по ctx, все позиции шагом) и экзамен на held
+    токенах exam_words (нет — замороженный текст документации): для каждой позиции — окно из
+    ctx предыдущих токенов, потеря последней позиции по ПОЛНОМУ словарю. marks — учить один
+    раз до n и мерить в каждой отметке (иначе одна мера после n); report — печать строки отметки сразу (долгий
+    замер не молчит до конца). Частотная база — счёт слов,
+    увиденных к моменту меры. -> [(токенов учёбы, перплексия Башни, база, скорость т/с)]."""
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     from bench_stream import corpus as _c, holdout as _h  # noqa: F401 — проверка импорта
-    exam = _tokenize(_h())[:held]
+    exam = list(exam_words) if exam_words is not None else _tokenize(_h())[:held]
     vocab = Vocab(DEFAULT)
     train_ids = vocab.encode(" ".join(words[:n]))
-    vocab.count(train_ids)
-    counts = [0] * (RARE + 1)
+    total_counts = [0] * (RARE + 1)
     for i in train_ids:
-        counts[i if i < RARE else RARE] += 1
-    total = sum(counts)
-    priors = [math.log((c + 0.1) / (total + 0.1 * (RARE + 1))) for c in counts]
+        total_counts[i if i < RARE else RARE] += 1
+    total = sum(total_counts)
+    priors = [math.log((c + 0.1) / (total + 0.1 * (RARE + 1))) for c in total_counts]
     tw = Tower(RARE + 1, cfg, priors, seed)
     seq = rows_of(train_ids)
+    full = seq[-cfg.ctx:] + rows_of(vocab.encode(" ".join(exam)))
+    exam_rows = full[cfg.ctx:]
+    counts = [0] * (RARE + 1)                 # счёт слов, увиденных к текущей отметке
+    todo = sorted(m for m in (marks or [n]) if 0 < m <= n)
+
+    def measure(seen: int) -> tuple:
+        """Потеря экзамена (последняя позиция каждого окна) и частотная база на увиденных к моменту словах."""
+        loss = 0.0
+        for pos in range(cfg.ctx, len(full)):
+            tw.loss(full[pos - cfg.ctx:pos + 1])
+            loss += tw.pos_loss[cfg.ctx - 1]
+        base = -sum(math.log((counts[r] + 0.1) / (seen + 0.1 * (RARE + 1))) for r in exam_rows)
+        ppl, base = math.exp(loss / held), math.exp(base / held)
+        return seen, ppl, base, ppl / base, seen / (time.process_time() - t0)
+
+    out = []
     t0 = time.process_time()
     for s in range(cfg.ctx + 1, len(seq) + 1, cfg.ctx):     # окно: ctx входов + ctx целей (этап 499)
-        tw.step(seq[s - cfg.ctx - 1:s])
-    speed = len(seq) / (time.process_time() - t0)
-    full = seq[-cfg.ctx:] + rows_of(vocab.encode(" ".join(exam)))
-    loss = base = 0.0
-    for pos in range(cfg.ctx, len(full)):
-        tw.loss(full[pos - cfg.ctx:pos + 1])
-        loss += tw.pos_loss[cfg.ctx - 1]
-        base -= math.log((counts[full[pos]] + 0.1) / (total + 0.1 * (RARE + 1)))
-    return math.exp(loss / held), math.exp(base / held), speed
+        window = seq[s - cfg.ctx - 1:s]
+        tw.step(window)
+        for i in window[:-1]:
+            counts[i] += 1
+        if todo and s - 1 >= todo[0]:
+            todo.pop(0)
+            row = measure(s - 1)
+            out.append(row)
+            if report:
+                report(row)
+    if todo:                                                # отметка на границе корпуса (последнее окно её не достаёт)
+        row = measure(len(seq))
+        out.append(row)
+        if report:
+            report(row)
+    return out
 
 
 def _tokenize(text: str) -> list:
@@ -80,18 +116,35 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--decay", type=float, default=0.0)      # весовой распад AdamW (этап 499)
     ap.add_argument("--cycle", type=int, default=0)          # шагов в круге спуска (0 — постоянный шаг)
+    ap.add_argument("--floor", type=float, default=0.1)      # нижняя граница шага внутри круга (доля lr)
+    ap.add_argument("--corpus", default="")                  # текстовый файл вместо документации (этап 507)
+    ap.add_argument("--marks", default="")                   # отметки учёбы одним прогоном (этап 507)
     args = ap.parse_args()
-    sys.path.insert(0, os.path.join(ROOT, "scripts"))
-    from bench_stream import corpus
+    words, exam_words = _tokenize(corpus_text(args.corpus)), None
+    if args.corpus:
+        words, exam_words = words[:-args.held], words[-args.held:]
     cfg = TowerConfig(d=args.d, layers=args.layers, heads=args.heads, dff=args.dff, ctx=args.ctx, lr=args.lr,
-                      decay=args.decay, cycle=args.cycle)
-    words = _tokenize(corpus())
-    print("ГЛУБОКИЙ ПОТОК d=%d слоёв=%d голов=%d dff=%d окно=%d lr=%g; корпус %d токенов" % (
-        args.d, args.layers, args.heads, args.dff, args.ctx, args.lr, len(words)), flush=True)
+                      decay=args.decay, cycle=args.cycle, lr_floor=args.floor)
+    print("ГЛУБОКИЙ ПОТОК d=%d слоёв=%d голов=%d dff=%d окно=%d lr=%g распад=%g круг=%d пол=%g; корпус %s: %d токенов" % (
+        args.d, args.layers, args.heads, args.dff, args.ctx, args.lr, args.decay, args.cycle, args.floor,
+        args.corpus or "документация", len(words)), flush=True)
+    marks = [int(m) for m in args.marks.split(",")] if args.marks else None
+    if marks:
+        run(words, min(len(words), max(marks)), args.held, cfg, args.seed, marks, exam_words,
+            report=lambda row: print(LINE % row, flush=True))
+        return
     for n in [int(s) for s in args.sizes.split(",")]:
-        ppl, base, speed = run(words, n, args.held, cfg, args.seed)
-        print("учёба %8d т: БАШНЯ %7.1f  частотная база %7.1f  (%.2f базы)  скорость %6.0f т/с" % (
-            n, ppl, base, ppl / base, speed), flush=True)
+        print(LINE % run(words, n, args.held, cfg, args.seed)[0], flush=True)
+
+
+def corpus_text(path: str) -> str:
+    """Текст корпуса: файл по пути (пустой путь — документация проекта, как прежде)."""
+    if not path:
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        from bench_stream import corpus
+        return corpus()
+    with open(path, encoding="utf-8") as f:
+        return f.read()
 
 
 if __name__ == "__main__":
