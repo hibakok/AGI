@@ -3,15 +3,20 @@
 
 Ум не содержит ни одного рукописного знания. Всё, что он знает, взято из
 потока опыта — фраз человека, ответов учителя, файлов. Каждая фраза
-превращается в предметы (text.tokens), каждый предмет ум сначала предсказывает
-(associate), потом слышит и учится; законченная фраза целиком ложится в
-эпизодическую память (episodes), а соседи по потоку двигают смысл слов
-(meaning).
+превращается в предметы (text.tokens), каждый предмет ум сначала предсказывает,
+потом слышит и учится; законченная фраза целиком ложится в эпизодическую
+память (episodes), а соседи по потоку двигают смысл слов (meaning).
+
+Предсказывают два взгляда: счёт «контекст -> что дальше» (associate.py) и
+обучаемые векторы предметов (embed.py), которые переносят опыт на похожие
+слова и контексты. Какой взгляд весит больше, решает состязание на потоке
+(mixer.py) — из опыта, не из правила.
 
 Ответ ум ищет только в собственном опыте: вспоминает эпизоды по части
 содержания и возвращает либо ответ, который уже давал на такой вопрос, либо
 редкий предмет из похожего эпизода, либо само предложение, либо самое
-вероятное следующее слово. Когда опыта нет — честно «не знаю».
+вероятное следующее слово — сначала уверенным счётом, затем смесью счёта и
+векторов. Когда опыта нет — честно «не знаю».
 
 Кирпичики: hear(text, role) -> среднее удивление в битах; answer(text) ->
 (ответ, уверенность, причина); rehearse(budget) -> число повторённых эпизодов;
@@ -26,9 +31,11 @@ from typing import Dict, List, Tuple
 
 from . import store, text
 from .associate import Associator
+from .embed import Embedder
 from .episodes import Episodes
 from .lexicon import Lexicon
 from .meaning import Meaning
+from .mixer import Mixer, merge
 
 USER = "пользователь"
 AGENT = "агни"
@@ -40,6 +47,8 @@ MIN_LEAD = 1.5           # редкий предмет должен вести �
 MIN_ITEM = 0.4           # и весить не меньше этого
 MIN_NEXT = 0.35          # порог вероятности для ответа «следующее слово»
 MIN_SURE = 0.67          # и порог надёжности длинного контекста (он встречался не один раз)
+CONTEST_EVERY = 8        # состязание взглядов — каждые столько услышанных слов
+MEANING_MIN_STEP = 64    # векторы говорят в ответе только после стольких шагов учёбы
 
 
 class Mind:
@@ -50,6 +59,8 @@ class Mind:
         self.assoc = Associator(order)
         self.episodes = Episodes()
         self.meaning = Meaning(self.lex)
+        self.embed = Embedder(self.lex)
+        self.mixer = Mixer()
         self.history: List[int] = []
         self.words: List[int] = []
         self.pending: List[int] = []
@@ -62,6 +73,7 @@ class Mind:
         self.phrases = 0
         self.rehearsed = 0
         self.hits = 0
+        self.word_steps = 0        # сколько слов услышано (таймер состязаний)
         self.folder = folder
         self.dirty = False
         self.since_save = 0
@@ -82,6 +94,26 @@ class Mind:
             self.words.append(item)
             del self.words[:-WORDS_CAP]
 
+    def _is_word(self, item: int) -> bool:
+        return self.lex.name(item).startswith("w:")
+
+    def _esoft(self, soft: List[int], history: List[int]) -> List[int]:
+        """Кусочки для векторов: только если прямо перед нами стоит слово."""
+        return soft if history and self._is_word(history[-1]) else []
+
+    def _study(self, history: List[int], number: int, soft: List[int]) -> None:
+        """Выучить «после history шёл number» счётом и векторами."""
+        self.assoc.learn(history, number, soft)
+        self.embed.learn(history, number, self._esoft(soft, history))
+
+    def _contest(self, target: int, soft: List[int]) -> None:
+        """Состязание взглядов: кто назвал настоящим лучший продолжатель."""
+        history = self.history
+        counted = self.assoc.predict(history, soft, 1)
+        h = self.embed.context(history, self._esoft(soft, history))
+        vectors = self.embed.top_h(h, 1)
+        self.mixer.judge(target, counted[0][0] if counted else None, vectors[0][0] if vectors else None)
+
     def hear(self, text_in: str, role: str = USER) -> float:
         """Услышать фразу. Каждый предмет предсказывается до прослушивания,
         сверяется и выучивается; возвращает среднее удивление фразы в битах."""
@@ -95,7 +127,11 @@ class Mind:
             bits = -math.log2(p if p > 1e-12 else 1e-12)
             heard.append(bits)
             self.pending_bits.append(bits)
-            self.assoc.learn(self.history, number, soft)
+            if kind == "w":
+                self.word_steps += 1
+                if self.word_steps % CONTEST_EVERY == 0:
+                    self._contest(number, soft)
+            self._study(self.history, number, soft)
             if self.words:
                 self.meaning.observe(self.words[-1], number)
                 if len(self.words) > 1:
@@ -163,11 +199,26 @@ class Mind:
             if found:
                 return found
         asked = [self.lex.id(item) for item, _ in text.tokens(text_in)]
-        last = [i for i in asked if self.lex.name(i).startswith("w:")]
+        last = [i for i in asked if self._is_word(i)]
         soft = self._soft(last[-1]) if last else []
-        top = self.assoc.predict(self.history + asked, soft, 1)
+        return self._by_order(self.history + asked, soft)
+
+    def _by_order(self, ctx: List[int], soft: List[int]) -> Tuple[str, float, str]:
+        """Ответ порядком слов: уверенный счёт, затем смесь счёта и векторов."""
+        top = self.assoc.predict(ctx, soft, 1)
         if top and top[0][1] >= MIN_NEXT and self.assoc.sure >= MIN_SURE and not self.episodes.ender(top[0][0]):
             return (text.plain(self.lex.name(top[0][0])), top[0][1], "по предсказанию порядка слов")
+        return self._by_meaning(ctx, soft)
+
+    def _by_meaning(self, ctx: List[int], soft: List[int]) -> Tuple[str, float, str]:
+        """Смесь счёта и векторов: лучшее слово-продолжатель, если хватает уверенности."""
+        if self.embed.step < MEANING_MIN_STEP:
+            return ("", 0.0, "не знаю")
+        h = self.embed.context(ctx, self._esoft(soft, ctx))
+        counted = [(i, p) for i, p in self.assoc.predict(ctx, soft, 10) if self._is_word(i)]
+        mixed = merge(counted, self.embed.top_h(h, 10), self.mixer.share(), 10)
+        if mixed and mixed[0][1] >= MIN_NEXT and not self.episodes.ender(mixed[0][0]):
+            return (text.plain(self.lex.name(mixed[0][0])), mixed[0][1], "по смыслу слов")
         return ("", 0.0, "не знаю")
 
     def _from_episodes(self, ranked, cue, asked_text):
@@ -206,9 +257,10 @@ class Mind:
     # --- сон --------------------------------------------------------------
 
     def rehearse(self, budget: float = 0.2) -> int:
-        """Сон: перечитать самые удивившие эпизоды и проверить память — вспомнит
-        ли ум спрятанный ответ, не подглядывая в сам эпизод. Возвращает число
-        повторённых эпизодов."""
+        """Сон: перечитать самые удивившие эпизоды (учатся только векторы — счёт
+        точен сам по себе, повтор лишь удвоил бы его) и проверить память —
+        вспомнит ли ум спрятанный ответ, не подглядывая в сам эпизод.
+        Возвращает число повторённых эпизодов."""
         end = time.monotonic() + budget
         rows = [r for r in range(self.episodes.start, len(self.episodes.rows))
                 if len(self.episodes.rows[r][0]) >= 3]
@@ -219,7 +271,9 @@ class Mind:
                 break
             ids = list(self.episodes.rows[r][0])
             for i, number in enumerate(ids):
-                self.assoc.learn(ids[:i], number, ())
+                past = ids[:i]
+                soft = self._soft(past[-1]) if past and self._is_word(past[-1]) else []
+                self.embed.learn(past, number, self._esoft(soft, past))   # счёт точен сам по себе: повтор удвоил бы его
             self._self_test(r)
             done += 1
         self.rehearsed += done
@@ -248,7 +302,13 @@ class Mind:
         """Меры ума для «статуса»."""
         return {"предметов": len(self.lex), "фраз": self.phrases, "эпизодов": len(self.episodes),
                 "удивление": None if self.surprise is None else round(self.surprise, 2),
-                "повторено": self.rehearsed, "вспомнено": self.hits}
+                "повторено": self.rehearsed, "вспомнено": self.hits,
+                "векторы": self.embed.step, "вес векторов": round(self.mixer.share()[1], 2),
+                "точность счёта": self._rate(0), "точность векторов": self._rate(1)}
+
+    def _rate(self, view: int) -> float:
+        """Доля верных лучших догадок взгляда на состязаниях (0..1)."""
+        return round(self.mixer.hits[view] / max(1, self.mixer.contests), 2)
 
     def save(self) -> None:
         """Записать ум на диск."""
@@ -261,8 +321,14 @@ class Mind:
         return store.load(self, self.folder)
 
     def near(self, word: str) -> List[Tuple[str, float]]:
-        """Самые близкие по смыслу слова к данному (для осмотра ума)."""
+        """Самые близкие по смыслу слова к данному (для осмотра ума): по выученным
+        векторам, пока их мало — по прототипам смысла."""
         item = "w:" + word.lower()
         if not self.lex.has(item):
             return []
-        return [(text.plain(self.lex.name(i)), round(s, 2)) for i, s in self.meaning.near(self.lex.id(item))]
+        number = self.lex.id(item)
+        if self.embed.step >= MEANING_MIN_STEP and number in self.embed.out:
+            found = self.embed.near(number)
+        else:
+            found = self.meaning.near(number)
+        return [(text.plain(self.lex.name(i)), round(s, 2)) for i, s in found]

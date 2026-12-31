@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Сохранение и восстановление ума на диске (папка data/ум).
 
-Файлы: state.json — меры и хвосты истории; lexicon.json — строки предметов;
-assoc.txt — таблицы «контекст -> что дальше»; episodes.json — эпизоды;
-meaning.txt — прототипы смысла. Каждый файл пишется через временную копию и
+Файлы: state.json — меры, хвосты истории и счёт состязаний; lexicon.json —
+строки предметов; assoc.txt — таблицы «контекст -> что дальше»; episodes.json —
+эпизоды; meaning.txt — прототипы смысла; embed.bin — обучаемые векторы
+(формат — agi/mind/embed.py). Каждый файл пишется через временную копию и
 замену, поэтому прерванная запись не портит прежнее состояние.
 
 Кирпичики: save(mind, folder) -> None; load(mind, folder) -> bool (False —
@@ -23,6 +24,12 @@ def _write(path: Path, data: str) -> None:
     os.replace(tmp, path)
 
 
+def _write_bytes(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 def _json(path: Path, data) -> None:
     _write(path, json.dumps(data, ensure_ascii=False))
 
@@ -35,11 +42,14 @@ def save(mind, folder: Optional[str]) -> None:
     path.mkdir(parents=True, exist_ok=True)
     _json(path / "state.json", {"tokens": mind.tokens, "phrases": mind.phrases, "surprise": mind.surprise,
                                 "history": mind.history, "words": mind.words, "rehearsed": mind.rehearsed,
-                                "hits": mind.hits, "last_role": mind.last_role, "order": mind.assoc.order})
+                                "hits": mind.hits, "last_role": mind.last_role, "order": mind.assoc.order,
+                                "word_steps": mind.word_steps,
+                                "mixer": list(mind.mixer.wins) + [mind.mixer.contests]})
     _json(path / "lexicon.json", mind.lex.to_json())
     _write(path / "assoc.txt", "\n".join(mind.assoc.to_lines()))
     _json(path / "episodes.json", mind.episodes.to_json())
     _write(path / "meaning.txt", "\n".join(mind.meaning.to_lines()))
+    _write_bytes(path / "embed.bin", mind.embed.to_bytes())
 
 
 def load(mind, folder: Optional[str]) -> bool:
@@ -65,6 +75,13 @@ def load(mind, folder: Optional[str]) -> bool:
     mind.rehearsed = state.get("rehearsed", 0)
     mind.hits = state.get("hits", 0)
     mind.last_role = state.get("last_role", "")
+    mind.word_steps = state.get("word_steps", 0)
+    mixer = state.get("mixer")
+    if mixer and len(mixer) == 3:
+        mind.mixer.wins, mind.mixer.contests = [int(mixer[0]), int(mixer[1])], int(mixer[2])
     mind.assoc.tokens = mind.tokens
     mind.last_row = len(mind.episodes.rows) - 1
+    vectors = path / "embed.bin"
+    if vectors.exists():
+        mind.embed.load_bytes(vectors.read_bytes())   # нет файла или другой формат — векторы новорождённые
     return True
