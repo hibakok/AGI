@@ -175,8 +175,10 @@ def check_stream() -> None:
         expect("480 сон: веса выучили окно очереди, курсор замера двинулся",
                stream.weights.nodes() > before and len(stream.wqueue) < queued and stream.wcursor > 0
                and stream.wloss is not None)
-        while len(stream.wqueue) >= TINY.window:
+        guard = 0
+        while (len(stream.wqueue) >= TINY.window or stream.wepochs == 0) and guard < 2000:   # этап 504: веса учат 8 окон за шаг — очередь сливается раньше круга счёта
             stream.replay_step()
+            guard += 1
         stream.replay_step()
         expect("480 сон: пройдя историю, веса НЕ переучиваются (очередь слита, второй круг — замер счёта)",
                stream.wepochs >= 1 and len(stream.wqueue) < TINY.window)

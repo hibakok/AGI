@@ -123,8 +123,9 @@ def main() -> int:
        "%.1f против %.1f" % (numbers["новое"], numbers["прежнее"]))
     legacy, kn = models["прежнее"], models["новое"]
     here = legacy.hashes(train[-6:])
-    same = all(legacy.probs(here, [w])[0] == wb_reference(legacy, here, w) for w in held[:40] + train[:10])
-    ok("прежний путь побитово равен независимой формуле Witten–Bell", same)
+    gap = max(abs(legacy.probs(here, [w])[0] - wb_reference(legacy, here, w)) / max(wb_reference(legacy, here, w), 1e-300)
+              for w in held[:40] + train[:10])   # сессия 293: побитово зависело от текста документации (последний бит суммы, 4e-22) — мера относительная
+    ok("прежний путь равен независимой формуле Witten–Bell (относительная разница ≤ 1e-12)", gap <= 1e-12, "%.1e" % gap)
     ok("узлы одинаковы при любом правиле (память та же)", legacy.nodes() == kn.nodes(), "%d" % kn.nodes())
     ok("хэши одинаковы при любом правиле", legacy.hashes(train[-6:]) == kn.hashes(train[-6:]))
     back = cstore.loads(cstore.dumps(kn))

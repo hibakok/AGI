@@ -54,6 +54,8 @@ MAX_GEN = 24
 SURE_FLOOR = 0.05    # ниже этой вероятности порождение молчит
 GROW_EVERY = 20      # шагов сна между рождениями кусочков
 W_SYNC = 512        # сколько токенов одного оборота веса учат сразу (остальное — во сне)
+W_QUEUE_CAP = 200_000  # потолок очереди весов: свыше уходят старшие невыученные токены (этап 504)
+W_SPAN = 8            # окон очереди за шаг сна учат веса (этап 504: прежде одно — при быстрой подаче капля опыта)
 
 
 class Stream(PersistMixin, ViewLines):
@@ -93,6 +95,9 @@ class Stream(PersistMixin, ViewLines):
         self.absorb_w: Optional[float] = None      # то же — весами (мера поглощения ветвей)
         self.born = 0                              # кусочков рождено всего
         self.tokens = 0
+        self.wlearned = 0                # токенов, выученных весами (этап 504: доля опыта, дошедшая до весов)
+        self.feed_rate: Optional[float] = None   # темп живой подачи, токенов/с (скользящее среднее; этап 504)
+        self._feed_mark = (time.monotonic(), 0)   # (момент, услышано) прошлой отметки темпа
         self.steps = 0
         self.loss: Optional[float] = None     # бегущая потеря свежей речи (ln перплексии)
         self.retention: Optional[float] = None  # потеря на старых окнах («сон»)
@@ -147,9 +152,11 @@ class Stream(PersistMixin, ViewLines):
             return None
         self.vocab.count(ids)
         self.tokens += len(ids)
+        self._feed_note()                      # этап 504: темп живой подачи для «статуса»
         lead = self.history[-(self.deep.span - 1):]   # контекст Глубины — конец истории
         self._remember(ids)
         self.wqueue.extend(ids)                # весам: в очередь учёбы (файлы и обороты — одинаково)
+        self._queue_trim()                      # этап 504: очередь ограничена — опыт не ждёт медленного взгляда
         self.flow = (self.flow + ids)[-self.config.window:]
         began = time.monotonic()
         wloss = self._weights_measure(ids[:W_SYNC]) if every > 0 else None   # оборот: только замер весов (хвост контроля)
@@ -190,6 +197,35 @@ class Stream(PersistMixin, ViewLines):
         lead = self.flow if lead is None else lead
         return self._weights_note(self.weights.learn(ids, self.vocab, self.classes, lead) / len(ids))
 
+    def _queue_trim(self) -> None:
+        """Очередь весов ограничена (этап 504): свыше W_QUEUE_CAP уходят СТАРШИЕ невыученные токены —
+        веса учат новейшие, каждый выученный токен — ровно один раз. Медленный взгляд больше не требует,
+        чтобы весь опыт ждал его: искатель подаёт опыт темпом добычи."""
+        extra = len(self.wqueue) - W_QUEUE_CAP
+        if extra > 0:
+            del self.wqueue[:extra]
+
+    def _weights_span(self, need: int) -> Optional[float]:
+        """Веса учат очередь окнами по need токенов — до W_SPAN окон за шаг сна (этап 504).
+        -> средняя потеря по выученным токенам (None — очереди нет целого окна)."""
+        total, spans = 0.0, 0
+        while spans < W_SPAN and len(self.wqueue) >= need:
+            fresh, self.wqueue = self.wqueue[:need], self.wqueue[need:]
+            total += self.weights.learn(fresh, self.vocab, self.classes, self.wlead)
+            self.wlead = (self.wlead + fresh)[-HEAD_SCAN:]
+            spans += 1
+        self.wlearned += spans * need
+        return self._weights_note(total / (spans * need)) if spans else None
+
+    def _feed_note(self) -> None:
+        """Темп живой подачи (этап 504): токены, услышанные с прошлой отметки, на время между
+        услышками (отметка не чаще чем раз в полсекунды); скользящее среднее."""
+        now = time.monotonic()
+        began, heard = self._feed_mark
+        self._feed_mark = (now, self.tokens)
+        if now - began >= 0.5:
+            self.feed_rate = self._ema(self.feed_rate, (self.tokens - heard) / (now - began))
+
     def _weights_measure(self, ids: List[int]) -> float:
         """Замер весов на живом обороте БЕЗ учёбы (потеря ДО учёбы — честная мера свежей речи;
         сами веса учат эти токены во сне из очереди). -> средняя потеря."""
@@ -206,16 +242,17 @@ class Stream(PersistMixin, ViewLines):
         """Помнить опыт для «сна»; старое сверх HISTORY уходит из истории в РЕЗЕРВУАР репетиции (этап 488)."""
         self.history.extend(ids)
         if len(self.history) > 2 * HISTORY:
-            cut = len(self.history) - HISTORY
-            self._rehearse_feed(self.history[:cut])
-            del self.history[:cut]
-            self.wcursor = max(0, self.wcursor - cut)   # курсоры сна следуют за обрезкой истории (иначе молча перескакивали вперёд)
-            self.tcursor = max(0, self.tcursor - cut)   # этап 501: первый проход и слепой круг Башни — тоже (курсор без круга обязан следовать)
-            self.tlap = max(0, self.tlap - cut)
-            if self.ncursor >= cut:
-                self.ncursor -= cut
-            else:
-                self.ncursor, self.nstate = 0, 0        # окно Коры ушло в резервуар: память состояния начинается заново
+            with self._tlock:                           # этап 504: нить круга Башни читает историю и резервуар — обрезка и корм одним махом
+                cut = len(self.history) - HISTORY
+                self._rehearse_feed(self.history[:cut])
+                del self.history[:cut]
+                self.wcursor = max(0, self.wcursor - cut)   # курсоры сна следуют за обрезкой истории (иначе молча перескакивали вперёд)
+                self.tcursor = max(0, self.tcursor - cut)   # этап 501: первый проход и слепой круг Башни — тоже (курсор без круга обязан следовать)
+                self.tlap = max(0, self.tlap - cut)
+                if self.ncursor >= cut:
+                    self.ncursor -= cut
+                else:
+                    self.ncursor, self.nstate = 0, 0        # окно Коры ушло в резервуар: память состояния начинается заново
 
     def _count(self, loss: float, count: int, spent: float) -> None:
         """Статистика шага: бегущая потеря, секунды, скорость."""
@@ -250,11 +287,7 @@ class Stream(PersistMixin, ViewLines):
         loss = self.counter.loss(self.counter.hashes(lead), window) / need
         self.retention = loss if self.retention is None else 0.9 * self.retention + 0.1 * loss
         self.wcursor = start + need
-        wloss = None
-        if len(self.wqueue) >= need:             # веса: следующее окно ещё не выученных токенов
-            fresh, self.wqueue = self.wqueue[:need], self.wqueue[need:]
-            wloss = self._weights_learn(fresh, self.wlead)
-            self.wlead = (self.wlead + fresh)[-HEAD_SCAN:]
+        wloss = self._weights_span(need)         # веса: до W_SPAN окон ещё не выученных токенов (этап 504)
         if self.background_steps % self.config.w_every == 0:
             self.classes.rebuild(self.vocab, self.counter, self.history)   # этап 487: и предсказатель классов
             self.weights.stale()

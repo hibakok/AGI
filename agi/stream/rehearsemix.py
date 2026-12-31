@@ -7,8 +7,15 @@ trehearse (резервуар Башни, этап 501 — у взгляда с�
 кормятся оба из одних уходящих токенов). Абсолютный номер history[i] — self.tokens −
 len(history) + i (история хранится хвостом всего услышанного).
 
+Этап 505 — ПАМЯТЬ О ЧЕЛОВЕКЕ: блок оборота с человеком (в нём есть маркер его
+речи, ответа программы или его события чувств `<с>`) входит в резервуары с важностью rehearse.DIALOGUE,
+остальной опыт — 1; сон Башни отдаёт таким блокам гарантированную долю
+репетиций (towermix._tower_recall): с этапа 504 сеть течёт в полном темпе, и
+без доли обороты с человеком тонут в потоке Википедии.
+
 Кирпичики: _rehearse_init, _rehearse_feed (ушедшие из истории токены -> блоки в ОБА
 резервуара), _blocks_feed (один резервуар: токены -> блоки), _block_lead (lead блока),
+_block_worth (важность блока — оборот с человеком или нет; этап 505),
 _rehearse_lead (то же — прежнее имя), _rehearse_block (блок для репетиции Коры или
 None — доля шагов сна), _rehearse_propose (кандидаты репетиции: цель + живые
 кандидаты — редкое слово урока тоже учится), _rehearse_save/_rehearse_load и
@@ -19,7 +26,10 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from .rehearse import Reservoir, TOP
+from .rehearse import DIALOGUE, Reservoir, TOP
+from .tokens import AGENT_ID, EVENT_ID, USER_ID
+
+TALK = (USER_ID, AGENT_ID, EVENT_ID)   # маркеры диалога: говорит человек, отвечает программа или пришли его чувства (`<с>`)
 
 
 class RehearseMix:
@@ -52,10 +62,16 @@ class RehearseMix:
         ext = carry + list(gone)                 # неполный хвост прошлого среза — первым
         at, taken = 0, 0
         while at + block <= len(ext):
-            if res.add(self._block_lead(lead, ext, at, span), ext[at:at + block], TOP, step):
+            if res.add(self._block_lead(lead, ext, at, span), ext[at:at + block], TOP, step,
+                       self._block_worth(ext, at, block)):
                 taken += 1
             at += block
         return taken, ext[at:], (lead + ext[:at])[-span:]   # последние span скормленных токенов
+
+    def _block_worth(self, ext: List[int], at: int, block: int) -> float:
+        """Важность блока ext[at:at+block] (этап 505): оборот с человеком или его событие чувств
+        (`<с>` — картинка, звук из его папки опыта) — DIALOGUE, прочий опыт — 1."""
+        return DIALOGUE if any(t in TALK for t in ext[at:at + block]) else 1.0
 
     def _block_lead(self, lead: List[int], ext: List[int], at: int, span: int) -> List[int]:
         """Lead блока ext[at:]: span токенов перед ним — из прошлого среза и начала ext."""
@@ -107,7 +123,8 @@ class RehearseMix:
     def _trehearse_save(self) -> None:
         """Записать резервуар Башни (авария диска не рвёт запись остального)."""
         try:
-            (self.folder / "stream.trehearse").write_bytes(self.trehearse.dumps())
+            with self._tlock:   # этап 504: нить круга Башни заносит прогресс блоков — снимок одним махом
+                (self.folder / "stream.trehearse").write_bytes(self.trehearse.dumps())
         except OSError:
             pass
 

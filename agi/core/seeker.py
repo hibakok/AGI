@@ -3,7 +3,7 @@
 
 Зачем: классы смысла и конструкции учатся из повторов — им нужен большой
 текст, а диалог даёт тысячи токенов. Каркас без топлива пуст. Человек не
-обязан ничего настраивать: программа добывает опыт сама, двумя источниками.
+обязан ничего настраивать: программа добывает опыт сама, тремя источниками.
 
 1. СВОЯ ДОКУМЕНТАЦИЯ (офлайн, первый старт). Новорождённая система (опыта
    меньше OWN_FRESH токенов) первым делом читает README и docs/ репозитория
@@ -15,20 +15,29 @@
    просит у публичного API русской Википедии порцию случайных статей
    (только чтение), чистит викитекст и складывает готовый текст в очередь;
    поток сна забирает очередную порцию в Поток тем же путём, что и файлы
-   опыта (Stream.text). Потолки (этап 488): MAX_ARTICLES статей за жизнь
-   папки и потолок знаков, РАСТУЩИЙ С ОПЫТОМ (ceiling: не меньше MAX_BYTES и
-   GROW × токенов опыта) — рост системы не закрыт; очередь невыученного полна —
-   сеть ждёт. Копии прочитанного — скользящее окно KEEP_FILES файлов: старые
+   опыта (Stream.text). Потолки (этап 488; этап 504): статей за жизнь папки —
+   НЕ МЕНЬШЕ MAX_ARTICLES, потолок знаков — не меньше MAX_BYTES, и ОБА РАСТУТ
+   С ОПЫТОМ (GROW × токенов опыта; article_ceiling, ceiling) — рост системы
+   не закрыт. Этап 504: добыча больше не
+   ждёт очереди весов (прежде сеть молчала часами, пока медленный взгляд не
+   выучит свои 200 тыс. токенов); очередь весов ограничена сама (stream.W_QUEUE_CAP).
+   Копии прочитанного — скользящее окно KEEP_FILES файлов: старые
    удаляются, диск не растёт. Флаг среды AGI_NONET=1 выключает сеть;
    проверки мастерской (AGI_STREAM_TINY) сети и самочтения не знают вовсе.
 
+3. КОД (этап 506): каждая CODE_EVERY-я порция добычи — файл СТАНДАРТНОЙ БИБЛИОТЕКИ
+   Python самой программы (папка os.__file__; читать, не исполнять): офлайн, всегда на
+   диске, бесплатный опыт программирования. Потолок CODE_MAX знаков за жизнь папки;
+   копии — data/сеть/кодNNNN.txt, тем же скользим окном.
+
 Вход — поток опыта, папка данных, корень программы; выход — знаки опыта,
-число статей, файлы data/сеть/NNNN.txt (прозрачность: что прочитано).
+число статей, файлы data/сеть/NNNN.txt и data/сеть/кодNNNN.txt (прозрачность: что прочитано).
 
 Кирпичики: plain (викитекст -> чистый текст), own_text (корень -> текст
 документации), Seeker.read_own (первый старт -> знаков), Seeker.fetch (одна
 порция из сети -> (текст, статей)), Seeker.ceiling (потолок знаков с ростом
-опыта), Seeker._store (порция -> файл; старые копии удалены), Seeker.drain
+опыта), Seeker._store (порция -> файл; старые копии удалены), Seeker.next_code (следующий файл
+кода -> текст), Seeker._portion (одна порция: код или сеть), Seeker.drain
 (очередь -> поток), Seeker.start/stop (нить).
 """
 from __future__ import annotations
@@ -46,14 +55,19 @@ from ..stream.config import DEFAULT
 API = "https://ru.wikipedia.org/w/api.php"
 BATCH = 50               # статей за один запрос
 PACE_NET = 4.0           # секунд между запросами (вежливость к сервису)
-MAX_ARTICLES = 250_000   # потолок статей за жизнь папки данных (≈ 100 млн токенов опыта)
+MAX_ARTICLES = 250_000   # нижняя граница потолка статей: сам потолок растёт с опытом (article_ceiling)
+ART_CHARS = 2000         # знаков в статье: потолок статей = не меньше MAX_ARTICLES и GROW × токенов опыта / ART_CHARS
 MAX_BYTES = 500_000_000  # потолок знаков из сети — и не меньше GROW × токенов опыта (растёт с системой)
 GROW = 8                 # знаков на токен опыта: потолок растёт вместе с опытом (этап 488)
 KEEP_FILES = 100        # копий прочитанного в data/сеть (последние 100 файлов ≈ 30 МБ): старые удаляются — диск не растёт
+CODE_EVERY = 8          # каждая восьмая порция добычи — файл кода стандартной библиотеки Python (этап 506)
+CODE_MAX = 40_000_000   # потолок знаков кода за жизнь папки (≈ вся стандартная библиотека)
+CODE_FILE_MAX = 400_000 # файлы кода больше — не читаются (сгенерированные таблицы)
+CODE_SKIP = ("site-packages", "test", "tests", "idlelib", "lib2to3", "__pycache__", "turtledemo")
+                        # пакеты без пользы для речи: чужие библиотеки, тесты, устаревшее, байткод
 OWN_FRESH = 5000         # токенов опыта меньше — система новорождённая
 OWN_CHUNK = 20000        # знаков документации за порцию
 OWN_MAX = 4_000_000      # потолок знаков документации
-QUEUE_FULL = 200_000     # столько невыученных токенов в очереди — сеть ждёт
 
 _FILE = re.compile(r"\[\[(?:File|Image|Файл|Изображение):[^\]]*\]\]", re.I)
 _TEMPLATE = re.compile(r"\{\{[^{}]*\}\}")
@@ -122,6 +136,11 @@ class Seeker:
         self.folder = folder
         self.allow_net = allow_net
         self.articles = 0          # статей из сети за жизнь папки
+        self.allow_code = allow_net   # код стандартной библиотеки — источник только полной программы
+        self.code_files: list = []   # ещё не прочитанные файлы кода (пусто — список не составлен)
+        self.code_chars = 0         # знаков кода прочитано
+        self.code_stored = 0        # копий кода записано
+        self.fetches = 0            # обращений к добыче (счётчик доли кода)
         self.chars = 0             # знаков из сети
         self.own_chars = 0         # знаков своей документации
         self.requests = 0
@@ -170,10 +189,20 @@ class Seeker:
         """Потолок знаков из сети: не меньше MAX_BYTES и GROW × токенов опыта — растёт с системой."""
         return max(MAX_BYTES, GROW * self.stream.tokens)
 
+    def article_ceiling(self) -> int:
+        """Потолок статей за жизнь папки данных: не меньше MAX_ARTICLES и GROW × токенов опыта / ART_CHARS
+        — растёт с опытом (этап 504: прежний потолок 250 тыс. статей ≈ 100 млн токенов закрывал
+        жизнь программы за несколько недель)."""
+        return max(MAX_ARTICLES, GROW * self.stream.tokens // ART_CHARS)
+
     def full(self) -> bool:
-        """Достаточно ли уже добыто (потолки) и успевает ли поток переваривать."""
-        return (self.articles >= MAX_ARTICLES or self.chars >= self.ceiling()
-                or len(self.stream.wqueue) > QUEUE_FULL)
+        """Достаточно ли уже добыто: потолки статей (растёт с опытом) и знаков за жизнь папки данных.
+
+        Этап 504: прежде добыча ждала очереди весов (200 тыс. невыученных токенов), а веса
+        учат лишь малую долю опыта за шаг сна — сеть молчала часами, и весь ум недополучал
+        опыт. Теперь очередь весов ограничена (stream._queue_trim), память потока — бюджетами,
+        и подача идёт темпом добычи: медленный взгляд не держит остальных."""
+        return self.articles >= self.article_ceiling() or self.chars >= self.ceiling()
 
     def fetch(self) -> Optional[Tuple[str, int]]:
         """Одна порция из сети: -> (текст статей, сколько статей) или None."""
@@ -198,36 +227,84 @@ class Seeker:
         return ("\n\n".join(parts), len(parts)) if parts else None
 
     def _loop(self) -> None:
-        """Тело нити: пауза — порция — в очередь; потолок — ждать (не выходить)."""
+        """Тело нити: пауза — порция (код или сеть) — в очередь; потолок сети — ждать (не выходить)."""
         while not self._stop.wait(PACE_NET):
-            if self.full():
-                continue
             try:
-                got = self.fetch()
-            except Exception as error:  # noqa: BLE001 — сеть не рвёт программу
+                got = self._portion()
+            except Exception as error:  # noqa: BLE001 — сеть и диск не рвут программу
                 self.error = "{}: {}".format(type(error).__name__, error)
                 continue
             if not got:
                 continue
-            text, count = got
+            text, count, code = got
             try:
-                self._store(text)
+                if code:
+                    self.code_stored += 1
+                    self._store(text, "код", self.code_stored)
+                else:
+                    self._store(text)
             except OSError:
                 self.error = "не писать файл опыта сети"
                 continue
             self.articles += count
-            self.chars += len(text)
+            if not code:
+                self.chars += len(text)
             with self._lock:
                 self.ready.append(text)
 
-    def _store(self, text: str) -> None:
-        """Записать порцию в data/сеть/NNNN.txt (номер = статьи / BATCH); копии старше
-        KEEP_FILES удалить — скользящее окно: прозрачность без роста диска."""
+    def _portion(self) -> Optional[Tuple[str, int, bool]]:
+        """Одна порция добычи: каждое CODE_EVERY-е обращение — файл кода стандартной библиотеки (уже на
+        диске); остальные, а после исчерпания кода, — сеть (потолки сети — ждать).
+        -> (текст, статей, это код) или None."""
+        self.fetches += 1
+        if self.allow_code and self.fetches % CODE_EVERY == 0:
+            code = self.next_code()
+            if code is not None:
+                return code, 0, True
+        if self.full():
+            return None
+        got = self.fetch()
+        return (got[0], got[1], False) if got else None
+
+    # --- код стандартной библиотеки --------------------------------------
+    def code_list(self) -> list:
+        """Файлы кода стандартной библиотеки Python программы (папка os.__file__) по именам, без
+        бесполезных пакетов (CODE_SKIP). -> список путей (нет Python-папки — пусто)."""
+        where = getattr(os, "__file__", None)
+        folder = Path(where).resolve().parent if where else None
+        if folder is None or not folder.is_dir():
+            return []
+        return sorted(p for p in folder.rglob("*.py")
+                      if not any(part in CODE_SKIP for part in p.relative_to(folder).parts))
+
+    def next_code(self) -> Optional[str]:
+        """Следующий файл кода -> текст с первой строкой «# имя_файла», или None (список
+        исчерпан, потолок CODE_MAX знаков, файл не читается — пропущен)."""
+        if self.code_chars >= CODE_MAX:
+            return None
+        if not self.code_files:
+            self.code_files = self.code_list()
+        while self.code_files:
+            path = self.code_files.pop(0)
+            try:
+                if path.stat().st_size > CODE_FILE_MAX:
+                    continue
+                body = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            self.code_chars += len(body)
+            return "# " + path.name + "\n" + body
+        return None
+
+    def _store(self, text: str, prefix: str = "", number: Optional[int] = None) -> None:
+        """Записать порцию в data/сеть/NNNN.txt (номер = статьи / BATCH; код — «кодNNNN.txt» со
+        своим счётом); копии старше KEEP_FILES удалить — скользящее окно: прозрачность без роста диска."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        number = self.articles // BATCH
-        (self.folder / ("%04d.txt" % number)).write_text(text, encoding="utf-8")
+        if number is None:
+            number = self.articles // BATCH
+        (self.folder / ("%s%04d.txt" % (prefix, number))).write_text(text, encoding="utf-8")
         if number >= KEEP_FILES:
-            (self.folder / ("%04d.txt" % (number - KEEP_FILES))).unlink()
+            (self.folder / ("%s%04d.txt" % (prefix, number - KEEP_FILES))).unlink()
 
     # --- очередь в поток ---------------------------------------------------
     def drain(self) -> int:

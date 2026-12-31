@@ -195,8 +195,8 @@ def check_seeker() -> None:
     state.stream.tokens = 200_000_000
     expect("искатель: потолок знаков растёт с опытом",
            seeker.ceiling() == S.GROW * state.stream.tokens and seeker.ceiling() > S.MAX_BYTES)
-    seeker.articles = S.MAX_ARTICLES
-    expect("искатель: потолок статей — есть", seeker.full())
+    seeker.articles = seeker.article_ceiling()
+    expect("искатель: потолок статей — есть и растёт с опытом (этап 504)", seeker.full() and seeker.article_ceiling() > S.MAX_ARTICLES)
     with tempfile.TemporaryDirectory() as tmp:
         seeker.articles = 0
         seeker.folder = Path(tmp)                   # копии — во временную папку, не в данные программы

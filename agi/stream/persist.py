@@ -29,7 +29,7 @@ class PersistMixin:
 
     def _stats(self) -> dict:
         """Числа состояния для файла (версия профиля, опыт, время, обрезка)."""
-        return {"profile": PROFILE, "tokens": self.tokens, "steps": self.steps,
+        return {"profile": PROFILE, "tokens": self.tokens, "wlearned": self.wlearned, "steps": self.steps,
                 "loss": self.loss, "seconds": self.seconds, "speed": self.speed,
                 "heard_lines": self.heard_lines, "background_steps": self.background_steps, "pruned": self.pruned}
 
@@ -146,6 +146,7 @@ class PersistMixin:
             self.chunk_counter = chunk_counter
         self.steps = int(stats.get("steps", 0))
         self.tokens = int(stats.get("tokens", 0))
+        self.wlearned = int(stats.get("wlearned", 0))   # доля опыта, выученная весами, — за всю жизнь
         self.loss = stats.get("loss")
         self.seconds = float(stats.get("seconds", 0.0))
         self.speed = stats.get("speed")

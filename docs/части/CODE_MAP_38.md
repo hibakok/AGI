@@ -114,3 +114,19 @@ attnmix → motor/attnpool (шов — часть 36, карточки attnmix �
 - Этап 502: neuromix.py `_neuro_sleep` — проходы замера по cfg.measure токенам (64), учёба — по всему окну; шаг сна полной модели 4,5 → 2,95 с.
 - Диагностика: tools/probe501_pool.py (накладные круга работников), tools/probe501_live.py (живая проба полного размера).
 - Замер: scripts/bench501_life.py (`Life` — минимальный фасад: настоящие `_tower_jobs`/`Reservoir`, история с обрезкой; `round_old` — прежний режим). Проверка: tools/stage501_check.py (19).
+
+### Этап 504 — опыт не ждёт медленного (stream.py, seeker.py, background.py, towermix.py, rehearsemix.py)
+
+- `agi/stream/stream.py` — `W_QUEUE_CAP`, `W_SPAN`; `Stream._queue_trim` (очередь весов свыше потолка → старшие невыученные уходят); `Stream._weights_span(need)` (веса учат до W_SPAN окон очереди за шаг → средняя потеря | None); `Stream._remember` — обрезка истории и корм резервуаров под `_tlock`; `Stream._feed_note` (→ `feed_rate`, темп живой подачи скользящим средним), `Stream.wlearned` (счётчик выученного весами; хранится в stream.json).
+- `agi/stream/viewlines.py` — `ViewLines._feed_line` (→ «подача N т/с, веса выучили X% услышанного»).
+- `agi/core/seeker.py` — `Seeker.full()` (→ добычу тормозят только потолки статей и знаков), `Seeker.article_ceiling()` (→ потолок статей: не меньше MAX_ARTICLES и GROW × токенов / ART_CHARS — растёт с опытом); `QUEUE_FULL` удалён. Этап 506: `Seeker.code_list()` (→ файлы кода стандартной библиотеки), `Seeker.next_code()` (→ текст с первой строкой «# имя» | None), `Seeker._portion()` (→ (текст, статей, это код) | None: каждое CODE_EVERY-е обращение — код), `_store(text, prefix, number)`. Проверка: tools/stage506_check.py.
+- `agi/stream/background.py` — `Background.resume/pause/stop` (обе нити: сон и круг Башни), `Background.tower_serving` (→ жива ли нить круга), `Background._tower_loop` (тело нити круга: `stream.tower_turn`).
+- `agi/stream/towermix.py` — `TowerMix.tower_served` (→ есть пул), `TowerMix.tower_turn` (→ один оборот круга; был ли материал), `_tower_jobs`/`_tower_merge`/`_tower_save` — под `_tlock`; `_tower_sleep` при живой нити круг не обслуживает.
+- `agi/stream/rehearsemix.py` — `_trehearse_save` под `_tlock`. Проверки: tools/stage504_check.py; замер: tools/probe504_feed.py.
+
+### Этап 505 — память о человеке (rehearse.py, rehearsemix.py, towermix.py)
+
+- `agi/stream/rehearse.py` — `DIALOGUE`, `Reservoir.add(…, worth)`, `Reservoir.pick_talk(step)` (турнир только по оборотам с человеком → (lead, окно, слот) | None), `_write` (ведёт список talk), `dumps/loads` (формат 2 — важность в шапке; формат 1 читается с важностью 1); `worth`, `talk`.
+- `agi/stream/rehearsemix.py` — `_block_worth(ext, at, block)` (→ DIALOGUE, если в блоке есть маркер `<п>`, `<а>` или `<с>`, иначе 1); `_blocks_feed` передаёт важность в `add`.
+- `agi/stream/towermix.py` — `TALK_SHARE = 8`; `_tower_recall(need)` (→ обороты — доля need // TALK_SHARE окон, затем турнир прогресса), `_tower_take(want, picker, seen, cut)` (окна репетиций одним выбирателем); `_tower_line` — «оборотов K». Проверки: tools/stage505_check.py.
+
