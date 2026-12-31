@@ -215,10 +215,11 @@ def turn(text: str, state: AppState):
         state.streamtalk.arrive(text, disputesolve.denial(text) is not None)
         reasked = state.streamtalk.reasked   # уверенный ответ не помог — фраза станет зоной
         # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
-        proposal = slowmap.timed("ученик", state,
-                                 lambda: apprentice.propose(text, state))
+        proposal = slowmap.timed("ученик", state, lambda: apprentice.propose(text, state))
         tower = slowmap.timed("башня", state,   # этап 510: собственный голос Башни — предложение ДО учителя
                               lambda: apprentice.tower_propose(text, state))
+        asked = slowmap.timed("башня по исходу", state,   # этап 523: голос Башни при условии «оборот удачен»
+                              lambda: apprentice.tower_asked(text, state))
         acting = slowmap.timed("ответ по исходу", state,   # этап 514: ответ при условии «оборот удачен»
                                lambda: state.streamtalk.propose(text))
         heard = None   # этап 510: ответ, которому учится Поток, если показан голос Башни (анти-самоэхо)
@@ -335,10 +336,9 @@ def turn(text: str, state: AppState):
             reply, reason, confidence = own
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
-        # Этап 510/514/521: голоса обучаемой модели — один вход (voicepolicy.choose): Башня, ответ по исходу
-        # (правила превосходства; на переспросе — проба), затем политика голоса; рука оборота ставится там же.
-        voice = slowmap.timed("голоса", state,
-                              lambda: voicepolicy.choose(text, state, tower, acting, reply, reasked))
+        # Этап 510/514/521/523: голоса обучаемой модели — один вход (voicepolicy.choose): Башня, ответ по исходу
+        # (правила превосходства; на переспросе — проба), затем политика голоса (с голосом Башни по исходу); рука оборота ставится там же.
+        voice = slowmap.timed("голоса", state, lambda: voicepolicy.choose(text, state, tower, acting, reply, reasked, asked))
         if voice is not None:
             # этап 521: учитель сам не ответил, а голос ученика прозвучал — Поток не учится
             # ни «не знаю», ни собственному голосу (исход оборота запишется условной записью)

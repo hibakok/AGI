@@ -29,6 +29,24 @@ class Senses:
         """Событие чувств (картинка, звук, кадр) — словами с маркером `<с>`, как файл."""
         self._hear([EVENT_ID] + self.vocab.encode(text), every=0)
 
+    def event_ids(self, records: List[List[str]]) -> List[int]:
+        """Номера нескольких записей событий подряд (контекст живого шага Башни; этап 523)."""
+        ids: List[int] = [EVENT_ID]
+        for parts in records:
+            for part in parts:
+                ids += self.vocab.encode(part) + [END_ID]
+        return ids
+
+    def event_set(self, records: List[List[str]]) -> None:
+        """Несколько записей событий одним заходом (этап 523): Башня шагает их ОДНИМ окном ДО входа в
+        историю (контекст окна — то, что было прежде: диалог, к которому относится исход), затем
+        каждая запись слышится как event_parts (счёт и веса — без изменений)."""
+        live = getattr(self, "_tower_live", None)
+        if live is not None:
+            live(self.event_ids(records))
+        for parts in records:
+            self.event_parts(parts)
+
     def event_parts(self, parts: List[str]) -> None:
         """Событие из частей, после каждой — конец реплики `<к>` (этап 514).
 

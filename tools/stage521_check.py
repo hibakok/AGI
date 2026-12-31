@@ -190,7 +190,7 @@ def live_checks() -> None:
     check("живой путь: на новой фразе, где учитель не судим неудачей, незнакомый ответ не говорит",
           voicepolicy.speak(ASK, state, None, CAND, "не знаю") is None)
     real = voicepolicy.speak
-    voicepolicy.speak = lambda phrase, st, tower, acting, teacher: (
+    voicepolicy.speak = lambda phrase, st, tower, acting, teacher, asked=None: (
         st.streamtalk.__setattr__("arm", ARM_TOWER), ("кит это зверь", "голос тестовый", "не уверен"))[1]
     try:
         repl_turn(ASK, state)   # новая реплика закрывает оборот «привет» удачей учителя
@@ -207,27 +207,17 @@ def live_checks() -> None:
 
 
 def tower_checks() -> None:
-    """4. Живой оборот — первым в круг учёбы Башни (очередь tlive, слот LIVE)."""
+    """4. Живой оборот шагается Башней в момент оборота (этап 522 заменил очередь tlive; полная проверка — stage522_check)."""
     from agi.stream.stream import turn_ids
     stream = Stream(TINY)
-    ctx = stream.config.tower.ctx
     stream.text("кит это зверь и дышит лёгкими в океане всю жизнь")
     ids = turn_ids(stream.vocab, ASK, HIT)
-    check("живой оборот встаёт в очередь Башни окнами",
-          stream._tower_live(ids) >= 1 and len(stream.tlive) >= 1 and all(slot == towermix.LIVE for _, slot in stream.tlive))
-    jobs, slots = stream._tower_jobs(4)
-    check("очередь живого оборота подана первой в круге (работникам или одной нити)",
-          slots and slots[0] and slots[0][0] == towermix.LIVE and not stream.tlive, str(slots))
+    want = len(stream._tower_windows(stream.history[-stream.config.tower.ctx:], ids))
+    steps = stream.tower.t
     stream._tower_live(ids)
-    steps, retention = stream.tower.t, stream.tretention
-    stream._tower_sleep(1.0, 1.0)
-    check("шаг по живому обороту сделан, мера свежести не тронута, резервуар не кормится",
-          stream.tower.t == steps + 1 and stream.tretention == retention and not stream.tlive,
-          "шагов {}, потеря сна {}".format(stream.tower.t, stream.tretention))
-    empty = Stream(TINY)
-    check("очередь ограничена: старшие окна уходят при переполнении",
-          all(empty._tower_live(ids) >= 1 for _ in range(8)) and len(empty.tlive) <= towermix.LIVE_MAX,
-          "в очереди {}".format(len(empty.tlive)))
+    check("живой оборот — синхронный шаг главной нити в момент оборота (очередь паузы не нужна)",
+          want >= 1 and stream.tower.t == steps + want and not stream.tredo,
+          "шагов {} → {}".format(steps, stream.tower.t))
 
 
 def run_all() -> int:

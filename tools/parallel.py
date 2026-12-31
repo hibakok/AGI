@@ -238,6 +238,17 @@ def run_parallel(names: List[str], jobs: int) -> bool:
                 stub = _stuck_stub(name)
                 results.append(stub)
                 _print_result(stub)
+    # СЕССИЯ 304 (план, уровень 5): модули, создающие ПУЛЫ процессов (attnpool, towerpool), не
+    # могут работать внутри демонов Pool — «daemonic processes are not allowed to have
+    # children»: в окне контроля и полном ярусе они «падали», хотя напрямую зелёные. Такой
+    # модуль повторяется в ГЛАВНОМ процессе (тайминговых обещаний у повтора нет).
+    for index, one in enumerate(results):
+        if one.get("error") and "daemonic processes" in one["error"]:
+            again = _worker(one["name"])
+            again["seconds"] += one.get("seconds", 0.0)
+            print("[повтор в главном процессе: модуль рождает работников] " + one["name"])
+            results[index] = again
+            _print_result(again)
     _aggregate(checklib, results)
     spent = time.monotonic() - started
     slowest = sorted(results, key=lambda one: one["seconds"],

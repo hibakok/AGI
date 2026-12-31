@@ -18,13 +18,18 @@
 один раз на ctx токенов, а не на каждом. Порядок и числа те же, что у
 пересчёта (проверка этапа 511 сверяет построчно).
 
-Кирпичики: _best (вероятности -> номер и вес сильнейшей строки), speak
-(Башня, окно строк, потолок, стоп-строка -> продолжение).
+Заданные первые строки (этап 525): lead — строки, с которых продолжение обязано
+начаться (альтернатива жадному началу); их вероятности читаются из хода, где они
+выбраны, дальше — жадно. Так голос Башни предлагает ФОРМЫ, а не одно продолжение.
+
+Кирпичики: _best (вероятности -> номер и вес сильнейшей строки), _push (окно, строка ->
+вероятности следующей строки: одна позиция поверх кэша, полное окно — сдвиг и полный ход),
+speak (Башня, окно строк, потолок, стоп-строка, заданные первые строки -> продолжение).
 """
 from __future__ import annotations
 
 from array import array
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 
 def _best(each: list[float], live: int) -> Tuple[int, float]:
@@ -33,26 +38,38 @@ def _best(each: list[float], live: int) -> Tuple[int, float]:
     return each.index(top, 0, live), top
 
 
-def speak(tower, rows: array, limit: int, stop: int) -> Tuple[array, List[float], bool]:
-    """Породить продолжение окна rows (жадно, аргмакс) до строки stop или limit строк.
-    -> (строки продолжения, вероятности, был ли конец)."""
+def _push(tower, window: array, row: int) -> list:
+    """Строка row — в окно; -> вероятности следующей строки (есть место — одна позиция поверх
+    кэша ключей; окно полно — сдвиг на токен и полный ход)."""
+    if len(window) >= tower.cfg.ctx:
+        window.append(row)
+        del window[0]
+        return tower.probs_last(window)
+    window.append(row)
+    return tower.decode(row, len(window) - 1)
+
+
+def speak(tower, rows: array, limit: int, stop: int, lead: Optional[array] = None) -> Tuple[array, List[float], bool]:
+    """Породить продолжение окна rows до строки stop или limit строк; lead — заданные первые
+    строки (этап 525), далее жадно (аргмакс). -> (строки продолжения, вероятности, был ли конец)."""
     ctx = tower.cfg.ctx
     window = array("q", rows[-ctx:]) if len(rows) > ctx else array("q", rows)
     out, probs = array("q"), []
     if not len(window):
         return out, probs, False
     each = tower.probs_last(window)                 # первый токен: полный ход — он же заполняет кэш ключей
-    for _ in range(max(0, limit)):
+    for row in list(lead or ()):                    # заданное начало альтернативы: вероятность — из хода, где она могла быть выбрана
+        best, top = int(row), each[min(int(row), len(each) - 1)]
+        out.append(best)
+        probs.append(top)
+        if best == stop:
+            return out, probs, True
+        each = _push(tower, window, best)
+    for _ in range(max(0, limit - len(lead or ()))):
         best, top = _best(each, tower.live)
         out.append(best)
         probs.append(top)
         if best == stop:
             return out, probs, True
-        if len(window) >= ctx:                      # окно полно: сдвиг на токен — кэш заново, один полный ход
-            window.append(best)
-            del window[0]
-            each = tower.probs_last(window)
-        else:                                       # есть место: одна позиция поверх кэша
-            window.append(best)
-            each = tower.decode(best, len(window) - 1)
+        each = _push(tower, window, best)
     return out, probs, False

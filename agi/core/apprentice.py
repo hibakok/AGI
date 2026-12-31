@@ -46,6 +46,7 @@
 from __future__ import annotations
 
 import re
+from array import array
 from typing import List, Optional, Tuple
 
 from . import streammind
@@ -60,6 +61,8 @@ TOWER_LIFE = 20_000    # токенов жизни Башни до первог�
 TOWER_TOKENS = 48      # потолок порождения Башни в токенах (слова и куски; этап 510)
 TOWER_REASON = "по предсказанию башни"   # начало причины собственного голоса
 EXPLORE_FLOOR = 0.35  # порог слов голоса Башни, когда ответ учителя только что НЕ помог (этап 514: контур пробует иначе)
+ALT_MAX = 3           # этап 525: сколько альтернатив голоса Башни по исходу судит исход (обдумывание)
+ALT_SHARE = 0.25      # доля массы лучшей строки для альтернативы первого шага (как у счёта, этап 516)
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 Proposal = Tuple[List[str], List[float], bool]
@@ -81,6 +84,8 @@ def propose(phrase: str, state) -> Optional[Proposal]:
         return None
     try:
         found = stream.forecast(stream.context(phrase))
+        if found is not None and not found[0]:
+            return None                              # пустой прогноз (первый токен — конец реплики): сверки нет; прежде — IndexError (найдено проверкой 525)
         if found is not None and stream.talk.ids:   # этап 517: живая мера памяти — первый шаг смеси без неё (один шаг, не порождение)
             scores = stream.step_scores(talkmem.alone(stream.vocab, phrase))
             alone = max(scores.items(), key=lambda item: item[1])[0] if scores else None
@@ -112,6 +117,52 @@ def tower_propose(phrase: str, state) -> Optional[Proposal]:
         return None
     ids, probs, ended = said
     return stream.vocab.decode(ids), list(probs), bool(ended)
+
+
+def tower_asked(phrase: str, state) -> Optional[Proposal]:
+    """Предложение БАШНИ ПО ИСХОДУ (этап 523): (слова, вероятности, был ли конец) / None.
+
+    Порождение Башни по контексту условия «оборот удачен» (streamtalk._ask — тот же
+    адрес, по которому отвечает счёт): модель, обученная записями исходов (event_set
+    шагает их синхронно), обобщает «какой ответ после этой фразы не переспрашивали»,
+    где счёт помнит лишь точную пару. None — Башня молода (TOWER_LIFE), авария модели
+    или Башня назвала строку без слова. Кандидат руки «башня» в политике голоса.
+    """
+    stream = state.stream
+    if stream.ttokens < TOWER_LIFE:
+        return None
+    ctx = state.streamtalk._ask(phrase)
+    said = stream.tower_say(ctx, TOWER_TOKENS)
+    if said is None:
+        return None
+    ids, probs, ended = said
+    greedy = (stream.vocab.decode(ids), list(probs), bool(ended))
+    return _deliberate(state.streamtalk, stream, phrase, ctx, greedy)
+
+
+def _deliberate(talk, stream, phrase: str, ctx: List[int], greedy: Proposal) -> Proposal:
+    """ОБДУМЫВАНИЕ голоса Башни по исходу (этап 525): жадное продолжение и до ALT_MAX альтернатив
+    первого шага (stream.tower_alts, доля массы >= ALT_SHARE; каждая — жадное продолжение с
+    заданным началом). Судит исход: пара «фраза + текст» с ТОЧНОЙ оценкой (судья счёта); звучит
+    высшая оценённая, при равенстве — жадная; ничто не судимо — жадная. Незаконченная или
+    вырожденная альтернатива не судится. Авария модели — жадная."""
+    try:
+        text = streammind.speak(greedy[0])
+        rated = talk.exact(phrase, text)[0]
+        best, value = greedy, 0.5 if rated is None else rated      # несудимая жадная — нейтральна (0,5): судимая неудачей альтернатива её не подменит
+        for row, _share in stream.tower_alts(ctx, ALT_MAX, ALT_SHARE):
+            said = stream.tower_say(ctx, TOWER_TOKENS, lead=array("q", [row]))
+            if said is None:
+                continue
+            one = (stream.vocab.decode(said[0]), list(said[1]), bool(said[2]))
+            if not one[2] or not plain(one[0]):
+                continue
+            rated = talk.exact(phrase, streammind.speak(one[0]))[0]
+            if rated is not None and (value is None or rated > value):
+                best, value = one, rated
+        return best
+    except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError, MemoryError):
+        return greedy
 
 
 def tower_voice(state, proposal: Optional[Proposal],

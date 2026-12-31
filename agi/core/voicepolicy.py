@@ -27,9 +27,24 @@
 либо (б) ответ учителя на этой фразе судим неудачей ниже своей обычной доли удач —
 терять нечего, проба оправдана. Незнакомый ответ на незнакомую фразу не звучит.
 
+ПРОБА НА СВЕЖЕЙ ФРАЗЕ (этап 524). Рана по коду: фильтр доказательств отменял бонус руки
+бандита до всякой арифметики — на фразе, где учитель ещё не судим, модель молчала ВСЕГДА,
+оттого у неё не копился опыт пар на новых фразах, и обогнать учителя на новой фразе она
+не могла никогда (круг «не говорит -> нет опыта -> не говорит»). Урок золота касался
+СЧЁТА (рука «по исходу»: счёт без опыта пары откатывается на короткий контекст и чужой
+ответ получает высокую уверенность) — счёт и теперь не пробует. Голос БАШНИ (нейронной
+модели) уверен собственной вероятностью слов, и ему разрешена ОГРАНИЧЕННАЯ проба: пара не
+судима, учитель на этой фразе не судим удачей, модель уверена (каждое слово после первого
+>= EXPLORE_FLOOR — пол пробы после переспроса, этап 514), бюджет проб не исчерпан (проб
+руки «башня» меньше EXPLORE_TRIES + EXPLORE_SHARE·проб учителя; и бонусная арифметика
+бандита: пока проб Башни меньше проб учителя, её бонус выше, при равных — ничья в пользу
+учителя, поэтому в начале жизни проб меньше, чем у учителя). Исход оборота судит
+пару точно — следующая проба на этой фразе уже идёт по доказательствам.
+
 Кандидаты ученика: голос Башни (apprentice.tower_propose — продолжение разговора
-силами одной нейронной модели) и ответ по исходу (streamtalk.propose — при условии
-«оборот удачен», точная память счёта). Оба обязаны закончиться концом реплики и не
+силами одной нейронной модели), голос Башни ПО ИСХОДУ (этап 523, apprentice.tower_asked —
+порождение нейронной моделью при условии «оборот удачен»; та же рука «башня») и ответ
+по исходу (streamtalk.propose — при условии «оборот удачен», точная память счёта). Оба обязаны закончиться концом реплики и не
 быть вырожденными; текст, равный ответу учителя, не годится (учитель скажет его сам).
 Награда — исход оборота; счёт рук живёт между встречами (streamtalk.store/restore).
 Правила превосходства прежние: когда они уже дали голос (voicepolicy.choose), политика
@@ -50,6 +65,8 @@ from . import apprentice, streammind
 from .streamtalk import ARMS, ARM_OUTCOME, ARM_TEACHER, ARM_TOWER, Proposal, Voice
 
 REASON = "голос ученика по политике"
+EXPLORE_TRIES = 5      # свободные пробы руки «башня» на незнакомых фразах при рождении (этап 524)
+EXPLORE_SHARE = 0.1    # затем — по одной пробе на каждые десять проб учителя: исследование затухает к 10 % оборотов
 
 
 def ready(proposal: Optional[Proposal]) -> bool:
@@ -76,54 +93,74 @@ def _value(talk, phrase: str, text: str) -> Optional[float]:
     return value if exact else None
 
 
+def _probe(talk, arm: int, proposal: Proposal, value: Optional[float], theirs: Optional[float]) -> bool:
+    """ПРОБА НА СВЕЖЕЙ ФРАЗЕ (этап 524): может ли кандидат руки «башня» прозвучать без
+    доказательств. Условия: рука «башня»; пара не судима (value None); учитель на этой фразе
+    не судим удачей (не судим вовсе или ниже своей обычной доли удач); модель уверена
+    собственными вероятностями слов (пол EXPLORE_FLOOR); бюджет проб не исчерпан
+    (EXPLORE_TRIES + EXPLORE_SHARE·проб учителя; сверх того пробу решает бонус бандита)."""
+    if arm != ARM_TOWER or value is not None:
+        return False
+    if theirs is not None and theirs >= talk.arms.prior(ARM_TEACHER):
+        return False
+    if talk.arms.tries[ARM_TOWER] >= EXPLORE_TRIES + EXPLORE_SHARE * talk.arms.tries[ARM_TEACHER]:
+        return False
+    return apprentice.sure(proposal[1], apprentice.EXPLORE_FLOOR)
+
+
 def _score(talk, value: Optional[float], arm: int) -> float:
     """Оценка голоса руки arm с точной оценкой пары value (None — не судима): среднее + бонус руки."""
     return talk.arms.mean(arm, value) + talk.arms.bonus(arm)
 
 
 def speak(phrase: str, state, tower: Optional[Proposal], acting: Optional[Proposal],
-          teacher: str) -> Optional[Voice]:
+          teacher: str, asked: Optional[Proposal] = None) -> Optional[Voice]:
     """Голос ученика по политике: (текст, причина, уверенность) / None — звучит учитель.
 
     Первыми стоят правила превосходства (choose зовёт их раньше); здесь — когда они
-    молчали. Ставит руку оборота (state.streamtalk.arm) и считает пробу.
+    молчали. Кандидаты: голос Башни (продолжение разговора), голос Башни ПО ИСХОДУ
+    (этап 523, asked — порождение при условии «оборот удачен»; та же рука «башня») и
+    ответ по исходу (счёт). Ставит руку оборота (state.streamtalk.arm) и считает пробу.
     """
     talk = state.streamtalk
     theirs = _value(talk, phrase, teacher)          # судим ли ответ учителя на этой фразе
     nothing_to_lose = theirs is not None and theirs < talk.arms.prior(ARM_TEACHER)
-    found: List[Tuple[float, int, Proposal, Optional[float]]] = []
-    for arm, proposal in ((ARM_TOWER, tower), (ARM_OUTCOME, acting)):
+    found: List[Tuple[float, int, Proposal, Optional[float], str, bool]] = []
+    for arm, proposal, label in ((ARM_TOWER, tower, ""), (ARM_TOWER, asked, "по исходу; "), (ARM_OUTCOME, acting, "")):
         if not ready(proposal):
             continue
         text = streammind.speak(proposal[0])
         if same(text, teacher):
             continue
         value = _value(talk, phrase, text)
-        if value is None and not nothing_to_lose:
-            continue      # незнакомый ответ на фразе, где учитель не судим неудачей, — не говорят
-        found.append((_score(talk, value, arm), arm, proposal, value))
+        probed = value is None and not nothing_to_lose
+        if probed and not _probe(talk, arm, proposal, value, theirs):
+            continue      # незнакомый ответ на фразе, где учитель не судим неудачей, — только проба Башни (этап 524)
+        found.append((_score(talk, value, arm), arm, proposal, value, label, probed))
     if not found:
         return None
-    score, arm, proposal, value = max(found, key=lambda one: (one[0], -one[1]))
+    score, arm, proposal, value, label, probed = max(found, key=lambda one: (one[0], -one[1]))
     if score <= _score(talk, theirs, ARM_TEACHER):
         return None
     tokens, probs, _ = proposal
     talk.arm = arm
     talk.explored += 1
+    talk.probe, talk.probes = probed, talk.probes + (1 if probed else 0)   # этап 524: мера исследования
     text = streammind.speak(tokens)
     sure = sum(probs) / len(probs)
-    judged = "не судима" if value is None else "оценка пары {:.0%}".format(value)
+    judged = ("проба на новой фразе" if probed else "не судима") if value is None else "оценка пары {:.0%}".format(value)
     return (text[:1].upper() + text[1:],
-            "{} ({}; {}; уверенность {:.0%}; выучено из опыта — не факт)".format(
-                REASON, ARMS[arm], judged, sure),
+            "{} ({}; {}{}; уверенность {:.0%}; выучено из опыта — не факт)".format(
+                REASON, ARMS[arm], label, judged, sure),
             "скорее уверен" if sure >= streammind.SURE_PROB else "не уверен")
 
 
 def choose(phrase: str, state, tower: Optional[Proposal], acting: Optional[Proposal],
-           teacher: str, reasked: bool = False) -> Optional[Voice]:
+           teacher: str, reasked: bool = False, asked: Optional[Proposal] = None) -> Optional[Voice]:
     """Все голоса обучаемой модели по порядку (один вход оборота реплики): Башня (правило
     превосходства, на переспросе — проба с нижним полом), по исходу (правило
-    превосходства), затем политика. Ставит руку оборота (streamtalk.arm)."""
+    превосходства), затем политика (с кандидатом Башни по исходу — этап 523).
+    Ставит руку оборота (streamtalk.arm)."""
     voice = apprentice.tower_voice(state, tower, reasked)
     if voice is not None:
         state.streamtalk.arm = ARM_TOWER
@@ -131,4 +168,4 @@ def choose(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propo
     voice = state.streamtalk.voice(phrase, acting, teacher)
     if voice is not None:
         return voice
-    return speak(phrase, state, tower, acting, teacher)
+    return speak(phrase, state, tower, acting, teacher, asked)

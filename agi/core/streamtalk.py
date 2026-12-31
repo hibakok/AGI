@@ -138,6 +138,9 @@ class StreamTalk:
         self.arms = Bandit(ARMS)   # этап 521: политика голоса — попытки и удачи рук («учитель», «по исходу», «башня»)
         self.arm = ARM_TEACHER      # рука, которая звучит в обороте, что собирается (меняют голоса; умолчание — учитель)
         self.explored = 0          # этап 521: сколько раз звучала рука ученика по решению бандита (а не правилу превосходства)
+        self.probes = 0            # этап 524: сколько раз звучала ПРОБА Башни на свежей фразе (без доказательств)
+        self.probe_wins = 0        # из них оборот закрыт исходом «удачен» — мера исследования на живой встрече
+        self.probe = False         # звучащий сейчас оборот — проба (сбрасывается при закрытии)
 
     def arrive(self, phrase: str, corrected: bool = False) -> Optional[str]:
         """Реплика пришла: закрыть ждущий оборот её исходом -> «удачен» / «неудачен» / None.
@@ -155,6 +158,9 @@ class StreamTalk:
         repeated = _norm(asked) == _norm(phrase)
         self.reasked = repeated and not unanswered   # уверенный ответ не помог — фраза становится зоной
         outcome = BAD if unanswered or corrected or repeated else GOOD
+        if self.probe:                                # этап 524: мера исследования — исход пробы
+            self.probe = False
+            self.probe_wins += outcome == GOOD
         try:
             self._note(asked, shown, phrase, outcome, arm)
         except NUMERIC:
@@ -360,7 +366,8 @@ class StreamTalk:
                              self.arms.line(),
                              self.arms.share(ARM_OUTCOME) + self.arms.share(ARM_TOWER),
                              _rate(self.arms, (ARM_OUTCOME, ARM_TOWER)), _rate(self.arms, (ARM_TEACHER,)),
-                             self.explored))
+                             self.explored)
+                    + ("; проб на новых фразах {} (удачи {})".format(self.probes, self.probe_wins) if self.probes else ""))
         return lines
 
     def _note(self, asked: str, shown: str, reaction: str, outcome: str, arm: Optional[int] = None) -> None:
@@ -369,15 +376,13 @@ class StreamTalk:
         None — оборот из журнала прошлой встречи, руку не знает, бандит не трогает."""
         if arm is not None:
             self.arms.note(arm, outcome == GOOD)
-        self.stream.event_parts([
-            "{} {} {}".format(_head(asked, outcome), ANSWER, shown),
-            "{} {}".format(REACT, reaction)])
-        self.stream.event_parts([
-            "{} {} {} {}".format(PHRASE, asked, ANSWER, shown),
-            "{} {} {}".format(VERDICT, pair_key(asked, shown), outcome)])
-        self.stream.event_parts([      # этап 516: без ключа — судья узнаёт ответ по хвосту в любой фразе
-            "{} {} {} {}".format(PHRASE, asked, ANSWER, shown),
-            "{} {}".format(VERDICT, outcome)])
+        self.stream.event_set([       # этап 523: три записи одним заходом — Башня шагает исход синхронно, ДО входа в историю
+            ["{} {} {}".format(_head(asked, outcome), ANSWER, shown),
+             "{} {}".format(REACT, reaction)],
+            ["{} {} {} {}".format(PHRASE, asked, ANSWER, shown),
+             "{} {} {}".format(VERDICT, pair_key(asked, shown), outcome)],
+            ["{} {} {} {}".format(PHRASE, asked, ANSWER, shown),   # этап 516: без ключа — судья узнаёт ответ по хвосту в любой фразе
+             "{} {}".format(VERDICT, outcome)]])
         if outcome == GOOD:
             self.good += 1
         else:

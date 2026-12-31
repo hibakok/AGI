@@ -31,10 +31,22 @@
 шаг сна при живой нити круг не трогает. Общие данные (история и её обрезка, резервуар
 Башни, веса Башни, сохранение на диск) — под замком _tlock.
 
+ЖИВОЙ ШАГ (этап 522). Рана по коду: живой оборот диалога доходил до Башни лишь когда круг
+работников (пауза диалога) доставал очередь оборотов; шаг делал ОДИН работник, и среднее
+весов оставляло от него 1/k (k — число работников): на 8-ядерном ПК живой урок весил 1/7
+любого окна Википедии, а при быстрой печати или без пауз не доходил вовсе. Теперь окна
+оборота шагаются ГЛАВНОЙ НИТЬЮ В МОМЕНТ ОБОРОТА (stream.turn -> _tower_live): чему научили
+сейчас — модель знает уже на следующем обороте, без сна и работников. Если в этот момент
+круг работников шёл, окно встаёт в очередь повтора tredo: работники начали круг со СТАРЫХ
+весов, и их среднее затёрло бы шаг главной нити — поэтому после среднего главный ПОВТОРЯЕТ
+живой шаг (среднее ПЛЮС живой шаг). Потеря живого окна не мерится (мера свежести — только
+первый проход), в резервуар окно не пишется (уходящие из истории блоки кормят его сами).
+
 Состояние: tower (модель), tretention (потеря сна ДО учёбы на первом проходе), tshare
 (доля в смеси — учится по потерям), tcursor (первый проход по истории), tlap (слепой
 круг), tepochs (слепых кругов), trehearse (резервуар Башни — рождается и кормится в
-rehearsemix.py), ttokens и tspeed (выучено токенов, скорость).
+rehearsemix.py), ttokens и tspeed (выучено токенов, скорость), tredo (очередь повтора живых
+шагов — этап 522), tlive_steps (живых шагов за встречу — мера «учится во время диалога»).
 
 Строки Башни (этап 509 — открытый словарь): слова с номерами ниже vocab_max, затем
 куски подслов (subwords.py; слово без своего номера режется на них ещё при кодировании
@@ -45,7 +57,8 @@ rehearsemix.py), ttokens и tspeed (выучено токенов, скорос�
 Кирпичики: _tower_init, _tower_span/_tower_priors (число строк и стартовые частоты),
 _tower_rows (номера -> строки), _tower_windows (блок -> окна),
 _tower_sleep (шаг сна одной нити), tower_wake / tower_sleep_end (работники),
-tower_served / tower_turn (нить круга — этап 504),
+tower_served / tower_turn (нить круга — этап 504), _tower_live / _tower_redo (живой шаг
+главной нити и его повтор после слияния — этап 522),
 _tower_pool_turn, _tower_jobs / _tower_fresh / _tower_recall / _tower_take / _tower_lap
 (состав круга; обороты с человеком — гарантированная доля, этап 505), _tower_merge, _learn_tshare, _tower_view (контекст, кандидаты ->
 вероятности), _tower_line (строка «статуса»), _tower_save/_tower_load.
@@ -69,8 +82,7 @@ from .transformer import Tower
 
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
 LAP = -1      # слот окна слепого круга по истории: не репетиция — в резервуар ничего не заносится
-LIVE = -2     # слот окна ЖИВОГО оборота диалога (этап 521, очередь tlive): учится, не мерится и не репетируется
-LIVE_MAX = 64  # потолок очереди живых оборотов (окна; старшие уходят, если учёба не поспевает)
+REDO_MAX = 64  # потолок очереди повтора живых шагов (окна; старшие уходят, если круг всё идёт)
 TRIES = 4     # попыток выбора на каждое требуемое окно репетиции (блоки круга — разные)
 TALK_SHARE = 8   # доля репетиций ОБОРОТОВ С ЧЕЛОВЕКОМ: каждое восьмое окно круга (этап 505)
 
@@ -93,7 +105,8 @@ class TowerMix:
         self._tower_job_tokens = 0          # токенов в круге работников
         self._tower_other: Optional[float] = None   # лучший соперник на последнем окне сна (для доли при сборе)
         self._tlock = threading.RLock()   # этап 504: общее у нити круга Башни и шага сна (история, резервуар, веса башни)
-        self.tlive = deque()   # этап 521: окна живых оборотов диалога — первыми в следующий круг учёбы Башни
+        self.tredo = deque()    # этап 522: окна живых оборотов, шагнутых главной нитью во время круга работников, — повтор после слияния
+        self.tlive_steps = 0    # этап 522: живых шагов главной нити за встречу
 
     def _tower_span(self) -> int:
         """Число строк Башни: слова с номерами ниже vocab_max, куски подслов (этап 509), строка
@@ -119,19 +132,46 @@ class TowerMix:
                                                 else base + span) for i in ids])
 
     def _tower_live(self, ids: List[int]) -> int:
-        """Живой оборот диалога (этап 521): окна оборота — в очередь tlive, первыми в следующий круг
-        учёбы Башни (слот LIVE: шаг без замера свежести и без записи в резервуар — те же токены
-        первый проход history увидит ещё раз честно). Без этого оборот доходил до Башни лишь
-        когда курсор первого прохода пробирался сквозь поток Википедии. -> сколько окон встало."""
+        """Живой оборот диалога (этап 522): окна оборота — СИНХРОННЫЙ ШАГ главной нити в момент
+        оборота (потеря окна до шага — даром из step; не мерится и в резервуар не пишется).
+        Если круг работников идёт — окно встаёт и в очередь повтора tredo: после среднего
+        весов главный повторит шаг (_tower_redo), иначе среднее затёрло бы живой шаг.
+        -> сколько окон шагнуто (0 — истории мало или авария модели: оборот не рвёт)."""
         try:
             windows = self._tower_windows(self.history[-self.config.tower.ctx:], ids)
         except (MemoryError, ValueError, IndexError):
             return 0
+        pool = self._tower_pool
+        done = 0
         with self._tlock:
-            self.tlive.extend((w, LIVE) for w in windows)
-            while len(self.tlive) > LIVE_MAX:
-                self.tlive.popleft()
-        return len(windows)
+            for seq in windows:
+                if pool is not None and pool.busy():
+                    self.tredo.append(seq)
+                    while len(self.tredo) > REDO_MAX:
+                        self.tredo.popleft()
+                try:
+                    self.tower.step(seq)
+                except NUMERIC:
+                    break
+                done += 1
+                self.ttokens += len(seq) - 1
+                self.tlive_steps += 1
+            if done:
+                self.dirty = True
+        return done
+
+    def _tower_redo(self) -> None:
+        """Повтор живых шагов после среднего весов (этап 522; зовётся под _tlock из _tower_merge):
+        окна оборотов, шагнутых главной нитью пока круг шёл, — шагом с той же логикой (веса и
+        моменты — уже средние работников; счётчик шагов растёт внутри step). Авария шага — окно
+        молча пропускается."""
+        while self.tredo:
+            seq = self.tredo.popleft()
+            try:
+                self.tower.step(seq)
+            except NUMERIC:
+                continue
+            self.ttokens += len(seq) - 1
 
     def _tower_windows(self, lead: List[int], win: List[int]) -> List[array]:
         """Блок репетиции (lead — контекст перед блоком, win — окно блока) -> окна по ctx целей
@@ -210,7 +250,8 @@ class TowerMix:
     def _tower_jobs(self, want: int, mix: bool = False) -> Tuple[List[List[array]], List[List[int]]]:
         """Окна круга: -> (окна по работникам, слоты по окнам). Слот окна: None — свежее (первый
         проход), LAP — слепой круг, число — блок репетиции (работник вернёт его прогресс).
-        Порядок: ЖИВЫЕ обороты диалога (этап 521, очередь tlive) -> свежие -> репетиция -> слепой круг.
+        Порядок: свежие -> репетиция -> слепой круг (живой оборок с этапа 522 шагается главной
+        нитью в момент оборота — в круге его окон нет).
         mix (одна нить): с долей rehearse_share
         репетиция идёт ПЕРВОЙ — иначе при подаче быстрее потребления первый проход отстаёт
         навсегда и ушедшие в резервуар блоки (в том числе невиденные) не повторяются никогда."""
@@ -218,8 +259,6 @@ class TowerMix:
             rehearse_first = mix and self.trehearse.size() and self.rng.random() < self.config.rehearse_share
             order = (self._tower_recall, self._tower_fresh) if rehearse_first else (self._tower_fresh, self._tower_recall)
             items = []
-            while self.tlive and len(items) < want:       # этап 521: живой оборот диалога — первым
-                items.append(self.tlive.popleft())
             for part in order:
                 items += part(want - len(items))
             items += self._tower_lap(want - len(items))
@@ -319,9 +358,10 @@ class TowerMix:
         if not jobs:
             return
         names = sorted(self.tower.p)
-        if pool.dispatch([self.tower.p[n] for n in names], jobs, slots, self.tower.t):   # этап 508: расписание шага продолжается
-            self.tcursor = min(self.tcursor, len(self.history))
-            self._tower_job_tokens = sum(len(j) * ctx for j in jobs)
+        with self._tlock:     # этап 522: главная нить может шагать по живому обороту — снимок весов одним махом
+            if pool.dispatch([self.tower.p[n] for n in names], jobs, slots, self.tower.t):   # этап 508: расписание шага продолжается
+                self.tcursor = min(self.tcursor, len(self.history))
+                self._tower_job_tokens = sum(len(j) * ctx for j in jobs)
 
     def _tower_merge(self, pool, done: list) -> None:
         """Готовый круг: среднее весов работников -> башня; счётчик шагов += шаги круга; скорость;
@@ -332,6 +372,7 @@ class TowerMix:
         with self._tlock:       # этап 504: веса башни — общие с сохранением на диск
             towerpool.mean_into(self.tower, parts, self.tower._addv, self.tower._mulv)
             self.tower.t += pool.steps
+            self._tower_redo()   # этап 522: живые шаги главной нити, сделанные во время круга, — поверх среднего
         spent = max(pool.elapsed(), 1e-9)
         self.ttokens += self._tower_job_tokens
         self.tspeed = self._ema(self.tspeed, self._tower_job_tokens / spent)
@@ -351,9 +392,10 @@ class TowerMix:
         weight = 1.0 / (1.0 + pow(2.718281828, min(50.0, tloss - other)))
         self.tshare = weight if self.tshare == 0.0 else 0.9 * self.tshare + 0.1 * weight
 
-    def tower_say(self, ctx: List[int], limit: int) -> Optional[Tuple[List[int], List[float], bool]]:
+    def tower_say(self, ctx: List[int], limit: int, lead: Optional[array] = None) -> Optional[Tuple[List[int], List[float], bool]]:
         """Породить продолжение контекста силами одной Башни (этап 510): контекст -> строки ->
-        speak -> номера Потока (слово — свой номер, кусок — SUB_BASE + номер куска).
+        speak -> номера Потока (слово — свой номер, кусок — SUB_BASE + номер куска); lead (этап
+        525) — заданные первые СТРОКИ (альтернатива жадному началу).
         -> (номера, вероятности, был ли конец) или None (пусто, авария, «неизвестное слово»)."""
         cfg = self.config.tower
         rows = self._tower_rows(ctx[-cfg.ctx:]) if ctx else array("q")
@@ -361,7 +403,7 @@ class TowerMix:
             return None
         try:
             with self._tlock:     # веса общие с нитью круга (среднее работников) — снимок одним махом
-                said, probs, ended = speak(self.tower, rows, limit, END_ID)
+                said, probs, ended = speak(self.tower, rows, limit, END_ID, lead)
         except NUMERIC:
             return None
         base, span = self.config.vocab_max, self.vocab.pieces.total()
@@ -374,6 +416,23 @@ class TowerMix:
             else:
                 return None      # «неизвестное слово»: Башня попыталась назвать то, чего не может
         return ids, probs, ended
+
+    def tower_alts(self, ctx: List[int], count: int, share: float) -> List[Tuple[int, float]]:
+        """Альтернативы первого шага голоса Башни (этап 525): -> до count строк с вероятностью
+        >= share от лучшей (кроме лучшей и конца реплики) — из одного полного хода по контексту."""
+        cfg = self.config.tower
+        rows = self._tower_rows(ctx[-cfg.ctx:]) if ctx else array("q")
+        if not len(rows):
+            return []
+        try:
+            with self._tlock:
+                each = self.tower.probs_last(rows)
+        except NUMERIC:
+            return []
+        live = self.tower.live
+        order = sorted(range(live), key=lambda row: -each[row])[:count + 2]
+        top = each[order[0]] if order else 0.0
+        return [(row, each[row]) for row in order[1:] if row != END_ID and each[row] >= share * top][:count]
 
     def _tower_view(self, ctx: List[int], syms) -> Dict[int, float]:
         """Вероятности слов-кандидатов по полному словарю Башни для следующего токена после ctx."""
@@ -393,8 +452,9 @@ class TowerMix:
             return ", башня: ещё не училась ({})".format("эталон Python" if self.tower.errors else "машинный код")
         loss = self.tretention
         speed = "" if self.tspeed is None else ", {:,.0f} т/с".format(self.tspeed).replace(",", " ")
-        return ", башня: шагов {}, потеря сна {} (перплексия {:.0f}), доля в смеси {:.0%}, кругов сна {}, в резервуаре {} бл. (оборотов {}), репетиций {}{}, {}".format(
-            self.tower.t, "—" if loss is None else "{:.2f}".format(loss),
+        return ", башня: шагов {} (живых {}), потеря сна {} (перплексия {:.0f}), доля в смеси {:.0%}, кругов сна {}, в резервуаре {} бл. (оборотов {}), репетиций {}{}, {}".format(
+            self.tower.t, self.tlive_steps,
+            "—" if loss is None else "{:.2f}".format(loss),
             pow(2.718281828, loss) if loss is not None else 0.0,
             self.tshare, self.tepochs, self.trehearse.size(), len(self.trehearse.talk), self.trehearse.rehearsed,
             speed, "эталон Python" if self.tower.errors else "машинный код")
