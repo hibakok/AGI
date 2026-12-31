@@ -91,8 +91,9 @@ def run_all() -> int:
           voice is not None and words(voice[0]) == words(HIT) and REASON in voice[1],
           "причина: {}".format(voice[1] if voice else None))
     check("голос: тот же текст — звучит учитель", talk.voice(ASK, talk.propose(ASK), HIT) is None)
-    check("числа «статуса» честны: прозвучало 1, предложено >= прозвучало",
-          talk.spoke == 1 and talk.offered >= talk.spoke and len(talk.lines()) == 1, talk.lines()[0])
+    check("числа «статуса» честны: прозвучало 1, предложено >= прозвучало, строк две (оборот и политика голоса)",
+          talk.spoke == 1 and talk.offered >= talk.spoke and len(talk.lines()) == 2   # этап 521: вторая строка — политика
+          and talk.lines()[1].startswith("Политика голоса"), talk.lines()[0])
     unsure = talk.voice(ASK, (["кит", "это"], [0.9, 0.2], True), MISS)   # этап 516: звучать может лишь уверенная альтернатива
     check("голос: неуверенный текст сам не звучит", unsure is None or words(unsure[0]) != words("кит это"))
 

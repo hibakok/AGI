@@ -46,7 +46,7 @@ note_answer — самооценка надёжности): «статус» и 
 from __future__ import annotations
 
 from ..core import (absorbtwin, answerkind, anaphora, apprentice, disputesolve, embedspeak,
-                    filefeed, forge_feed, mind, slowmap, streammind, streamtalk)
+                    filefeed, forge_feed, mind, slowmap, streammind, streamtalk, voicepolicy)
 from ..core.state import AppState
 from . import branch_command, commands, learn, reader, remind, route, ui  # route — 288, branch_command — 291
 from .closing import close_gained  # гигиена этапа 288: закрытие — своя семья
@@ -335,16 +335,14 @@ def turn(text: str, state: AppState):
             reply, reason, confidence = own
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
-        # Этап 510: уверенное, законченное и невырожденное предложение Башни показывается
-        # вместо ответа учителя (поток учится ответу УЧИТЕЛЯ — анти-самоэхо).
-        # Этап 514: нет голоса Башни — звучит ответ модели по исходу оборотов.
-        voice = slowmap.timed("голос башни", state,
-                              lambda: apprentice.tower_voice(state, tower, reasked))   # этап 514: на провале — проба
-        if voice is None:
-            voice = slowmap.timed("голос по исходу", state,
-                                  lambda: state.streamtalk.voice(text, acting, reply))
+        # Этап 510/514/521: голоса обучаемой модели — один вход (voicepolicy.choose): Башня, ответ по исходу
+        # (правила превосходства; на переспросе — проба), затем политика голоса; рука оборота ставится там же.
+        voice = slowmap.timed("голоса", state,
+                              lambda: voicepolicy.choose(text, state, tower, acting, reply, reasked))
         if voice is not None:
-            heard = reply
+            # этап 521: учитель сам не ответил, а голос ученика прозвучал — Поток не учится
+            # ни «не знаю», ни собственному голосу (исход оборота запишется условной записью)
+            heard = False if mind.no_answer(branch_reason) else reply
             reply, reason, confidence = voice
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
@@ -430,11 +428,14 @@ def turn(text: str, state: AppState):
         reply = _meeting_tail(reply, branch_reason, state)
         # Этап 475: оборот мышления ЦЕЛИКОМ слышит одна обучаемая модель; вывод
         # команд — не речь. Этап 514: показанный ответ ждёт реакции человека (исход — в Поток).
-        slowmap.timed("поток", state,
-                      lambda: streammind.learn_turn(
-                          text, ui.plain(reply if heard is None else heard), state))
+        if heard is not False:   # этап 521: False — учитель молчал, говорил ученик: Поток в обороте не учится
+            slowmap.timed("поток", state,
+                          lambda: streammind.learn_turn(
+                              text, ui.plain(reply if heard is None else heard), state))
+        # этап 521: «не ответил» судится лишь при показанном ответе учителя; голос ученика после молчания
+        # учителя судится реакцией человека, как всякий показанный ответ
         slowmap.timed("исход оборота", state, lambda: state.streamtalk.shown(
-            text, ui.plain(reply), mind.no_answer(branch_reason)))
+            text, ui.plain(reply), mind.no_answer(branch_reason) and heard is not False))
     else:
         # ЭТАП 291 (гигиена потолка 500 строк, прецеденты —
         # reflection.py этапа 173 и route.py этапа 288): оборот

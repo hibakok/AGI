@@ -56,6 +56,7 @@ import math
 import threading
 import time
 from array import array
+from collections import deque
 from typing import Dict, List, Optional, Tuple
 
 from . import towerpool
@@ -68,6 +69,8 @@ from .transformer import Tower
 
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
 LAP = -1      # слот окна слепого круга по истории: не репетиция — в резервуар ничего не заносится
+LIVE = -2     # слот окна ЖИВОГО оборота диалога (этап 521, очередь tlive): учится, не мерится и не репетируется
+LIVE_MAX = 64  # потолок очереди живых оборотов (окна; старшие уходят, если учёба не поспевает)
 TRIES = 4     # попыток выбора на каждое требуемое окно репетиции (блоки круга — разные)
 TALK_SHARE = 8   # доля репетиций ОБОРОТОВ С ЧЕЛОВЕКОМ: каждое восьмое окно круга (этап 505)
 
@@ -90,6 +93,7 @@ class TowerMix:
         self._tower_job_tokens = 0          # токенов в круге работников
         self._tower_other: Optional[float] = None   # лучший соперник на последнем окне сна (для доли при сборе)
         self._tlock = threading.RLock()   # этап 504: общее у нити круга Башни и шага сна (история, резервуар, веса башни)
+        self.tlive = deque()   # этап 521: окна живых оборотов диалога — первыми в следующий круг учёбы Башни
 
     def _tower_span(self) -> int:
         """Число строк Башни: слова с номерами ниже vocab_max, куски подслов (этап 509), строка
@@ -113,6 +117,21 @@ class TowerMix:
         base, span = self.config.vocab_max, self.vocab.pieces.total()
         return array("q", [i if i < base else (base + i - SUB_BASE if SUB_BASE <= i < SUB_BASE + span
                                                 else base + span) for i in ids])
+
+    def _tower_live(self, ids: List[int]) -> int:
+        """Живой оборот диалога (этап 521): окна оборота — в очередь tlive, первыми в следующий круг
+        учёбы Башни (слот LIVE: шаг без замера свежести и без записи в резервуар — те же токены
+        первый проход history увидит ещё раз честно). Без этого оборот доходил до Башни лишь
+        когда курсор первого прохода пробирался сквозь поток Википедии. -> сколько окон встало."""
+        try:
+            windows = self._tower_windows(self.history[-self.config.tower.ctx:], ids)
+        except (MemoryError, ValueError, IndexError):
+            return 0
+        with self._tlock:
+            self.tlive.extend((w, LIVE) for w in windows)
+            while len(self.tlive) > LIVE_MAX:
+                self.tlive.popleft()
+        return len(windows)
 
     def _tower_windows(self, lead: List[int], win: List[int]) -> List[array]:
         """Блок репетиции (lead — контекст перед блоком, win — окно блока) -> окна по ctx целей
@@ -191,13 +210,16 @@ class TowerMix:
     def _tower_jobs(self, want: int, mix: bool = False) -> Tuple[List[List[array]], List[List[int]]]:
         """Окна круга: -> (окна по работникам, слоты по окнам). Слот окна: None — свежее (первый
         проход), LAP — слепой круг, число — блок репетиции (работник вернёт его прогресс).
-        Порядок: свежие -> репетиция -> слепой круг. mix (одна нить): с долей rehearse_share
+        Порядок: ЖИВЫЕ обороты диалога (этап 521, очередь tlive) -> свежие -> репетиция -> слепой круг.
+        mix (одна нить): с долей rehearse_share
         репетиция идёт ПЕРВОЙ — иначе при подаче быстрее потребления первый проход отстаёт
         навсегда и ушедшие в резервуар блоки (в том числе невиденные) не повторяются никогда."""
         with self._tlock:      # этап 504: состав круга читает историю, курсоры и резервуар — одним махом с обрезкой и кормом
             rehearse_first = mix and self.trehearse.size() and self.rng.random() < self.config.rehearse_share
             order = (self._tower_recall, self._tower_fresh) if rehearse_first else (self._tower_fresh, self._tower_recall)
             items = []
+            while self.tlive and len(items) < want:       # этап 521: живой оборот диалога — первым
+                items.append(self.tlive.popleft())
             for part in order:
                 items += part(want - len(items))
             items += self._tower_lap(want - len(items))

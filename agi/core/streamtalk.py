@@ -56,13 +56,28 @@ StreamTalk._ask (фраза -> номера контекста предложе�
 (фраза, жадкий текст -> [(альтернатива, число заданных слов)]), StreamTalk._deliberate
 (фраза, предложение -> лучшее по оценке),
 (фраза -> альтернативные продолжения), StreamTalk.lines (числа для «статуса»).
+
+Этап 521 — ПОЛИТИКА ГОЛОСА (agi/core/voicepolicy.py): кто отвечает — учитель или
+обучаемая модель — решает не запрет «говори лишь при доказанном превосходстве», а
+оценка обучения с подкреплением (agi/stream/bandit.py): у трёх рук («учитель», «по
+исходу», «башня») считаются попытки и удачи; оценка голоса = среднее пары (точная
+оценка исходов или сглаженная доля удач руки) + бонус руки за редкость попытки.
+Кандидат ученика допускается лишь при доказательствах: пара «фраза + ответ» судима
+исходами ТОЧНО, либо ответ учителя на этой фразе судим неудачей ниже его обычной
+доли удач (терять нечего); незнакомый ответ на незнакомой фразе не звучит (урок
+золота: счёт без опыта пары откатывается на короткий контекст и чужой ответ
+получает высокую уверенность). Награда руки — исход оборота, в котором она звучала
+(arm в shown/arrive/_note); повтор журнала прошлых встреч рук не знает — в бандит
+не пишется. Числа рук живут между встречами (store/restore, файл stream.voice.json).
 """
 from __future__ import annotations
 
+import json
 from typing import Dict, List, Optional, Tuple
 
 from . import apprentice, outcomejudge, streammind
 from .streamplay import digest
+from ..stream.bandit import Bandit
 from ..stream.journal import turns_of
 from ..stream.tokens import END_ID, EVENT_ID
 
@@ -73,6 +88,9 @@ ALT_MAX, ALT_SHARE = 4, 0.25  # этап 516: обдумывание — до AL
 ALT_DEPTH = 2          # на какой глубине жадного пути ищутся альтернативы (первое и второе слово)
 JUDGED_MAX = 4000     # потолок памяти «эту пару уже судила реакция» (свежее вытесняет старшее)
 REASON = "по исходу оборотов"
+ARM_TEACHER, ARM_OUTCOME, ARM_TOWER = 0, 1, 2   # этап 521: руки политики голоса — кто звучал в обороте
+ARMS = ("учитель", "по исходу", "башня")       # их имена (первая в списке выигрывает ничьи — учитель)
+VOICE_FILE = "stream.voice.json"               # файл чисел рук между встречами
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError, MemoryError)
 
 Proposal = Tuple[List[str], List[float], bool]
@@ -87,6 +105,12 @@ def _norm(text: str) -> str:
 def pair_key(phrase: str, reply: str) -> str:
     """Ключ пары «фраза + ответ» — точный адрес оценки пары в записи Потока."""
     return digest(_norm(phrase) + " | " + _norm(reply), "p")
+
+
+def _rate(arms, group) -> str:
+    """Доля удач группы рук (одной или двух) строкой «NN %» или «—» без проб — мера развития модели."""
+    tries = sum(arms.tries[arm] for arm in group)
+    return "{:.0%}".format(sum(arms.wins[arm] for arm in group) / tries) if tries else "—"
 
 
 def _head(phrase: str, outcome: str) -> str:
@@ -111,6 +135,9 @@ class StreamTalk:
         self.reasked = False  # прошлый оборот: УВЕРЕННЫЙ ответ не помог — человек переспросил (зона)
         self.alt_made = 0     # этап 516: альтернативных продолжений рождено обдумыванием
         self.alt_valued = 0   # из них судья исхода оценил
+        self.arms = Bandit(ARMS)   # этап 521: политика голоса — попытки и удачи рук («учитель», «по исходу», «башня»)
+        self.arm = ARM_TEACHER      # рука, которая звучит в обороте, что собирается (меняют голоса; умолчание — учитель)
+        self.explored = 0          # этап 521: сколько раз звучала рука ученика по решению бандита (а не правилу превосходства)
 
     def arrive(self, phrase: str, corrected: bool = False) -> Optional[str]:
         """Реплика пришла: закрыть ждущий оборот её исходом -> «удачен» / «неудачен» / None.
@@ -121,14 +148,15 @@ class StreamTalk:
         отрицания: учитель исхода, как ветви — учителя ответа).
         """
         waiting, self.waiting = self.waiting, None
+        self.arm = ARM_TEACHER   # этап 521: новый оборот начинается с учителя; голоса меняют руку, отвечая
         if waiting is None:
             return None
-        asked, shown, unanswered = waiting
+        asked, shown, unanswered, arm = waiting
         repeated = _norm(asked) == _norm(phrase)
         self.reasked = repeated and not unanswered   # уверенный ответ не помог — фраза становится зоной
         outcome = BAD if unanswered or corrected or repeated else GOOD
         try:
-            self._note(asked, shown, phrase, outcome)
+            self._note(asked, shown, phrase, outcome, arm)
         except NUMERIC:
             return None
         return outcome
@@ -136,10 +164,11 @@ class StreamTalk:
     def shown(self, phrase: str, reply: str, unanswered: bool = False) -> None:
         """Ответ оборота показан человеку: оборот ждёт реакции (пустой ответ не ждёт).
 
-        unanswered — учитель сам не ответил («не знаю»): такой оборот судится
-        «неудачен» при любой реакции человека — неответ не помог в любом случае.
+        unanswered — показанный ответ был «не знаю»: такой оборот судится «неудачен»
+        при любой реакции человека — неответ не помог в любом случае. Этап 521: с
+        рукой звучавшего голоса (по умолчанию — учитель).
         """
-        self.waiting = (phrase, reply, unanswered) if apprentice.words(reply) else None
+        self.waiting = (phrase, reply, unanswered, self.arm) if apprentice.words(reply) else None
 
     def propose(self, phrase: str) -> Optional[Proposal]:
         """Предложение модели при условии «оборот удачен»: (слова, вероятности, был конец) / None.
@@ -205,6 +234,11 @@ class StreamTalk:
         """Оценка пары «фраза + ответ» (0..1) или None — кирпичик _value без флага точности."""
         return self._value(phrase, reply)[0]
 
+    def exact(self, phrase: str, reply: str) -> Tuple[Optional[float], bool]:
+        """Оценка пары и флаг ТОЧНОСТИ (этап 521: политике голоса нужно только точное суждение;
+        имя judged занято словарём «пара судима реакцией»)."""
+        return self._value(phrase, reply)
+
     def _value(self, phrase: str, reply: str) -> Tuple[Optional[float], bool]:
         """Оценка пары «фраза + ответ»: (0..1 или None, точная ли).
 
@@ -257,6 +291,7 @@ class StreamTalk:
         if theirs is not None and mine < theirs + MARGIN:
             return None   # учитель оценён (точно или по хвосту) и лучше — звучит он
         self.spoke += 1
+        self.arm = ARM_OUTCOME   # этап 521: звучала рука «по исходу»
         sure = sum(probs) / len(probs)
         return (text[:1].upper() + text[1:],
                 "{} (ответ, после которого не переспрашивали; уверенность {:.0%}; "
@@ -313,15 +348,27 @@ class StreamTalk:
         if not (self.good or self.bad):
             return []
         share = self.spoke / (self.good + self.bad)
-        return ["Поток в диалоге: оборотов судимо {} (удачных {}, неудачных {}); "
-                "ответов предложено {} из {}, прозвучало {} ({:.0%} судимых); "
-                "обдумано альтернатив {} (судья исхода оценил {}).".format(
-                    self.good + self.bad, self.good, self.bad,
-                    self.offered, self.asked, self.spoke, share,
-                    self.alt_made, self.alt_valued)]
+        lines = ["Поток в диалоге: оборотов судимо {} (удачных {}, неудачных {}); "
+                 "ответов предложено {} из {}, прозвучало {} ({:.0%} судимых); "
+                 "обдумано альтернатив {} (судья исхода оценил {}).".format(
+                     self.good + self.bad, self.good, self.bad,
+                     self.offered, self.asked, self.spoke, share,
+                     self.alt_made, self.alt_valued)]
+        if self.arms.total:
+            lines.append("Политика голоса: {}; голос модели {:.0%} судимых оборотов (удачи {} против "
+                         "учителя {}); проб политикой {}.".format(
+                             self.arms.line(),
+                             self.arms.share(ARM_OUTCOME) + self.arms.share(ARM_TOWER),
+                             _rate(self.arms, (ARM_OUTCOME, ARM_TOWER)), _rate(self.arms, (ARM_TEACHER,)),
+                             self.explored))
+        return lines
 
-    def _note(self, asked: str, shown: str, reaction: str, outcome: str) -> None:
-        """Записать закрытый оборот в Поток: действие, оценка с ключом и оценка без ключа (этап 516); счёт исходов."""
+    def _note(self, asked: str, shown: str, reaction: str, outcome: str, arm: Optional[int] = None) -> None:
+        """Записать закрытый оборот в Поток: действие, оценка с ключом и оценка без ключа (этап 516); счёт исходов.
+        arm (этап 521) — рука, звучавшая в обороте: её удача/неудача входит в бандит политики голоса;
+        None — оборот из журнала прошлой встречи, руку не знает, бандит не трогает."""
+        if arm is not None:
+            self.arms.note(arm, outcome == GOOD)
         self.stream.event_parts([
             "{} {} {}".format(_head(asked, outcome), ANSWER, shown),
             "{} {}".format(REACT, reaction)])
@@ -338,3 +385,24 @@ class StreamTalk:
         self.judged[pair_key(asked, shown)] = True
         if len(self.judged) > JUDGED_MAX:
             del self.judged[next(iter(self.judged))]
+
+    def store(self) -> None:
+        """Записать числа рук политики голоса (этап 521) в файл папки данных; авария диска не рвёт прощание."""
+        if self.stream.folder is None:
+            return
+        try:
+            (self.stream.folder / VOICE_FILE).write_text(
+                json.dumps(self.arms.to_json(), ensure_ascii=False), encoding="utf-8")
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def restore(self) -> bool:
+        """Прочитать числа рук из файла (старт встречи) -> было ли что читать; нет файла или чужой состав рук — ложь."""
+        if self.stream.folder is None:
+            return False
+        try:
+            self.arms = Bandit.from_json(json.loads((self.stream.folder / VOICE_FILE).read_text(encoding="utf-8")),
+                                        ARMS)
+        except (OSError, TypeError, ValueError, KeyError):
+            return False
+        return True

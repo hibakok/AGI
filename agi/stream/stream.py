@@ -131,6 +131,7 @@ class Stream(PersistMixin, ViewLines, Senses, BindMix):
         self.talk.add(ids)   # этап 517: оборот — в память разговора (контекст голоса модели)
         self._remember_episodes(user_text, agent_text)   # быстрая память: один раз услышал — помню
         self._assoc_turn(ids, school=False)   # взгляд связки: связи из живой пары
+        self._tower_live(ids)   # этап 521: оборот — первым в круг учёбы Башни (живой опыт не ждёт курсора)
         return self._hear(ids, every=1)
 
     def school(self, user_text: str, agent_text: str) -> None:

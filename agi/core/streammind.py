@@ -130,6 +130,7 @@ def startup(state, skip=frozenset()) -> int:
                else CONSOLIDATE_SECONDS)
     stream = state.stream
     lines = state.journal.lines()
+    state.streamtalk.restore()   # этап 521: числа рук политики голоса прошлых встреч (журнал рук не знает)
     try:   # этап 514: исходы оборотов прошлых встреч — в Поток (один раз; отметка — в статистике Потока)
         state.streamtalk.replay(lines, skip)
     except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError):
@@ -165,9 +166,11 @@ def background_pause(state) -> None:
 
 
 def farewell(state) -> None:
-    """Прощание: искатель остановлен, фоновая учёба завершена, модель записывается на диск."""
+    """Прощание: искатель остановлен, фоновая учёба завершена, модель записывается на диск;
+    этап 521 — числа рук политики голоса тоже (streamtalk.store)."""
     state.seeker.stop()
     state.stream.background.stop()
+    state.streamtalk.store()
     state.stream.talk_lines = len(state.journal.lines())   # этап 514: исходы живой встречи уже в Потоке
     state.stream.flush()
 
