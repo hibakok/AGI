@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Хранение счёта: память модели на диске и обратно (свой двоичный формат).
 
-Файл data/stream.count: заголовок (порядок, альфа), затем по уровням
+Файл data/stream.count: заголовок (порядок, альфа, правило kn — формат AGNICNT2;
+прежний AGNICNT1 читается как прежнее правило), затем по уровням
 0..L — узлы: хэш контекста (8 байт), счёт (4), число продолжений (2)
 и продолжения (номер 4 байта, счёт 4 байта). Всё сжато zlib стандартной
 библиотеки. Формат свой: одна запись — один узел, чтение — один проход.
@@ -22,8 +23,10 @@ from typing import Optional
 from .counter import Counter
 
 NAME = "stream.count"
-MAGIC = b"AGNICNT1"
+MAGIC = b"AGNICNT1"          # прежний формат: правило — действующее (счётчики те же)
+MAGIC2 = b"AGNICNT2"         # этап 503: добавлен байт правила (kn)
 HEAD = struct.Struct("<8sBd")
+HEAD2 = struct.Struct("<8sBdB")
 NODE = struct.Struct("<QIH")
 KID = struct.Struct("<II")
 COUNT = struct.Struct("<I")
@@ -32,7 +35,7 @@ COUNT = struct.Struct("<I")
 def dumps(model: Counter) -> bytes:
     """Счёт -> сжатые байты."""
     buf = bytearray()
-    buf += HEAD.pack(MAGIC, model.order, model.alpha)
+    buf += HEAD2.pack(MAGIC2, model.order, model.alpha, int(bool(model.kn)))
     for level in range(model.order + 1):
         kids = model.kids[level]
         buf += COUNT.pack(len(model.total[level]))
@@ -48,11 +51,19 @@ def loads(data: bytes) -> Optional[Counter]:
     """Байты -> счёт; чужой или битой файл — None."""
     try:
         raw = zlib.decompress(data)
-        magic, order, alpha = HEAD.unpack_from(raw, 0)
-        if magic != MAGIC or not 0 <= order <= 16:
+        magic = raw[:8]
+        if magic == MAGIC2:
+            _m, order, alpha, kn = HEAD2.unpack_from(raw, 0)
+            at = HEAD2.size
+        elif magic == MAGIC:
+            _m, order, alpha = HEAD.unpack_from(raw, 0)
+            kn = 1          # старый файл: правило действующее (этап 503)
+            at = HEAD.size
+        else:
             return None
-        model = Counter(order, alpha)
-        at = HEAD.size
+        if not 0 <= order <= 16:
+            return None
+        model = Counter(order, alpha, kn=bool(kn))
         for level in range(order + 1):
             (count,) = COUNT.unpack_from(raw, at)
             at += COUNT.size
@@ -67,6 +78,7 @@ def loads(data: bytes) -> Optional[Counter]:
                     kid[s] = k
                 total[c] = n
                 kids[c] = kid
+        model.refit()   # скидки уровней — по прочитанным узлам (этап 503)
         return model
     except (struct.error, zlib.error, ValueError):
         return None

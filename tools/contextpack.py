@@ -78,13 +78,11 @@ def main() -> None:
     # Живая часть планов — самая старшая по номеру (коррекция курса
     # 254: главный фронт переехал из части 11 в часть 15; читаем
     # свежайшую, чтобы срез всегда показывал живой фронт).
-    parts = sorted((ROOT / "docs" / "части").glob(
-        "Глобальные_планы_*.md"),
-        key=lambda p: int(re.search(r"_(\d+)\.md$", p.name).group(1)))
-    plans = _head(parts[-1], 60) if parts else ""
+    # Сессия 292: план живёт одним файлом в корне (частей больше нет).
+    living = ROOT / "Глобальные планы.md"
+    plans = _head(living, 45) if living.is_file() else ""
     print()
-    print("ФРОНТЫ УРОВНЯ 10 (часть {}, срез):".format(
-        parts[-1].stem.rsplit("_", 1)[-1] if parts else "?"))
+    print("ФРОНТЫ УРОВНЯ 10 (Глобальные планы.md, срез):")
     print("  " + (plans or "не найдено")[:900])
     drafts = _head(ROOT / "Наработки" / "README.md", 30)
     print()
