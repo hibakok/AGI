@@ -232,8 +232,8 @@ def run_all() -> None:
     check_background()
     failed = RESULTS.count(False)
     print("stage497_check: " + ("все проверки пройдены" if not failed else "FAIL %d из %d" % (failed, len(RESULTS))))
-    sys.exit(1 if failed else 0)
+    return 1 if failed else 0   # код выхода отдаёт __main__ (stagerun/CI звали run_all и видели «упал: SystemExit»)
 
 
 if __name__ == "__main__":
-    run_all()
+    sys.exit(run_all())

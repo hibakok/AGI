@@ -30,7 +30,7 @@ from array import array
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agi.stream.motor.ref import zeros  # noqa: E402
+from agi.stream.motor.ref import zero, zeros  # noqa: E402
 from agi.stream.transformer import Tower  # noqa: E402
 from agi.stream.transformer import store as tstorage  # noqa: E402
 from agi.stream.transformer.config import TOWER_TINY, TowerConfig  # noqa: E402
@@ -75,7 +75,7 @@ def check_decay_matrices() -> None:
     tw.loss(ids)
     tw.backward()
     for name in tw.g:
-        tw.g[name][:] = tw._zg[name]
+        zero(tw.g[name])
     tw.dE[:] = zeros(len(tw.dE))
     keep = 1.0 - tw.cfg.lr * tw.cfg.decay          # шаг 1, разгон 1: sched = lr
     for name in ("0.Wq", "0.W1", "E", "P", "U", "0.G1", "Gf"):

@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from array import array
 
-from ..motor.ref import zeros
+from ..motor.ref import zero, zeros
 from .view import PADROW, View
 
 
@@ -34,9 +34,9 @@ class TowerBackward:
         """Градиенты потери последнего loss(ids) по всем весам (в словарь g)."""
         cfg, d, dff, H, T, rows = self.cfg, self.cfg.d, self.cfg.dff, self.cfg.heads, self.T, self.rows
         p, g = self.p, self.g
-        for name in g:
-            g[name][:] = self._zg[name]
-        self.dXF[:] = self._zb["dXF"]
+        for name in g:                                        # этап 511: обнуление на месте (memset) — без шаблонов нулей в памяти
+            zero(g[name])
+        zero(self.dXF)
         for t in range(T):                                   # потеря — среднее по позициям: источник градиента делится на T
             self._mulv(View(self.PROB, t * rows), self.live, 1.0 / T)
         self._rmv_u(p["U"], self.PROB, self.dXF, rows, T)
@@ -46,8 +46,8 @@ class TowerBackward:
         for l in reversed(range(cfg.layers)):
             XN, XN2, Q, OUT, KVC, PW, Fr = (self.XN[l], self.XN2[l], self.Q[l], self.OUT[l], self.KVC[l], self.PW[l], self.Fr[l])
             for name in ("dF", "dOUT", "dXN", "dXN2"):            # временные градиенты блока — заново на каждый слой
-                getattr(self, name)[:] = self._zb[name]
-            self.dKVC[:] = self._zkvc
+                zero(getattr(self, name))
+            zero(self.dKVC)
             self._rk_f(g[f"{l}.W2"], self.dX, Fr, d, T)
             self._rmv_f(p[f"{l}.W2"], self.dX, self.dF, d, T)
             self._relu_mask(self.dF, Fr, T * dff)
@@ -130,7 +130,7 @@ class TowerBackward:
             self._acc = {name: zeros(len(v) // 3) for name, v in self.p.items()}
         acc, d = self._acc, self.cfg.d
         for name in acc:
-            acc[name][:] = self._zg[name]
+            zero(acc[name])
         tot = 0.0
         for ids in windows:
             tot += self.loss(ids)

@@ -47,6 +47,7 @@ from ..motor.net import _random
 from ..motor.ref import zeros
 from .backward import TowerBackward
 from .config import TowerConfig
+from .decode import TowerDecode
 from .view import PADROW, View
 
 
@@ -92,7 +93,7 @@ def probe_scale(attn, k, d: int, heads: int, scale: float, s: array) -> float:
     return factor
 
 
-class Tower(TowerBackward):
+class Tower(TowerDecode, TowerBackward):   # этап 511: позиция поверх кэша ключей — примесь decode
     """Глубокий Поток: предсказание следующего токена стеком блоков. rows — строк словаря (последние 4 — набивка)."""
 
     def __init__(self, rows: int, cfg: TowerConfig = TowerConfig(),
@@ -121,7 +122,6 @@ class Tower(TowerBackward):
             p[f"{l}.G2"] = array("f", [1.0] * d) + zeros(2 * d)
         p["Gf"] = array("f", [1.0] * d) + zeros(2 * d)
         self.g = {name: zeros(len(v) // 3) for name, v in p.items()}      # градиенты (плотные, без моментов)
-        self._zg = {name: zeros(len(v) // 3) for name, v in p.items()}
         self.set_priors(priors or [])
         self.t, self.T, self.last_loss = 0, 0, 0.0
         self.ids = array("q")
@@ -145,7 +145,7 @@ class Tower(TowerBackward):
         self._rk_d, self._rk_f, self._rk_u = k.block_rank1(d), k.block_rank1(dff), k.block_rank1(d + 4)
         self._norm, self._norm_f = k.rmsnorm(d, d, d), k.rmsnorm(d, d, d + 4)
         self._nbwd, self._nbwd_f = k.rmsnorm_bwd(d, d, d), k.rmsnorm_bwd(d, d, d + 4)
-        self._attn = attnk.build(k, d, cfg.heads, cfg.ctx + PADROW, self.scale, slopes_of(cfg.heads),
+        self._attn = attnk.build(k, d, cfg.heads, cfg.ctx + PADROW, self.scale, list(cfg.slopes) if cfg.slopes else slopes_of(cfg.heads),   # этап 512: у выросшей Башни наклоны повторены
                                  4 * rows * d, 8 * rows * d)
         self._expsum, self._maxv, self._mulv, self._addv = k.expsum(), k.maxv(), k.mulv(), k.addv()
         self._relu, self._relu_mask = k.relu(), k.relu_mask()
@@ -163,7 +163,7 @@ class Tower(TowerBackward):
         self.XN, self.XN2, self.Q, self.OUT = ([zeros(n) for _ in range(L)] for _ in range(4))
         self.dQ, self.dOUT = zeros(n), zeros(n)
         self.KVC = [zeros((T + PADROW) * 2 * d) for _ in range(L)]
-        self.dKVC, self._zkvc = zeros((T + PADROW) * 2 * d), zeros((T + PADROW) * 2 * d)
+        self.dKVC = zeros((T + PADROW) * 2 * d)
         self.F, self.Fr, self.dF = zeros(T * dff), [zeros(T * dff) for _ in range(L)], zeros(T * dff)
         self.PW = [zeros(T * H * (T + PADROW)) for _ in range(L)]   # веса внимания: [запрос][голова][позиция окна]
         self.S = zeros(cfg.ctx + PADROW + 8)                        # черновик ядер окна
@@ -174,7 +174,6 @@ class Tower(TowerBackward):
         self.L, self.PROB, self.pos_loss = zeros(T * rows), zeros(T * rows), zeros(T)
         self.ones, self.zerod = array("f", [1.0] * T), zeros(d)
         self._views()                                     # виды ядра внимания для каждой позиции — один раз
-        self._zb = {name: zeros(len(getattr(self, name))) for name in ("dF", "dOUT", "dXN", "dXN2", "dXF")}
 
     def _views(self) -> None:
         """Виды (адреса со сдвигом) для ядра внимания каждой позиции окна — прямого и обратного хода.

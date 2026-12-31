@@ -19,7 +19,7 @@ from array import array
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from agi.stream.motor.ref import zeros                       # noqa: E402  (нули для буферов)
+from agi.stream.motor.ref import zero, zeros                       # noqa: E402  (нули для буферов)
 from agi.stream.transformer import Tower                      # noqa: E402
 from agi.stream.transformer.config import TOWER_TINY, TowerConfig   # noqa: E402
 
@@ -76,7 +76,7 @@ def check_decay() -> None:
     plain.loss(ids)
     plain.backward()
     for name in plain.g:
-        plain.g[name][:] = plain._zg[name]
+        zero(plain.g[name])
     plain.dE[:] = zeros(len(plain.dE))
     before = list(plain.p["0.Wq"][:8])
     plain.apply(*plain._alpha())
@@ -86,7 +86,7 @@ def check_decay() -> None:
     tw.loss(ids)
     tw.backward()
     for name in tw.g:
-        tw.g[name][:] = tw._zg[name]
+        zero(tw.g[name])
     tw.dE[:] = zeros(len(tw.dE))
     w0, m0 = tw.p["0.Wq"][0], tw.p["0.Wq"][len(tw.g["0.Wq"])]
     tw.apply(*tw._alpha())
@@ -186,8 +186,8 @@ def run_all() -> None:
     check_pool()
     bad = RESULTS.count(False)
     print("stage499_check: {}".format("все проверки пройдены" if not bad else "FAIL {} из {}".format(bad, len(RESULTS))))
-    sys.exit(1 if bad else 0)
+    return 1 if bad else 0   # код выхода отдаёт __main__ (stagerun/CI звали run_all и видели «упал: SystemExit»)
 
 
 if __name__ == "__main__":
-    run_all()
+    sys.exit(run_all())

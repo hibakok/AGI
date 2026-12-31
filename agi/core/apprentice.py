@@ -191,9 +191,10 @@ def _turns(count: int) -> str:
 def status_line(state) -> str:
     """Честная строка «статуса»: сверено, дословно, по видам, что ведёт сам."""
     store = state.apprentice
-    voice = "башня говорила своим голосом {} раз".format(store.spoken) if store.spoken else ""
     total = store.totals()
-    if not total:
+    voice = "башня говорила своим голосом {} раз{}".format(
+        store.spoken, " ({:.0%} оборотов)".format(store.spoken / total) if total else "") if store.spoken else ""
+    if not total:                                   # этап 512: доля голосов Башни в оборотах — автоматическая мера «Переворота»
         return voice
     parts = ["{} {}/{}".format(kind, store.row(kind)["exact"],
                                store.row(kind)["totals"])

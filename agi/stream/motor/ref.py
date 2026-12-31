@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import ctypes
 import math
 import random
 from array import array
@@ -31,6 +32,13 @@ def rnd(n: int, lo: float = -1.0, hi: float = 1.0) -> array:
 
 def zeros(n: int) -> array:
     return array("f", bytes(4 * n))
+
+
+def zero(a: array) -> None:
+    """Обнулить массив на месте (memset стандартной библиотеки ctypes): вместо присваивания шаблона
+    нулей — того же размера, что сам массив (этап 511: у большой Башни шаблоны градиентов стоили
+    треть памяти весов)."""
+    ctypes.memset(a.buffer_info()[0], 0, a.buffer_info()[1] * a.itemsize)
 
 
 def close(a: array, b: array, tol: float = TOL) -> float:

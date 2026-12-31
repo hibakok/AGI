@@ -61,6 +61,7 @@ from typing import Dict, List, Optional, Tuple
 from . import towerpool
 from .subwords import SUB_BASE
 from .tokens import END_ID
+from .transformer.grow import grow
 from .transformer.speak import speak
 from .transformer import store as tstorage
 from .transformer import Tower
@@ -214,6 +215,7 @@ class TowerMix:
             if not self.background.tower_serving():   # этап 504: круг обслуживает своя нить; здесь — лишь если её нет (авария)
                 self._tower_pool_turn(pool)
             return
+        self._tower_grow()                                   # этап 512: рост и в одной нити — между шагами
         jobs, slots = self._tower_jobs(1, mix=True)
         if not jobs:
             return
@@ -258,9 +260,10 @@ class TowerMix:
         import threading
         if threading.current_thread() is not threading.main_thread():
             return
+        self._tower_grow()                                   # этап 512: жизнь перешла отметку — Башня выросла прежде работников
         workers = self.config.tower_workers
         if workers < 0:
-            workers = towerpool.auto_workers()
+            workers = towerpool.workers_for_ram(towerpool.auto_workers(), self.tower.rows, self.tower.cfg)   # этап 511: по памяти ПК
         if workers == 0:
             self._tower_pool_off = True
             return
@@ -383,6 +386,19 @@ class TowerMix:
         except OSError:
             pass
 
+    def _tower_grow(self) -> None:
+        """РОСТ БАШНИ (этап 512): жизнь (ttokens) перешла отметку config.tower_grow — Башня большего
+        размера, повторяющая выученное (transformer.grow: ширина, смешка и головы кратные, слои —
+        тождественные блоки, наклоны голов прежние, шум разбивает симметрию копий); правила обучения —
+        из настройки ступени, счётчик шагов продолжается. Звать без живого круга работников (при пробуждении
+        сна и в одной нити между шагами): работники рождаются уже под новый размер."""
+        for tokens, cfg in reversed(self.config.tower_grow):
+            if self.ttokens >= tokens and not tstorage.same_shape(cfg, self.tower.cfg):
+                with self._tlock:
+                    self.tower = grow(self.tower, cfg, seed=self.ttokens)
+                self.dirty = True
+                return
+
     def _tower_load(self) -> None:
         """Прочитать Башню; нет файла или другой размер сети — Башня остаётся новой. Правило обучения —
         действующее (этап 508): веса и моменты прежние, расписание и распад — из config.tower (смена
@@ -390,8 +406,10 @@ class TowerMix:
         try:
             if self.folder is not None:
                 loaded = tstorage.load(str(self.folder / "stream.tower"))
-                if loaded.rows == self.tower.rows and tstorage.same_shape(loaded.cfg, self.tower.cfg):
-                    loaded.cfg = self.tower.cfg
-                    self.tower = loaded
+                for cfg in [self.config.tower] + [c for _, c in self.config.tower_grow]:   # этап 512: рождение или ступень роста
+                    if loaded.rows == self.tower.rows and tstorage.same_shape(loaded.cfg, cfg):
+                        loaded.cfg = cfg._replace(slopes=tuple(loaded.cfg.slopes))
+                        self.tower = loaded
+                        break
         except (OSError, ValueError):
             pass

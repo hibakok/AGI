@@ -21,7 +21,7 @@ from typing import NamedTuple
 from .deep.config import DEEP_TINY, DeepConfig
 from .motor.attn import ATTN_TINY, AttnConfig
 from .motor.net import MOTOR_TINY, MotorConfig
-from .transformer.config import TOWER_LIVE, TOWER_TINY, TowerConfig
+from .transformer.config import TOWER_GROW, TOWER_LIVE, TOWER_TINY, TowerConfig
 
 
 class NeuroConfig(NamedTuple):
@@ -79,7 +79,8 @@ class Config(NamedTuple):
     motor: MotorConfig = MotorConfig()   # взгляд «мотор»: сеть на машинном коде (этап 494)
     attn: AttnConfig = AttnConfig()      # взгляд «внимание»: внимание по окну 64 на Моторе (этап 495)
     tower: TowerConfig = TOWER_LIVE   # взгляд «башня»: Глубокий Поток, декодер-трансформер (этап 499)
-    tower_workers: int = -1 # многоядерный сон башни (этап 499): -1 — по числу ядер (все, кроме одного), 0 — одна нить, k — k процессов
+    tower_grow: tuple = TOWER_GROW   # рост Башни (этап 512): (токены жизни, размер) — ступени, в которые Башня вырастает, сохраняя выученное
+    tower_workers: int = -1 # многоядерный сон башни (этап 499): -1 — по числу ядер (все, кроме одного) и по памяти ПК (этап 511), 0 — одна нить, k — k процессов
     tower_rehearse_tokens: int = 16_000_000   # бюджет резервуара репетиции БАШНИ в токенах (~64 МБ ОЗУ; этап 501): пожизненный опыт главного двигателя
     attn_workers: int = -1   # многоядерный сон Внимания (этап 497): -1 — по числу ядер (все, кроме одного), 0 — сон в одной нити, k — k процессов-работников
     pieces_max: int = 2000   # открытый словарь (этап 509): потолок выученных слияний подслов (строки Башни: слова + база + столько)
@@ -91,4 +92,4 @@ TINY = Config(d=16, dff=32, layers=1, heads=2, window=32, vocab_max=2000,
               negatives=8, order=4, nodes=20000,
               w_nodes=30000, w_bits=6, m_clusters=16, rehearse_tokens=40000, w_every=64,
               deep=DEEP_TINY, neuro=NEURO_TINY, motor=MOTOR_TINY, attn=ATTN_TINY,
-              attn_workers=0, tower=TOWER_TINY, tower_workers=0, tower_rehearse_tokens=40000, pieces_max=200)
+              attn_workers=0, tower=TOWER_TINY, tower_workers=0, tower_grow=(), tower_rehearse_tokens=40000, pieces_max=200)

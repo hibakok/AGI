@@ -36,6 +36,43 @@ POOL_TOKENS = 10240     # токенов на работника за круг (
 WORKERS_MAX = 8         # больше восьми копий башни среднему ПК не нужно
 ROUND_SECONDS = 900.0   # круг дольше — работник завис: его результат больше не ждут
 CLOSE_SECONDS = 5.0     # сколько ждать выхода работников при прощании
+RAM_BUDGET = 2_500_000_000   # байты на все копии Башни (главная + работники; этап 511): больше — ПК с 8 ГБ начинает менять память на диск
+RAM_SHARE = 0.4              # и не больше этой доли оперативной памяти ПК
+
+
+def total_ram() -> int:
+    """Оперативная память ПК в байтах (0 — неизвестна): Linux — sysconf, Windows — GlobalMemoryStatusEx."""
+    try:
+        if sys.platform.startswith("win32"):
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
+                    (n, ctypes.c_uint64) for n in ("total", "avail", "ptotal", "pavail", "vtotal", "vavail", "ext")]
+
+            st = _Status()
+            st.length = ctypes.sizeof(_Status)
+            return int(st.total) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)) else 0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        return 0
+
+
+def tower_bytes(rows: int, cfg) -> int:
+    """Память одной копии Башни в байтах: веса с моментами Адама (3 числа на вес) и плотные
+    градиенты (1) — по размерам сети; буферы окна малы и не считаются."""
+    d, dff, L, T = cfg.d, cfg.dff, cfg.layers, cfg.ctx
+    n = rows * d + T * d + rows * (d + 4) + L * (4 * d * d + 2 * d * dff + 3 * d)
+    return 16 * n
+
+
+def workers_for_ram(workers: int, rows: int, cfg, budget: int | None = None) -> int:
+    """Не больше работников, чем копий Башни помещается в бюджет памяти, кроме главной копии
+    (минимум один). Бюджет — меньшее из RAM_BUDGET и доли RAM_SHARE памяти ПК (0 — неизвестна)."""
+    one = tower_bytes(rows, cfg)
+    ram = total_ram()
+    room = RAM_BUDGET if budget is not None else min(RAM_BUDGET, int(ram * RAM_SHARE) if ram else RAM_BUDGET)
+    return max(1, min(workers, int((budget if budget is not None else room) // one) - 1))
 
 
 def auto_workers() -> int:
@@ -223,4 +260,5 @@ class TowerPool:
         self._dead = [True] * self.workers
 
 
-__all__ = ["TowerPool", "auto_workers", "mean_into", "POOL_TOKENS", "WORKERS_MAX"]
+__all__ = ["TowerPool", "auto_workers", "mean_into", "POOL_TOKENS", "WORKERS_MAX", "tower_bytes", "workers_for_ram",
+           "total_ram", "RAM_BUDGET", "RAM_SHARE"]
