@@ -31,7 +31,8 @@ class PersistMixin:
         """Числа состояния для файла (версия профиля, опыт, время, обрезка)."""
         return {"profile": PROFILE, "tokens": self.tokens, "wlearned": self.wlearned, "steps": self.steps,
                 "loss": self.loss, "seconds": self.seconds, "speed": self.speed,
-                "heard_lines": self.heard_lines, "background_steps": self.background_steps, "pruned": self.pruned}
+                "heard_lines": self.heard_lines, "talk_lines": self.talk_lines,
+                "background_steps": self.background_steps, "pruned": self.pruned}
 
     def save(self) -> None:
         """Записать модель в папку данных (словарь и статистика — json, счёт — свой формат)."""
@@ -151,5 +152,6 @@ class PersistMixin:
         self.seconds = float(stats.get("seconds", 0.0))
         self.speed = stats.get("speed")
         self.heard_lines = int(stats.get("heard_lines", 0))
+        self.talk_lines = int(stats.get("talk_lines", 0))   # строки журнала, чьи исходы уже повторены (этап 514)
         self.background_steps = int(stats.get("background_steps", 0))
         self.pruned = int(stats.get("pruned", 0))

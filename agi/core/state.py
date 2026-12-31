@@ -16,6 +16,7 @@ from ..perception.videolib import VideoLib
 from ..system import paths
 from ..stream import Stream, profile
 from .streamplay import StreamPlay
+from .streamtalk import StreamTalk
 from ..worlds.player import Player
 from .anaphora import SubjectThread
 from .bio import Bio
@@ -321,6 +322,7 @@ class AppState:
         # из попыток сама; улучшенные ходы переживают перезапуск).
         self.player = Player() if ram else Player(path=paths.play_path())
         self.player.adviser = StreamPlay(self.stream)   # этап 513: в мирах ходы предлагает обучаемая модель
+        self.streamtalk = StreamTalk(self.stream)   # этап 514: в диалоге реакция человека судит оборот — исход учит модель
         # Летопись роста: события научения «метка встречи, вид,
         # предмет» в data/bio.json (этап 108 docs/ROADMAP.md, ступень
         # R15 — шаг 1: автобиография без потолка выжимки — «чему ты

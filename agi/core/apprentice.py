@@ -58,6 +58,7 @@ SHOWN = 6           # сколько видов называет строка «
 TOWER_LIFE = 20_000    # токенов жизни Башни до первого собственного голоса (молодая молчит; этап 510)
 TOWER_TOKENS = 48      # потолок порождения Башни в токенах (слова и куски; этап 510)
 TOWER_REASON = "по предсказанию башни"   # начало причины собственного голоса
+EXPLORE_FLOOR = 0.35  # порог слов голоса Башни, когда ответ учителя только что НЕ помог (этап 514: контур пробует иначе)
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 Proposal = Tuple[List[str], List[float], bool]
@@ -108,39 +109,48 @@ def tower_propose(phrase: str, state) -> Optional[Proposal]:
     return stream.vocab.decode(ids), list(probs), bool(ended)
 
 
-def tower_voice(state, proposal: Optional[Proposal]) -> Optional[Tuple[str, str, str]]:
+def tower_voice(state, proposal: Optional[Proposal],
+                explore: bool = False) -> Optional[Tuple[str, str, str]]:
     """Собственный голос Башни: (текст, причина, уверенность) / None.
 
     Не None — предложение уверено (каждый токен после первого выше нижнего порога —
     та же валюта, что у ученика), закончено концом реплики и не вырождено; склад
     считает голос. Поток в этом обороте учится ответу учителя (консоль), не голосу.
+    explore (этап 514) — ответ учителя на эту фразу только что НЕ помог (человек
+    переспросил): порог слов ниже (EXPLORE_FLOOR) — контур действия пробует иначе,
+    а исход пробы запишется в Поток и станет опытом; причина честно называет пробу.
     """
     if proposal is None:
         return None
     tokens, probs, ended = proposal
-    if not ended or not tokens or not _plain(tokens) or not _sure(probs):
+    if not ended or not tokens or not _plain(tokens) or not _sure(probs, EXPLORE_FLOOR if explore else SURE_FLOOR):
         return None
     state.apprentice.spoke()
     text = streammind.speak(tokens)
     sure = sum(probs) / len(probs)
+    why = "пробую иначе: прошлый ответ не помог; " if explore else ""
     return (text[:1].upper() + text[1:],
-            "{} (уверенность {:.0%}; выучено из опыта — не факт)".format(TOWER_REASON, sure),
+            "{} ({}уверенность {:.0%}; выучено из опыта — не факт)".format(TOWER_REASON, why, sure),
             "скорее уверен" if sure >= streammind.SURE_PROB else "не уверен")
 
 
-def _sure(probs: List[float]) -> bool:
-    """Уверенно ли предложение: каждое слово выше нижнего порога (валюта ветви потока)
+def _sure(probs: List[float], floor: float = SURE_FLOOR) -> bool:
+    """Уверенно ли предложение: каждое слово выше порога floor (валюта ветви потока)
     — кроме ПЕРВОГО слова, если ответ длиннее одного слова: первое слово — выбор
     формы начала ответа после вопроса (с ним соперничают другие начала), а не
     знание; с порогом по нему «ведёт сам» гасло при верных ответах (сессия 292:
     школа 12/12 дословно, средняя p 0,81, первое слово 0,40)."""
     inner = probs[1:] if len(probs) > 1 else probs
-    return bool(probs) and min(inner) >= SURE_FLOOR
+    return bool(probs) and min(inner) >= floor
 
 
 def _plain(mine: List[str]) -> bool:
     """Не вырождено ли предложение (одно слово много раз подряд — не ответ)."""
     return not (len(mine) >= 3 and len(set(mine)) == 1)
+
+
+# Публичные имена кирпичиков уверенности: ими судит голос модели по исходу оборотов (streamtalk, этап 514).
+sure, plain = _sure, _plain
 
 
 def audit(state, kind: str, proposal: Optional[Proposal],

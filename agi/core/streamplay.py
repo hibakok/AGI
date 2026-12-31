@@ -46,6 +46,11 @@ WON, LOST = "победа", "проигрыш"     # слова исхода в 
 ASK, STEP, REPLY = "действие", "состояние", "ответ"   # слова-разделители записи
 
 
+def digest(text: str, prefix: str) -> str:
+    """Слово-ключ текста: префикс и восемь знаков crc32 — точный адрес внутри записи Потока."""
+    return "{}{:08x}".format(prefix, zlib.crc32(text.encode("utf-8")) & 0xFFFFFFFF)
+
+
 def key(state: str, won: bool) -> str:
     """Слово-ключ состояния с исходом: «w1a2b3c4d» у победы, «l…» у проигрыша.
 
@@ -55,8 +60,7 @@ def key(state: str, won: bool) -> str:
     Слова состояния остаются рядом: нейронные взгляды читают их и переносят
     опыт на похожие состояния (ключ этому не мешает).
     """
-    code = zlib.crc32(state.encode("utf-8")) & 0xFFFFFFFF
-    return "{}{:08x}".format("w" if won else "l", code)
+    return digest(state, "w" if won else "l")
 
 
 def step_text(state: str, action: str, answer: Optional[str],
@@ -87,8 +91,12 @@ class StreamPlay:
         self.spoke = 0     # сколько ходов предложила модель (принято игроком)
         self.games = 0     # партий записано в Поток
 
-    def move(self, state: str, tried: Sequence[str]) -> Optional[str]:
+    def move(self, state: str, tried: Sequence[str],
+             actions: Optional[Sequence[str]] = None, won: bool = True) -> Optional[str]:
         """Ход модели в состоянии: слово-действие или None (модель молчит).
+
+        won — условие исхода: True — «партия будет выиграна» (обычный ход); False —
+        «проиграна» — так проверка убеждается, что выбор идёт от исхода.
 
         Контекст — канал событий, условие «партия победа», состояние и его ключ,
         слово «действие»; Поток прогнозирует следующее слово. Принимается только
@@ -96,11 +104,11 @@ class StreamPlay:
         или ответившее «не могу»). Иначе None — ход делает рукописный игрок.
         """
         self.asked += 1
-        forecast = self.stream.forecast(self._context(state, True), max_len=1)
+        forecast = self.stream.forecast(self._context(state, won), max_len=1)
         if not forecast or not forecast[0]:
             return None
         word = self.stream.vocab.word_of(forecast[0][0])
-        if word in world.ACTIONS and word not in tried:
+        if word in tuple(actions or world.ACTIONS) and word not in tried:   # этап 515: ходы — от мира
             self.spoke += 1
             return word
         return None

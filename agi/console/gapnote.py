@@ -49,8 +49,13 @@ def learn_hint(state: AppState) -> str:
             "а список пробелов — «чему научиться».".format(total))
 
 
-def note_gap(text: str, reply: str, reason: str, state: AppState) -> str:
+def note_gap(text: str, reply: str, reason: str, state: AppState,
+             reasked: bool = False) -> str:
     """Запоминает фразу без ответа и дописывает подсказки самообучения.
+
+    reasked (этап 514) — фразу переспросили после УВЕРЕННОГО ответа (контур
+    диалога судит прошлый оборот «неудачен»): фраза становится зоной, а точная
+    подсказка повтора звучит и без запасного ответа учителя.
 
     Единый путь «фразы без ответа» (этап 11 + этап 16): счётчик,
     слепая зона (data/gaps.json — из таких фраз вырастает самообучение)
@@ -69,7 +74,7 @@ def note_gap(text: str, reply: str, reason: str, state: AppState) -> str:
     asked = state.gaps.note(text)
     hint = learn_hint(state)
     repeated = learn.repeated_hint(state, text, asked)
-    if repeated and mind.is_fallback(reason):
+    if repeated and (reasked or mind.is_fallback(reason)):
         hint = repeated
     if hint:
         return reply + "\n" + hint

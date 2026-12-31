@@ -142,7 +142,7 @@ def lessons(player: Player, layout: Layout = None) -> List[str]:
 
 
 def play_series(player: Player, layout: Layout = None,
-                 on_game=None) -> Tuple[int, Optional[int]]:
+                 on_game=None, game=None) -> Tuple[int, Optional[int]]:
     """Играет серию партий: (побед, лучший путь серии) — кирпичик серий.
 
     Серия без текста: живая просьба «поиграй» (series_report), проверки
@@ -163,7 +163,7 @@ def play_series(player: Player, layout: Layout = None,
     for index in range(player_module.SERIES):
         explore = index % player_module.EXPLORE_EVERY == 0
         won, score, moves = player.play_game(explore=explore,
-                                             layout=layout)
+                                             layout=layout, game=game)   # этап 515: иной мир — фабрикой
         player.note_game(moves, won, score, explore=explore)
         if on_game is not None:
             on_game(moves, won, score)
@@ -174,8 +174,8 @@ def play_series(player: Player, layout: Layout = None,
     return won_count, best
 
 
-def series_report(player: Player, layout: Layout = None,
-                  on_game=None) -> str:
+def series_report(player: Player, layout: Layout = None, game=None,
+                  on_game=None) -> str:   # game — фабрика иного мира (этап 515)
     """Серия партий с итогом и выводом: готовый текст (этапы 101–104).
 
     Общий кирпичик показа серии: SERIES партий (разведка — каждая
@@ -189,24 +189,26 @@ def series_report(player: Player, layout: Layout = None,
     состоятиями и действиями мира — опыт действия входит
     в пространство смысла; None — прежнее поведение.
     """
-    won_count, best = play_series(player, layout=layout, on_game=on_game)
+    won_count, best = play_series(player, layout=layout, on_game=on_game, game=game)
     from . import world as world_module
 
+    from . import duel
     game_layout = layout if layout is not None \
-        else world_module.POLYANA
+        else (duel.LAYOUT if game is not None else world_module.POLYANA)
     lines = ["Сыграла {} партий в мире-испытателе «{}»:".format(
         player_module.SERIES, game_layout.name)]
+    if game is not None:   # этап 515: мир с соперником — ничья — не поражение, сила соперника растёт учебной программой
+        lines.append("— соперник силы {} (учебная программа растит силу, пока я проигрываю).".format(duel.LEVEL))
     if won_count == 0:
         lines.append("— побед пока нет: ходы уходили впустую, "
                      "следующая серия будет осмотрительнее.")
     else:
         lines.append("— побед: {} из {}, лучший путь — {} ходов.".format(
             won_count, player_module.SERIES, best))
-    lines.extend(lessons(player, layout=layout))
-    from . import world as world_module
-
-    fresh = world_module.World(layout=layout)
-    concept = concepts.candidate_line(player, fresh=fresh)
-    if concept:
-        lines.append(concept)
+    if game is None:   # выводы из опыта и кандидат-концепция — язык мира-загадки (предметы и путь)
+        lines.extend(lessons(player, layout=layout))
+        fresh = world_module.World(layout=layout)
+        concept = concepts.candidate_line(player, fresh=fresh)
+        if concept:
+            lines.append(concept)
     return "\n".join(lines)

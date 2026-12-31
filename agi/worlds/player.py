@@ -58,6 +58,9 @@ MAX_STEPS = 40
 # (прецедент — MAX_KINDS у methodstats, MAX_FEED у feed).
 MAX_STATES = 500
 
+# Потолок памяти «не могу» между партиями (для миров с марковским состоянием, этап 515).
+BLOCKED_MAX = 2000
+
 # Партий в одной серии (одна реплика «поиграй»): потолок честен —
 # серия из 12 партий на поляне 4×4 идёт мгновенно на среднем ПК,
 # а опыта серии хватает на настоящий шаг научения.
@@ -87,6 +90,7 @@ class Player:
         self.game = None              # Optional[world.World]
         self.adviser = None           # советник-Поток (core/streamplay.py, этап 513): предлагает ход первым и учится на исходе
         self.world_name = "поляна"     # мир последней партии — записывается в Поток
+        self.actions = world.ACTIONS   # ходы мира (этап 515: мир с соперником приносит свои)
         self.last_answers: List[str] = []   # ответы мира на ходы последней сыгранной партии
         self.game_moves: List[Tuple[str, str]] = []
         # Улучшенный опыт: «состояние -> действие» — что вело к победе.
@@ -122,19 +126,19 @@ class Player:
         состояние не должно остановить партию).
         """
         if self.adviser is not None:   # этап 513: обучаемая модель предлагает ход первой
-            move = self.adviser.move(state, tried)
+            move = self.adviser.move(state, tried, self.actions)
             if move is not None:
                 return move
         good = self._good.get(state)
         if good is not None and good not in tried:
             return good
-        for action in world.ACTIONS:
+        for action in self.actions:
             if action not in tried and not self._is_bad(state, action):
                 return action
-        for action in world.ACTIONS:
+        for action in self.actions:
             if action not in tried:
                 return action
-        return world.ACTIONS[0]
+        return self.actions[0]
 
     def _deviation(self, state: str, tried: List[str]) -> Optional[str]:
         """Уклонение разведки от лучшего пути: первое непробованное альтернативное действие / None (этап 105).
@@ -155,7 +159,7 @@ class Player:
         if good is None:
             return None  # уклоняться не от чего: путь не заведён
         counts = self._tries.setdefault(state, {})
-        for action in world.ACTIONS:
+        for action in self.actions:
             if action in tried or action == good:
                 continue
             if self._is_bad(state, action):
@@ -167,7 +171,7 @@ class Player:
 
     def _has_other(self, state: str, good: str) -> bool:
         """Есть ли в состоянии действие, кроме улучшенного и отвергнутых."""
-        for action in world.ACTIONS:
+        for action in self.actions:
             if action != good and not self._is_bad(state, action):
                 return True
         return False
@@ -224,7 +228,7 @@ class Player:
     # ---- ход партии ----
 
     def play_game(self, explore: bool = False,
-                  layout: Optional["world.Layout"] = None
+                  layout: Optional["world.Layout"] = None, game=None
                   ) -> Tuple[bool, int, List[Tuple[str, str]]]:
         """Сыграть партию целиком: (победа, ходов, опыт партии).
 
@@ -248,11 +252,12 @@ class Player:
         в край раз за разом (опыт между партиями не пишется: «не
         могу» — свойство состояния, а не вина действия).
         """
-        game = world.World(layout=layout)
+        game = game() if game is not None else world.World(layout=layout)   # этап 515: фабрика иного мира
+        self.actions = tuple(game.actions()) if hasattr(game, "actions") else world.ACTIONS
         moves: List[Tuple[str, str]] = []
         answers: List[str] = []   # ответы мира — для записи партии в Поток (этап 513)
         deviated = False  # уклонение разведки — одно на партию
-        while not game.finished() and game.steps < MAX_STEPS:
+        while not game.finished() and len(moves) < MAX_STEPS:
             state = game.state()
             tried = [action for one_state, action in moves
                      if one_state == state]
@@ -271,8 +276,9 @@ class Player:
                 blocked = self._blocked.setdefault(state, [])
                 if action not in blocked:
                     blocked.append(action)
-        won = game.finished()
-        self._blocked = {}  # память «не могу» живёт одну партию
+        won = game.won() if hasattr(game, "won") else game.finished()   # этап 515: ничья — не поражение
+        if not getattr(game, "stable", False) or len(self._blocked) > BLOCKED_MAX:
+            self._blocked = {}  # память «не могу» живёт одну партию (у миров со скрытым в состоянии содержимым — так и должно быть); этап 515: мир с марковским состоянием (stable) хранит её между партиями, потолок BLOCKED_MAX
         self.last_answers = answers
         self.world_name = game.layout.name
         return won, game.score(), moves
@@ -290,7 +296,7 @@ class Player:
     def _trim_bad(self, state: str) -> None:
         """Потолок отвергнутых в состоянии: все 5 действий отвергнуты —
         список очищается (безвыходное состояние начинается заново)."""
-        if len(self._bad.get(state, [])) >= len(world.ACTIONS):
+        if len(self._bad.get(state, [])) >= len(self.actions):
             self._bad[state] = []
 
     # ---- показ ----
@@ -356,7 +362,7 @@ class Player:
             for state, actions in bad.items():
                 if isinstance(actions, list):
                     self._bad[str(state)] = [str(one) for one in actions][
-                        :len(world.ACTIONS) * 2]
+                        :len(self.actions) * 2]
         if isinstance(games, int) and not isinstance(games, bool) \
                 and games >= 0:
             self.games = games
@@ -371,7 +377,7 @@ class Player:
         if self._path is None:
             return
         good = dict(list(self._good.items())[:MAX_STATES])
-        bad = {state: actions[:len(world.ACTIONS) * 2]
+        bad = {state: actions[:len(self.actions) * 2]
                for state, actions in self._bad.items()}
         data = {"улучшено": good, "отвергнуто": bad,
                 "партий": self.games, "лучший": self.best}

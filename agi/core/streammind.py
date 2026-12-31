@@ -100,6 +100,10 @@ def startup(state, skip=frozenset()) -> int:
                else CONSOLIDATE_SECONDS)
     stream = state.stream
     lines = state.journal.lines()
+    try:   # этап 514: исходы оборотов прошлых встреч — в Поток (один раз; отметка — в статистике Потока)
+        state.streamtalk.replay(lines, skip)
+    except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError):
+        pass
     if len(lines) <= stream.heard_lines:
         state.seeker.read_own(seeker.root())   # этап 487: новорождённая система читает себя
         return 0
@@ -130,6 +134,7 @@ def farewell(state) -> None:
     """Прощание: искатель остановлен, фоновая учёба завершена, модель записывается на диск."""
     state.seeker.stop()
     state.stream.background.stop()
+    state.stream.talk_lines = len(state.journal.lines())   # этап 514: исходы живой встречи уже в Потоке
     state.stream.flush()
 
 

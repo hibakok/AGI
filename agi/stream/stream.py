@@ -104,6 +104,7 @@ class Stream(PersistMixin, ViewLines):
         self.seconds = 0.0
         self.speed: Optional[float] = None   # токенов обучения в секунду
         self.heard_lines = 0            # строк журнала, уже перечитанных при стартах
+        self.talk_lines = 0             # строк журнала, чьи исходы оборотов уже в Потоке (этап 514)
         self.flow: List[int] = []       # последние токены (контекст порождения)
         self.history: List[int] = []    # последние токены опыта (корм «сна»)
         self.pruned = 0                 # узлов, срезанных обрезкой памяти
@@ -145,6 +146,17 @@ class Stream(PersistMixin, ViewLines):
     def event(self, text: str) -> None:
         """Событие чувств (картинка, звук, кадр) — словами с маркером `<с>`, как файл."""
         self._hear([EVENT_ID] + self.vocab.encode(text), every=0)
+
+    def event_parts(self, parts: List[str]) -> None:
+        """Событие из частей, после каждой — конец реплики `<к>` (этап 514).
+
+        Запись оборота диалога «действие <к> реакция <к>»: порождение после
+        первой части обрывается на её `<к>`, а продолжение остаётся опытом —
+        одна запись служит и выбору ответа, и предсказанию реакции человека."""
+        ids: List[int] = [EVENT_ID]
+        for part in parts:
+            ids += self.vocab.encode(part) + [END_ID]
+        self._hear(ids, every=0)
 
     def _hear(self, ids: List[int], every: int) -> Optional[float]:
         """Токены в поток: счёт; при every > 0 — замер потери каждого токена."""

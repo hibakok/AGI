@@ -222,6 +222,11 @@ def play_path() -> Path:
     return data_dir() / "play.json"
 
 
+def duel_path() -> Path:
+    """Файл силы соперника: data/duel.json (этап 515 — учебная программа переживает перезапуск)."""
+    return data_dir() / "duel.json"
+
+
 def field_path() -> Path:
     """Файл ассоциативного поля: data/field.json (этап 150)."""
     return data_dir() / "field.json"

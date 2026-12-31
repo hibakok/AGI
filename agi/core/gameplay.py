@@ -170,7 +170,7 @@ def _is_played_question(phrase: str) -> bool:
                for prefix in PLAYED_PREFIXES)
 
 
-def _series(state: AppState, layout=None) -> str:
+def _series(state: AppState, layout=None, game=None) -> str:
     """Серия партий в мире-испытателе: готовый ответ с итогом.
 
     Кирпичик просьбы «поиграй»: серия живёт в insights_game.
@@ -194,7 +194,7 @@ def _series(state: AppState, layout=None) -> str:
     from . import embedgame, gamemind
 
     reply = insights_game.series_report(
-        state.player, layout=layout,
+        state.player, layout=layout, game=game,
         on_game=lambda moves, _won, _score:
             embedgame.feed_game(state.embed, moves))
     note = gamemind.commit_text(gamemind.commit(state))
@@ -298,8 +298,11 @@ def reply(phrase: str, state: AppState) -> Optional[Tuple[str, str, str]]:
         # Этап 215: серия закрывает живую партию тем же свидетелем —
         # ни один прожитый взгляд не теряется.
         joint.drop_active(state.player, on_close=_witness(state))
-        layout = registry.mentioned(phrase)
-        return _series(state, layout=layout), \
+        game, layout = None, registry.mentioned(phrase)   # этап 515: «в крестики» — мир с соперником
+        if registry.duel_mentioned(phrase):
+            from ..worlds import duel
+            game, layout = duel.Game, None
+        return _series(state, layout=layout, game=game), \
             "серия партий в мире-испытателе", "уверен"
     # Обратный ход действия (этап 219, ревизия 23 разбора): «поработай
     # в мире» — партия, где ходы выбирает ДОГАДКА нейро-основы

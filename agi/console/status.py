@@ -33,7 +33,7 @@ from __future__ import annotations
 from typing import List
 
 from ..core import (absorb, absorbtwin, apprentice, filefeed, mount, reliability,
-                    router, triples)
+                    router, streamtalk, triples)
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
 from ..system import info
@@ -210,6 +210,7 @@ def cmd_status(args: str, state: AppState) -> str:
             ["— ученик (Поток): {}".format(apprentice.status_line(state))]
             if apprentice.status_line(state) else []
         ),
+        *["— {}".format(line) for line in state.streamtalk.lines()],   # этап 514: обороты, судимые реакцией
         # Этап 275 (столп «Поглощение порождением», шаг 1 — ДВОЙНИК
         # ВЕТВИ): тихая сверка порождения из нейро-основы с работой
         # ветвей — какие виды двойник воспроизводит дословно (нет —

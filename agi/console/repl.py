@@ -45,8 +45,8 @@ note_answer — самооценка надёжности): «статус» и 
 """
 from __future__ import annotations
 
-from ..core import (absorbtwin, answerkind, anaphora, apprentice, embedspeak,
-                    filefeed, forge_feed, mind, slowmap, streammind)
+from ..core import (absorbtwin, answerkind, anaphora, apprentice, disputesolve, embedspeak,
+                    filefeed, forge_feed, mind, slowmap, streammind, streamtalk)
 from ..core.state import AppState
 from . import branch_command, commands, learn, reader, remind, route, ui  # route — 288, branch_command — 291
 from .closing import close_gained  # гигиена этапа 288: закрытие — своя семья
@@ -209,23 +209,23 @@ def turn(text: str, state: AppState):
         # предметом разговора не живёт (нить остаётся на том, кто
         # представил класс), единичные местоимения пишутся как раньше.
         anaphora.note(text, state, resolved)
+        # Этап 514 (Поток действует в диалоге): реплика пришла — реакция человека
+        # закрывает прошлый оборот исходом (повтор = «неудачен») и пишет его в Поток
+        # ДО предложения ответа: повторная фраза уже знает, что прошлый ответ не помог.
+        state.streamtalk.arrive(text, disputesolve.denial(text) is not None)
+        reasked = state.streamtalk.reasked   # уверенный ответ не помог — фраза станет зоной
         # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
         proposal = slowmap.timed("ученик", state,
                                  lambda: apprentice.propose(text, state))
         tower = slowmap.timed("башня", state,   # этап 510: собственный голос Башни — предложение ДО учителя
                               lambda: apprentice.tower_propose(text, state))
+        acting = slowmap.timed("ответ по исходу", state,   # этап 514: ответ при условии «оборот удачен»
+                               lambda: state.streamtalk.propose(text))
         heard = None   # этап 510: ответ, которому учится Поток, если показан голос Башни (анти-самоэхо)
-        # Этап 233 (столп «Ученик мышления», ревизия 37 разбора):
-        # реплика пришла — ДО мышления читается ИСХОД прошлого
-        # ответа на неё: повтор фразы, чей прошлый ответ нёс догадку
-        # порождения, — сигнал «прошлый ответ не помог» (промах
-        # копится по ветвям, склад data/outcome.json; сигнал без
-        # ключевых слов: повтор — сам и есть сигнал). Повтор известен
-        # до построения ответа — догадка ЭТОГО оборота уже отступает.
-        # Выводы не трогает: их повтор — подтверждение (pending).
-        # Этап 258: повтор честен и для местоимений — обе реплики
-        # («он живёт в океане» и «кит живёт в океане») разрешаются
-        # одной фразой, повтор виден и через смену способа сказать.
+        # Этап 233: ДО мышления читается исход прошлого ответа рукописными ветвями:
+        # повтор фразы, чей ответ нёс догадку, — «не помогло» (склад outcome, без
+        # ключевых слов); выводы повтор не трогает. Этап 258: повтор честен и через
+        # местоимения («он» и «кит» — одна фраза).
         state.outcome.arrive(text)
         # ЭТАП 454 (живой корм кузницы): реплика ДО мышления читается
         # как ответ на ждущий вопрос прошлого оборота (провал вопроса-
@@ -335,11 +335,14 @@ def turn(text: str, state: AppState):
             reply, reason, confidence = own
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
-        # Этап 510 (голос Башни): уверенное, законченное и невырожденное
-        # предложение Башни показывается человеком вместо ответа учителя;
-        # поток в этом обороте учится ответу УЧИТЕЛЯ (анти-самоэхо).
+        # Этап 510: уверенное, законченное и невырожденное предложение Башни показывается
+        # вместо ответа учителя (поток учится ответу УЧИТЕЛЯ — анти-самоэхо).
+        # Этап 514: нет голоса Башни — звучит ответ модели по исходу оборотов.
         voice = slowmap.timed("голос башни", state,
-                              lambda: apprentice.tower_voice(state, tower))
+                              lambda: apprentice.tower_voice(state, tower, reasked))   # этап 514: на провале — проба
+        if voice is None:
+            voice = slowmap.timed("голос по исходу", state,
+                                  lambda: state.streamtalk.voice(text, acting, reply))
         if voice is not None:
             heard = reply
             reply, reason, confidence = voice
@@ -389,10 +392,10 @@ def turn(text: str, state: AppState):
         # ответ, отданный порождением, остаётся «без ответа», зона
         # жива (иначе петля самоулучшения молча глушила бы карту
         # незнания — находка живой пробы этапа 280).
-        if mind.no_answer(branch_reason):
+        if mind.no_answer(branch_reason) or reasked:   # этап 514: и переспрошенная фраза — зона
             reply = slowmap.timed(
                 "запись зоны", state,
-                lambda: note_gap(text, reply, branch_reason, state))
+                lambda: note_gap(text, reply, branch_reason, state, reasked))
         # ЭТАП 471 (ЖИВЫЕ ДВЕРИ КУЗНИЦЫ): провал — ждущий вопрос
         # корма и на честном «не умею» (teachable причины «не-умение:»
         # — правка человека после «не умею» и есть главный учебный
@@ -425,13 +428,13 @@ def turn(text: str, state: AppState):
         # Этап 27/30/73 (моменты встречи и фон опыта — гигиена
         # потолка 463: семья одной валюты, кирпичик _meeting_tail).
         reply = _meeting_tail(reply, branch_reason, state)
-        # Этап 475 (Поток — единая предсказывающая модель): оборот
-        # мышления ЦЕЛИКОМ слышит одна обучаемая модель (реплика +
-        # ответ); вывод команд — не речь, поток его не учит. Тот же
-        # шов живёт в пути проверок (tools/checklib.repl_learn).
+        # Этап 475: оборот мышления ЦЕЛИКОМ слышит одна обучаемая модель; вывод
+        # команд — не речь. Этап 514: показанный ответ ждёт реакции человека (исход — в Поток).
         slowmap.timed("поток", state,
                       lambda: streammind.learn_turn(
                           text, ui.plain(reply if heard is None else heard), state))
+        slowmap.timed("исход оборота", state, lambda: state.streamtalk.shown(
+            text, ui.plain(reply), mind.no_answer(branch_reason)))
     else:
         # ЭТАП 291 (гигиена потолка 500 строк, прецеденты —
         # reflection.py этапа 173 и route.py этапа 288): оборот

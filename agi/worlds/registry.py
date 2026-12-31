@@ -21,13 +21,18 @@ from __future__ import annotations
 
 from typing import Optional
 
-from . import cave, world
+from . import cave, duel, world
 from .world import Layout
 
 # Все миры проекта (этап 107): первый — «поляна», мир по умолчанию
 # (правила этапов 101–105 живут на нём); второй — «пещера», перенос
 # ступени R14. Порядок устойчив: поляна — дом, пещера — гость.
 WORLDS = (world.POLYANA, cave.CAVE)
+
+# Миры с СОПЕРНИКОМ (этап 515): «крестики-нолики» — та же партия и тот же
+# контур действия, но мир отвечает ходом. Их партии играются фабрикой игры
+# (duel.Game), а не устройством сетки; в WORLDS не входят — у них нет предметов.
+DUELS = (duel.LAYOUT,)
 
 
 def mentioned(phrase: str) -> Optional[Layout]:
@@ -48,3 +53,15 @@ def mentioned(phrase: str) -> Optional[Layout]:
         if stem and stem in cleaned:
             return layout
     return None
+
+
+def duel_mentioned(phrase: str) -> bool:
+    """Назван ли мир с соперником (этап 515): «поиграй в крестики-нолики», «нолики».
+
+    Корни — «крестик» и «нолик»; совместная партия с человеком для такого мира
+    не строится (ход соперника — часть мира), поэтому mentioned() его не возвращает.
+    """
+    cleaned = " ".join("".join(
+        char if char.isalnum() else " " for char in phrase.lower()
+    ).split())
+    return any(root in cleaned for root in ("крестик", "нолик"))

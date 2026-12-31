@@ -89,6 +89,7 @@ def practice(state: AppState) -> Optional[str]:
     победами, лучший путь; миров нет — None (тишина).
     """
     from ..worlds import experiments, insights_game
+    from ..worlds import duel
     from ..worlds import player as player_module, registry
     from . import embedgame
 
@@ -137,6 +138,23 @@ def practice(state: AppState) -> Optional[str]:
         wins += won_count
         if series_best is not None and (best is None or series_best < best):
             best = series_best
+    import json
+
+    from ..system import files, paths
+    level_file = None if state.player._path is None else paths.duel_path()   # этап 515: сила соперника — на диске
+    if level_file is not None:
+        try:
+            duel.LEVEL = max(1, min(3, int(json.loads(files.read_text(level_file) or "1"))))
+        except (ValueError, OSError, TypeError):
+            duel.LEVEL = 1
+    for _duel in registry.DUELS:   # этап 515: мир с соперником — та же серия, фабрика игры
+        won_duel, _ = insights_game.play_series(state.player, on_game=feed, game=duel.Game)
+        played += player_module.SERIES
+        wins += won_duel
+        if won_duel * 2 >= player_module.SERIES and duel.LEVEL < 3:   # учебная программа: соперник растёт с игроком
+            duel.LEVEL += 1
+    if level_file is not None:
+        files.write_text(level_file, json.dumps({"сила соперника": duel.LEVEL}))
     from .passage import plural
     line = ("Пока вас не было: сама сыграла {} {} в мирах-испытателях"
             .format(played, plural(played, "партию", "партии", "партий")))
