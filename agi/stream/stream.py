@@ -45,6 +45,7 @@ from .journal import turns_of  # переэкспорт: прежние вызо
 from .weights import SURE_LOG, Weights
 from .viewlines import ViewLines
 from .persist import PersistMixin
+from .practicemix import PracticeMix
 from .towermix import TowerMix
 from .talkmem import TalkMemory, turn_ids
 from .senses import Senses
@@ -62,7 +63,7 @@ W_QUEUE_CAP = 200_000  # потолок очереди весов: свыше у
 W_SPAN = 8            # окон очереди за шаг сна учат веса (этап 504: прежде одно — при быстрой подаче капля опыта)
 
 
-class Stream(PersistMixin, ViewLines, Senses, BindMix):
+class Stream(PersistMixin, ViewLines, Senses, BindMix, PracticeMix):
     """Предсказывающая модель над потоком опыта (счёт переменного порядка)."""
 
     def __init__(self, config: Config = DEFAULT,

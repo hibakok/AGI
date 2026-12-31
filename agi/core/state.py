@@ -291,7 +291,9 @@ class AppState:
         self.seeker = seeker.Seeker(self.stream, paths.data_dir() / "сеть",
                                     allow_net=not ram and os.environ.get("AGI_NONET") != "1"
                                     and not os.environ.get("AGI_STREAM_TINY"))
-        self.stream.hook = self.seeker.drain   # сон забирает добытый текст в Поток
+        from . import selfschool   # локально: мышление (учитель самошколы) знает AppState
+        self.selfschool = selfschool.SelfSchool()   # этап 526: во сне модель тренируется отвечать
+        self.stream.hook = self._sleep_hook   # сон: добытый текст в Поток, затем самошкола
         # Этап 483 (ствол памяти): ядро сообщает Потоку свой словарь
         # вопросных слов — «сколько стоит кофе!» узнаётся вопросом и без «?».
         self.stream.question_word = QUESTION_WORDS
@@ -434,3 +436,13 @@ class AppState:
         self.last_reason = None      # str: причина ответа человеком языком
         self.last_confidence = None  # str: «уверен» / «скорее уверен» / «не уверен»
         self.born_monotonic = time.monotonic()  # момент старта (для «статус»)
+
+    def _sleep_hook(self) -> None:
+        """Крючок шага сна (stream/background.py): искатель кормит Поток добытым текстом, затем
+        самошкола (этап 526) — модель тренируется отвечать на вопросы по своим знаниям. Авария
+        самошколы сон не рвёт."""
+        self.seeker.drain()
+        try:
+            self.selfschool.step(self)
+        except Exception:  # noqa: BLE001 — уроки не должны останавливать сон
+            pass

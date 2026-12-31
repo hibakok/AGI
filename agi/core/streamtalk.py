@@ -254,7 +254,7 @@ class StreamTalk:
         ответа, <к>, исход» — хвост ответа в исходах ДРУГИХ фраз. None — опыта нет
         вовсе (без опыта модель не судит) или не судим ни этот ответ, ни пара.
         """
-        if not (self.good or self.bad):
+        if not (self.good or self.bad or self.judged):   # этап 528: доказательство самошколы тоже судит пару
             return None, False
         head = "{} {} {} {}".format(PHRASE, phrase, ANSWER, reply)
         try:
@@ -370,10 +370,12 @@ class StreamTalk:
                     + ("; проб на новых фразах {} (удачи {})".format(self.probes, self.probe_wins) if self.probes else ""))
         return lines
 
-    def _note(self, asked: str, shown: str, reaction: str, outcome: str, arm: Optional[int] = None) -> None:
+    def _note(self, asked: str, shown: str, reaction: str, outcome: str, arm: Optional[int] = None,
+              count: bool = True) -> None:
         """Записать закрытый оборот в Поток: действие, оценка с ключом и оценка без ключа (этап 516); счёт исходов.
         arm (этап 521) — рука, звучавшая в обороте: её удача/неудача входит в бандит политики голоса;
-        None — оборот из журнала прошлой встречи, руку не знает, бандит не трогает."""
+        None — оборот из журнала прошлой встречи, руку не знает, бандит не трогает.
+        count=False (этап 528) — доказательство самошколы: пара судима, но исходы диалога не считаются."""
         if arm is not None:
             self.arms.note(arm, outcome == GOOD)
         self.stream.event_set([       # этап 523: три записи одним заходом — Башня шагает исход синхронно, ДО входа в историю
@@ -383,10 +385,11 @@ class StreamTalk:
              "{} {} {}".format(VERDICT, pair_key(asked, shown), outcome)],
             ["{} {} {} {}".format(PHRASE, asked, ANSWER, shown),   # этап 516: без ключа — судья узнаёт ответ по хвосту в любой фразе
              "{} {}".format(VERDICT, outcome)]])
-        if outcome == GOOD:
-            self.good += 1
-        else:
-            self.bad += 1
+        if count:
+            if outcome == GOOD:
+                self.good += 1
+            else:
+                self.bad += 1
         self.judged[pair_key(asked, shown)] = True
         if len(self.judged) > JUDGED_MAX:
             del self.judged[next(iter(self.judged))]

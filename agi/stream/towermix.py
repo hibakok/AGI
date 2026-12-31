@@ -107,6 +107,7 @@ class TowerMix:
         self._tlock = threading.RLock()   # этап 504: общее у нити круга Башни и шага сна (история, резервуар, веса башни)
         self.tredo = deque()    # этап 522: окна живых оборотов, шагнутых главной нитью во время круга работников, — повтор после слияния
         self.tlive_steps = 0    # этап 522: живых шагов главной нити за встречу
+        self.tpractice_steps = 0   # этап 526: шагов практики самошколы за встречу
 
     def _tower_span(self) -> int:
         """Число строк Башни: слова с номерами ниже vocab_max, куски подслов (этап 509), строка
@@ -131,14 +132,14 @@ class TowerMix:
         return array("q", [i if i < base else (base + i - SUB_BASE if SUB_BASE <= i < SUB_BASE + span
                                                 else base + span) for i in ids])
 
-    def _tower_live(self, ids: List[int]) -> int:
+    def _tower_live(self, ids: List[int], live: bool = True, lead: Optional[List[int]] = None) -> int:
         """Живой оборот диалога (этап 522): окна оборота — СИНХРОННЫЙ ШАГ главной нити в момент
         оборота (потеря окна до шага — даром из step; не мерится и в резервуар не пишется).
         Если круг работников идёт — окно встаёт и в очередь повтора tredo: после среднего
         весов главный повторит шаг (_tower_redo), иначе среднее затёрло бы живой шаг.
         -> сколько окон шагнуто (0 — истории мало или авария модели: оборот не рвёт)."""
         try:
-            windows = self._tower_windows(self.history[-self.config.tower.ctx:], ids)
+            windows = self._tower_windows(self.history[-self.config.tower.ctx:] if lead is None else lead, ids)
         except (MemoryError, ValueError, IndexError):
             return 0
         pool = self._tower_pool
@@ -155,7 +156,7 @@ class TowerMix:
                     break
                 done += 1
                 self.ttokens += len(seq) - 1
-                self.tlive_steps += 1
+                self.tlive_steps += live      # live=False — шаг практики самошколы (этап 526), не диалога
             if done:
                 self.dirty = True
         return done

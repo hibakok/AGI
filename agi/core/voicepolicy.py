@@ -50,6 +50,11 @@
 Правила превосходства прежние: когда они уже дали голос (voicepolicy.choose), политика
 не спрашивается.
 
+ВОПРОС САМОШКОЛЫ (этап 529): если самошкола уже сверяла модель с учителем на этой фразе
+(selfschool.knows) и ответ модели отличается от ответа учителя — он не пробуется без точного
+доказательства (проба остаётся там, где учителю нечего ответить; живая встреча сессии 305:
+уверенная проба «делают.» на «как зовут моего кота?»).
+
 Вход — фраза, состояние, кандидаты и ответ учителя; выход — (текст, причина,
 уверенность) или None (звучит учитель). Авария модели не рвёт диалог (None).
 Кирпичики: ready (предложение -> закончено и невырождено), same (два текста -> та же
@@ -130,10 +135,13 @@ def speak(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propos
         if not ready(proposal):
             continue
         text = streammind.speak(proposal[0])
-        if same(text, teacher):
-            continue
         value = _value(talk, phrase, text)
+        if same(text, teacher) and value is None:
+            continue      # дословный ответ учителя без доказательств — не голос (учитель скажет его сам); судимая пара (этап 526: доказано в самошколе или реакцией человека) — голос модели
         probed = value is None and not nothing_to_lose
+        if probed and not same(text, teacher) and getattr(state, "selfschool", None) is not None \
+                and state.selfschool.knows(phrase):
+            continue      # этап 529: вопрос самошколы — модель здесь уже сверялась с учителем; отличный от учителя ответ без доказательства не пробуют
         if probed and not _probe(talk, arm, proposal, value, theirs):
             continue      # незнакомый ответ на фразе, где учитель не судим неудачей, — только проба Башни (этап 524)
         found.append((_score(talk, value, arm), arm, proposal, value, label, probed))
@@ -150,8 +158,8 @@ def speak(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propos
     sure = sum(probs) / len(probs)
     judged = ("проба на новой фразе" if probed else "не судима") if value is None else "оценка пары {:.0%}".format(value)
     return (text[:1].upper() + text[1:],
-            "{} ({}; {}{}; уверенность {:.0%}; выучено из опыта — не факт)".format(
-                REASON, ARMS[arm], label, judged, sure),
+            "{} ({}; {}{}{}; уверенность {:.0%}; выучено из опыта — не факт)".format(
+                REASON, ARMS[arm], "как учитель; " if same(text, teacher) else "", label, judged, sure),
             "скорее уверен" if sure >= streammind.SURE_PROB else "не уверен")
 
 
@@ -161,6 +169,11 @@ def choose(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propo
     превосходства, на переспросе — проба с нижним полом), по исходу (правило
     превосходства), затем политика (с кандидатом Башни по исходу — этап 523).
     Ставит руку оборота (streamtalk.arm)."""
+    school = getattr(state, "selfschool", None)     # состояния проверок без самошколы — прежние правила
+    if ready(tower) and school is not None and school.answer(phrase, state) is not None:
+        text = streammind.speak(tower[0])        # этап 529: учитель ответил на эту фразу — отличающийся голос модели
+        if not same(text, teacher) and _value(state.streamtalk, phrase, text) is None:
+            tower = None                         # без доказательства (судимой пары) не звучит и по правилу превосходства
     voice = apprentice.tower_voice(state, tower, reasked)
     if voice is not None:
         state.streamtalk.arm = ARM_TOWER
