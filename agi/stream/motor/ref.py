@@ -169,6 +169,22 @@ class Ref(RefNorm):
                 u[2 * size + row: 2 * size + row + d] = v
         return run
 
+    def adam_rows(self, d: int, om: int, ov: int):
+        """Строки idx[c] матрицы U (ширина d) с СВОИМ плотным градиентом g[c]·h[c·d + i] (этап 508)."""
+        def run(u, idx, g, h, n, alpha, eps):
+            for c in range(n):
+                row = idx[c] * d
+                size = len(u) // 3
+                grad = array("f", [g[c] * h[c * d + i] for i in range(d)])
+                w = u[row: row + d]
+                m = u[size + row: size + row + d]
+                v = u[2 * size + row: 2 * size + row + d]
+                r_adam(w, m, v, grad, d, alpha, eps)
+                u[row: row + d] = w
+                u[size + row: size + row + d] = m
+                u[2 * size + row: 2 * size + row + d] = v
+        return run
+
     def expsum(self):
         def run(src, dst, n, m):
             s = 0.0
@@ -297,6 +313,18 @@ def selftest(k: Kernels, ref: Ref | None = None) -> list[str]:
         ud2[size + q * d: size + q * d + d] = mv
         ud2[2 * size + q * d: 2 * size + q * d + d] = vv
     chk("adam_rank1", ud, ud2)
+    ud3, ud4 = array("f", ud), array("f", ud2)            # adam_rows: у каждой строки свой градиент
+    hd = rnd(len(idx) * d)
+    k.adam_rows(d, 4 * size, 8 * size)(ud3, idx, gc, hd, len(idx), 0.01, 1e-8)
+    for c, q in enumerate(idx):
+        wv = array("f", ud4[q * d: q * d + d])
+        mv = array("f", ud4[size + q * d: size + q * d + d])
+        vv = array("f", ud4[2 * size + q * d: 2 * size + q * d + d])
+        r_adam(wv, mv, vv, array("f", [gc[c] * hd[c * d + i] for i in range(d)]), d, 0.01, 1e-8)
+        ud4[q * d: q * d + d] = wv
+        ud4[size + q * d: size + q * d + d] = mv
+        ud4[2 * size + q * d: 2 * size + q * d + d] = vv
+    chk("adam_rows", ud3, ud4)
     src = rnd(20, -30.0, 3.0)
     dst1, dst2 = zeros(20), zeros(20)
     chkf("expsum", k.expsum()(src, dst1, 20, 3.0), sum(math.exp(v - 3.0) for v in src))
@@ -354,7 +382,7 @@ def build() -> tuple[Kernels | Ref, list[str]]:
         from . import avx                   # этап 496: блочные ядра — AVX2+FMA, если процессор и система дают
         k = avx.upgrade(k, _MACHINE)
         for name in ("matvec", "rank1", "rmatvec", "gather_add", "gather_put", "gather_matvec", "rmatvec_gather",
-                     "adam_dense", "adam_rank1", "expsum", "maxv", "mulv", "addv", "relu", "relu_mask",
+                     "adam_dense", "adam_rank1", "adam_rows", "expsum", "maxv", "mulv", "addv", "relu", "relu_mask",
                      "block_matvec", "block_rmatvec", "block_rank1", "rmsnorm", "rmsnorm_bwd"):
             k.__dict__[name] = _shared(getattr(k, name), name)
         return k, []

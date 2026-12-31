@@ -13,8 +13,8 @@
 заново, а документации хватает только на 1,2 млн токенов).
 
 Запуск: python3 scripts/bench498_tower.py [--d 128] [--layers 4] [--heads 8] [--dff 512]
-           [--ctx 128] [--lr 0.001] [--sizes 20000,60000] [--held 600] [--seed 0]
-           [--decay 0] [--cycle 0] [--floor 0.1] [--corpus ФАЙЛ] [--marks 300000,1000000]
+           [--ctx 128] [--lr 0.001] [--sizes 20000,60000] [--held 600] [--seed 0] [--accum 1]
+           [--decay 0] [--cycle 0] [--floor 0.1] [--anneal 0] [--corpus ФАЙЛ] [--marks 300000,1000000]
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def rows_of(ids: list) -> array:
 
 
 def run(words: list, n: int, held: int, cfg: TowerConfig, seed: int, marks=None,
-        exam_words=None, report=None) -> list:
+        exam_words=None, report=None, accum: int = 1) -> list:
     """Учёба на первых n токенах words (окнами по ctx, все позиции шагом) и экзамен на held
     токенах exam_words (нет — замороженный текст документации): для каждой позиции — окно из
     ctx предыдущих токенов, потеря последней позиции по ПОЛНОМУ словарю. marks — учить один
@@ -79,17 +79,23 @@ def run(words: list, n: int, held: int, cfg: TowerConfig, seed: int, marks=None,
 
     out = []
     t0 = time.process_time()
+    pending = []                                           # накопление градиента (этап 508): accum окон — один шаг
     for s in range(cfg.ctx + 1, len(seq) + 1, cfg.ctx):     # окно: ctx входов + ctx целей (этап 499)
         window = seq[s - cfg.ctx - 1:s]
-        tw.step(window)
+        pending.append(window)
         for i in window[:-1]:
             counts[i] += 1
+        if len(pending) >= accum:
+            tw.step_many(pending)
+            pending = []
         if todo and s - 1 >= todo[0]:
             todo.pop(0)
             row = measure(s - 1)
             out.append(row)
             if report:
                 report(row)
+    if pending:
+        tw.step_many(pending)
     if todo:                                                # отметка на границе корпуса (последнее окно её не достаёт)
         row = measure(len(seq))
         out.append(row)
@@ -117,6 +123,8 @@ def main() -> None:
     ap.add_argument("--decay", type=float, default=0.0)      # весовой распад AdamW (этап 499)
     ap.add_argument("--cycle", type=int, default=0)          # шагов в круге спуска (0 — постоянный шаг)
     ap.add_argument("--floor", type=float, default=0.1)      # нижняя граница шага внутри круга (доля lr)
+    ap.add_argument("--anneal", type=int, default=0)          # пожизненный спад: после N шагов множитель √(N/t) (этап 508)
+    ap.add_argument("--accum", type=int, default=1)            # окон в одном шаге Адама — накопление градиента (этап 508)
     ap.add_argument("--corpus", default="")                  # текстовый файл вместо документации (этап 507)
     ap.add_argument("--marks", default="")                   # отметки учёбы одним прогоном (этап 507)
     args = ap.parse_args()
@@ -124,14 +132,15 @@ def main() -> None:
     if args.corpus:
         words, exam_words = words[:-args.held], words[-args.held:]
     cfg = TowerConfig(d=args.d, layers=args.layers, heads=args.heads, dff=args.dff, ctx=args.ctx, lr=args.lr,
-                      decay=args.decay, cycle=args.cycle, lr_floor=args.floor)
-    print("ГЛУБОКИЙ ПОТОК d=%d слоёв=%d голов=%d dff=%d окно=%d lr=%g распад=%g круг=%d пол=%g; корпус %s: %d токенов" % (
-        args.d, args.layers, args.heads, args.dff, args.ctx, args.lr, args.decay, args.cycle, args.floor,
+                      decay=args.decay, cycle=args.cycle, lr_floor=args.floor,
+                      anneal=args.anneal)
+    print("ГЛУБОКИЙ ПОТОК d=%d слоёв=%d голов=%d dff=%d окно=%d lr=%g распад=%g круг=%d пол=%g спад=%d; корпус %s: %d токенов" % (
+        args.d, args.layers, args.heads, args.dff, args.ctx, args.lr, args.decay, args.cycle, args.floor, args.anneal,
         args.corpus or "документация", len(words)), flush=True)
     marks = [int(m) for m in args.marks.split(",")] if args.marks else None
     if marks:
         run(words, min(len(words), max(marks)), args.held, cfg, args.seed, marks, exam_words,
-            report=lambda row: print(LINE % row, flush=True))
+            report=lambda row: print(LINE % row, flush=True), accum=max(1, args.accum))
         return
     for n in [int(s) for s in args.sizes.split(",")]:
         print(LINE % run(words, n, args.held, cfg, args.seed)[0], flush=True)

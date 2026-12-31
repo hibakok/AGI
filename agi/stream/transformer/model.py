@@ -149,7 +149,7 @@ class Tower(TowerBackward):
                                  4 * rows * d, 8 * rows * d)
         self._expsum, self._maxv, self._mulv, self._addv = k.expsum(), k.maxv(), k.mulv(), k.addv()
         self._relu, self._relu_mask = k.relu(), k.relu_mask()
-        self._adam_e = k.adam_rank1(d, 4 * rows * d, 8 * rows * d)
+        self._adam_e = k.adam_rows(d, 4 * rows * d, 8 * rows * d)   # этап 508: каждой позиции — свой градиент (прежде — градиент первой)
         self.wscale_attn = probe_scale(self._attn, k, d, cfg.heads, self.scale, zeros(cfg.ctx + PADROW + 8))
         self._adam = {name: k.adam_dense(4 * n, 8 * n) for name, n in ((nm, len(v) // 3) for nm, v in self.p.items())
                       if name != "E"}

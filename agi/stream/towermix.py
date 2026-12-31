@@ -262,7 +262,7 @@ class TowerMix:
         if not jobs:
             return
         names = sorted(self.tower.p)
-        if pool.dispatch([self.tower.p[n] for n in names], jobs, slots):
+        if pool.dispatch([self.tower.p[n] for n in names], jobs, slots, self.tower.t):   # этап 508: расписание шага продолжается
             self.tcursor = min(self.tcursor, len(self.history))
             self._tower_job_tokens = sum(len(j) * ctx for j in jobs)
 
@@ -328,11 +328,14 @@ class TowerMix:
             pass
 
     def _tower_load(self) -> None:
-        """Прочитать Башню; нет файла или другой размер — Башня остаётся новой."""
+        """Прочитать Башню; нет файла или другой размер сети — Башня остаётся новой. Правило обучения —
+        действующее (этап 508): веса и моменты прежние, расписание и распад — из config.tower (смена
+        правила не роняет опыт)."""
         try:
             if self.folder is not None:
                 loaded = tstorage.load(str(self.folder / "stream.tower"))
-                if loaded.rows == self.tower.rows and loaded.cfg == self.tower.cfg:
+                if loaded.rows == self.tower.rows and tstorage.same_shape(loaded.cfg, self.tower.cfg):
+                    loaded.cfg = self.tower.cfg
                     self.tower = loaded
         except (OSError, ValueError):
             pass

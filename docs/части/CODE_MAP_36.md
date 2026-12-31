@@ -50,6 +50,7 @@ viewlines → stream.)
 - `block_rmatvec(cols)` — вход: (W, A, Y, rows, blocks); выход: Y[j][i] += Σ_r A[j][r]·W[r][i]; функция: градиент входа-тройки по всем позициям окна.
 - `block_rank1(cols)` — вход: (W, A, X, rows, blocks); выход: W[r][i] += Σ_j A[j][r]·X[j][i]; функция: градиент матрицы проекции — сумма внешних произведений по окну.
 - `ref.r_block_matvec / r_block_rmatvec / r_block_rank1`, `Ref.block_*` — эталоны на Python; строки самопроверки в `ref.selftest`.
+- `adam_rows(d, om, ov)` — вход: (U, idx, g, h, n, α, ε); выход: строки U обновлены шагом Адама с градиентом g[c]·h[c·d + i]; функция: шаг Адама по строкам, у каждой СВОЙ градиент (этап 508; adam_rank1 — общий h, ранг 1); эталон `Ref.adam_rows`, самопроверка `ref.selftest`.
 
 ### Дополнения швов (этап 495)
 

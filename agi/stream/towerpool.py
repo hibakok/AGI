@@ -59,6 +59,8 @@ def _worker(conn, rows: int, cfg) -> None:
                 break
             for name, a in zip(names, msg[1]):
                 tw.p[name][:] = a
+            if len(msg) > 4 and msg[4]:
+                tw.t = msg[4]                     # счётчик шагов главного: расписание шага (разгон, спад) продолжается, а не начинается заново (этап 508)
             windows = msg[2]
             slots = msg[3] if len(msg) > 3 and msg[3] is not None else [None] * len(windows)   # нет слотов — все окна свежие
             try:
@@ -131,9 +133,10 @@ class TowerPool:
         return time.monotonic() - self._started
 
     # ---- круг ----
-    def dispatch(self, weights: list, jobs: list, slots: Optional[list] = None) -> int:
+    def dispatch(self, weights: list, jobs: list, slots: Optional[list] = None, steps: int = 0) -> int:
         """Раздать куски: weights — массивы p в порядке имён; jobs — список окон на каждого живого
-        работника; slots — слоты окон тем же списком (нет — все окна свежие)."""
+        работника; slots — слоты окон тем же списком (нет — все окна свежие); steps — счётчик шагов
+        главного, с которым работник продолжает расписание шага (этап 508)."""
         if self._round or not jobs:
             return 0
         it, sits = iter(jobs), (iter(slots) if slots is not None else None)
@@ -150,7 +153,7 @@ class TowerPool:
                 continue
             try:
                 row = next(sits, None) if sits is not None else None
-                conn.send(("run", weights, windows, row if row is not None else [None] * len(windows)))   # слоты — всегда список
+                conn.send(("run", weights, windows, row if row is not None else [None] * len(windows), steps))   # слоты — всегда список
                 took += 1
             except (OSError, ValueError):
                 self._dead[i] = True

@@ -50,13 +50,14 @@ attnmix → motor/attnpool (шов — часть 36, карточки attnmix �
 - `_tower_sleep(loss_count, loss_weights)` — вход: потеря счёта и весов на окне сна; выход: —; функция: шаг сна башни — с долей `rehearse_share` блок из резервуара репетиции (loss до → step → loss после → `rehearse.note`, приоритет по прогрессу), иначе окно истории ctx + 1 от своего курсора (на первом круге замер до учёбы → `_learn_tshare`); обновляет ttokens, tspeed, dirty.
 - `_learn_tshare(tloss, other)` — вход: потеря башни и лучший из соперников; выход: —; функция: доля в смеси сигмоидой разности потерь (EMA).
 - `_tower_view(ctx, syms)` — вход: контекст, кандидаты; выход: {номер: вероятность}; функция: `tower.probs_last` для следующего токена после ctx.
-- `_tower_line()`, `_tower_save()`, `_tower_load()` — строка «статуса»; файл stream.tower (чужой размер — новая).
+- `_tower_line()`, `_tower_save()`, `_tower_load()` — строка «статуса»; файл stream.tower (чужой размер — новая; та же сеть по store.same_shape — веса, моменты и счётчик прежние, правило — действующее, этап 508).
 
 ### Изменённые карточки
 
-- agi/stream/transformer/model.py `Tower.loss(ids)`: ids — 2…ctx + 1 токенов, цель позиции t — ids[t + 1] (этап 499).
-- agi/stream/transformer/backward.py `_alpha()` → (шаг Адама, ε, шаг расписания): косинус по кругам с рестартом; `apply(alpha, eps, sched)`: распад AdamW через `mulv`.
-- agi/stream/transformer/config.py: поля decay, cycle, lr_floor, every; TOWER_LIVE (d=128 × 4, круг 5000, распад 0,01).
+- agi/stream/transformer/model.py `Tower.loss(ids)`: ids — 2…ctx + 1 токенов, цель позиции t — ids[t + 1] (этап 499); `Tower._kernels`: вложения — adam_rows (этап 508).
+- agi/stream/transformer/backward.py `_alpha()` → (шаг Адама, ε, шаг расписания): косинус по кругам с рестартом; `apply(alpha, eps, sched, embed=None)`: распад AdamW через `mulv` (этап 508 — только W* и E; embed — (строки, градиенты) накопления); этап 508: `_alpha` — anneal > 0: множитель √(anneal/t) без рестартов; `step_many(windows)` → средняя потеря окон до шага, градиент шага — среднее по окнам.
+- agi/stream/towerpool.py `TowerPool.dispatch(weights, jobs, slots, steps)`: steps — счётчик шагов главного, с которым работник продолжает расписание шага (этап 508; `_worker` ставит tw.t = steps).
+- agi/stream/transformer/config.py: поля decay, cycle, lr_floor, anneal, every; TOWER_LIVE (d=128 × 4, decay 0, anneal 2000 (спад шага √(2000/t), без рестартов)).
 - agi/stream/config.py: `Config.tower` (TOWER_LIVE; в TINY — TOWER_TINY).
 - agi/stream/stream.py: `_tower_init` в конструкторе, `_tower_sleep` в replay_step, `_tower_view` в forecast.
 - agi/stream/persist.py: поля tshare/tcursor/tepochs/tretention/ttokens в stream.json, `_tower_save/_tower_load`.
@@ -122,7 +123,7 @@ attnmix → motor/attnpool (шов — часть 36, карточки attnmix �
 - `agi/core/seeker.py` — `Seeker.full()` (→ добычу тормозят только потолки статей и знаков), `Seeker.article_ceiling()` (→ потолок статей: не меньше MAX_ARTICLES и GROW × токенов / ART_CHARS — растёт с опытом); `QUEUE_FULL` удалён. Этап 506: `Seeker.code_list()` (→ файлы кода стандартной библиотеки), `Seeker.next_code()` (→ текст с первой строкой «# имя» | None), `Seeker._portion()` (→ (текст, статей, это код) | None: каждое CODE_EVERY-е обращение — код), `_store(text, prefix, number)`. Проверка: tools/stage506_check.py.
 - `agi/core/seekdump.py` — `part_names()` (→ имена частей дампа по номерам; читается один раз), `download(name)` (→ разжатый XML начала части), `pages(xml, clean)` (→ тексты статей от MIN_WORDS слов: без перенаправлений и не-статей), `load(index, clean)` (→ статьи части № index | []). Этап 507: `agi/core/seeker.py` — `Seeker._dump_portion()` (→ (текст, статей) | None: буфер дампа режется по DUMP_CHARS; пустой — выгрузка следующей части, нет сети — дамп выключен), `Seeker.fetch()` (→ дамп прежде API; `last_net` — было обращение к сети), `Seeker._loop()` (→ пауза PACE_NET только после сети, пустой добычи и при очереди READY_MAX). Проверка: tools/stage507_check.py; живой замер: tools/probe507_dump.py; корпус для замеров: scripts/fetch_corpus.py.
 - `agi/stream/background.py` — `Background.resume/pause/stop` (обе нити: сон и круг Башни), `Background.tower_serving` (→ жива ли нить круга), `Background._tower_loop` (тело нити круга: `stream.tower_turn`).
-- `agi/stream/towermix.py` — `TowerMix.tower_served` (→ есть пул), `TowerMix.tower_turn` (→ один оборот круга; был ли материал), `_tower_jobs`/`_tower_merge`/`_tower_save` — под `_tlock`; `_tower_sleep` при живой нити круг не обслуживает.
+- `agi/stream/towermix.py` — этап 508: `_tower_pool_turn` передаёт `pool.dispatch(..., self.tower.t)` — работники продолжают счётчик шагов; `TowerMix.tower_served` (→ есть пул), `TowerMix.tower_turn` (→ один оборот круга; был ли материал), `_tower_jobs`/`_tower_merge`/`_tower_save` — под `_tlock`; `_tower_sleep` при живой нити круг не обслуживает.
 - `agi/stream/rehearsemix.py` — `_trehearse_save` под `_tlock`. Проверки: tools/stage504_check.py; замер: tools/probe504_feed.py.
 
 ### Этап 505 — память о человеке (rehearse.py, rehearsemix.py, towermix.py)

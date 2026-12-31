@@ -232,7 +232,19 @@ class Kernels(BlockKernels, NormKernels):
         return self.m.load(a)
 
     def adam_rank1(self, d: int, om: int, ov: int) -> Kernel:
-        """(U, idx, g, h, n, α, ε): строки idx[c] матрицы U (ширина d), градиент g[c]·h.
+        """(U, idx, g, h, n, α, ε): строки idx[c] матрицы U (ширина d), градиент g[c]·h —
+        ОДИН общий вектор h на все строки (ранг 1: производная логита × скрытое состояние Внимания)."""
+        return self._adam_rows(d, om, ov, False)
+
+    def adam_rows(self, d: int, om: int, ov: int) -> Kernel:
+        """(U, idx, g, h, n, α, ε): строки idx[c] матрицы U (ширина d), у каждой строки СВОЙ плотный
+        градиент: grad_c[i] = g[c]·h[c·d + i] (этап 508). Зачем: Глубокому Потоку нужны градиенты всех
+        позиций окна сразу; adam_rank1 давал каждой строке градиент ПЕРВОЙ — вложения слов учились
+        чужим градиентом (проба сессии 295: все строки шли знаком градиента позиции 0)."""
+        return self._adam_rows(d, om, ov, True)
+
+    def _adam_rows(self, d: int, om: int, ov: int, per_row: bool) -> Kernel:
+        """Сборка шага Адама по строкам: per_row — у каждой строки свой градиент (h[c·d + i]), иначе общий h.
         Регистры: R8 — U, R9 — idx, R10 — h, RCX — g, RAX — n, R11 — блок аргументов,
         RDX — смещение текущей строки."""
         a = Asm()
@@ -256,6 +268,8 @@ class Kernels(BlockKernels, NormKernels):
             _adam_tail(a, 1, R8, p, RDX, om, ov)
         a.add64(R9, 8)
         a.add64(RCX, 4)
+        if per_row:
+            a.add64(R10, 4 * d)                        # следующая строка — свой градиент
         _jnz(a, top)
         _adam_consts(a)
         return self.m.load(a)

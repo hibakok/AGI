@@ -21,7 +21,9 @@
 from __future__ import annotations
 
 import math
+from array import array
 
+from ..motor.ref import zeros
 from .view import PADROW, View
 
 
@@ -76,27 +78,37 @@ class TowerBackward:
         """(шаг Адама, малая добавка, шаг расписания): поправка на номер шага и разгон; при cycle > 0 — косинус
         внутри круга с тёплым рестартом (этап 499): u = (t−1) mod cycle / cycle, множитель
         lr_floor + (1 − lr_floor)·(1 + cos πu)/2. Длящемуся обучению нужен конец круга (закрепить
-        выученное малым шагом) и новый круг (учить дальше)."""
+        выученное малым шагом) и новый круг (учить дальше). Этап 508: anneal > 0 — ПОЖИЗНЕННЫЙ СПАД:
+        после anneal шагов множитель √(anneal/t) — закрепление идёт всю жизнь, шаг никогда не
+        возвращается к шумному максимуму (круги с рестартами ухудшали мерку на 4 млн токенов)."""
         self.t += 1
         c2 = math.sqrt(1.0 - 0.999 ** self.t)
         warm = min(1.0, self.t / max(1, self.cfg.warmup))
+        if self.cfg.anneal > 0 and self.t > self.cfg.anneal:   # этап 508: пожизненный спад — без рестартов
+            warm *= math.sqrt(self.cfg.anneal / self.t)
         if self.cfg.cycle > 0:
             u = (self.t - 1) % self.cfg.cycle / self.cfg.cycle
             warm *= self.cfg.lr_floor + (1.0 - self.cfg.lr_floor) * 0.5 * (1.0 + math.cos(math.pi * u))
         return self.cfg.lr * warm * c2 / (1.0 - 0.9 ** self.t), self.cfg.eps * c2, self.cfg.lr * warm
 
-    def apply(self, alpha: float, eps: float, sched: float | None = None) -> None:
+    def apply(self, alpha: float, eps: float, sched: float | None = None, embed=None) -> None:
         """Шаг Адама по всем весам (по градиентам словаря g); при decay > 0 — прежде весовой распад
-        w *= 1 − sched·decay (AdamW; только веса — моменты m, v в хвосте массива не трогаются)."""
+        w *= 1 − sched·decay (AdamW; этап 508: только матрицы блоков и вложения слов — моменты m, v в хвосте
+        массива, гейты норм, вложения позиций и выход со смещениями-частотами не распадаются)."""
         p, g = self.p, self.g
         if self.cfg.decay > 0.0:
             keep = 1.0 - (self.cfg.lr if sched is None else sched) * self.cfg.decay
             for name, adam in self._adam.items():
-                self._mulv(p[name], len(g[name]), keep)
+                if name.rpartition(".")[2].startswith("W"):      # этап 508: распад только матрицам блоков
+                    self._mulv(p[name], len(g[name]), keep)
             self._mulv(p["E"], self.rows * self.cfg.d, keep)
         for name, adam in self._adam.items():
             adam(p[name], g[name], len(g[name]), alpha, eps)
-        self._adam_e(p["E"], self.ids, self.ones, self.dE, self.T, alpha, eps)
+        if embed is None:
+            self._adam_e(p["E"], self.ids, self.ones, self.dE, self.T, alpha, eps)
+        else:                                                     # накопление: строки всех окон, градиент — среднее
+            idx, grads = embed
+            self._adam_e(p["E"], idx, array("f", [1.0] * len(idx)), grads, len(idx), alpha, eps)
 
     def step(self, ids) -> float:
         """Один шаг учёбы окном ids: вернуть потерю окна ДО шага."""
@@ -105,3 +117,36 @@ class TowerBackward:
         alpha, eps, sched = self._alpha()
         self.apply(alpha, eps, sched)
         return loss
+
+    def step_many(self, windows) -> float:
+        """Один шаг Адама по нескольким окнам сразу — НАКОПЛЕНИЕ ГРАДИЕНТА (этап 508): градиент шага —
+        среднее по окнам (у вложений — строка каждого слова с суммой по всем окнам), шаг один; -> средняя
+        потеря окон ДО шага (как step). Одно окно — как step; пусто — 0. Зачем: шаг по одному окну шумит
+        (128 токенов); среднее по нескольким окнам при том же числе токенов тише, а шагов меньше."""
+        k = len(windows)
+        if k <= 1:
+            return self.step(windows[0]) if k else 0.0
+        if getattr(self, "_acc", None) is None:
+            self._acc = {name: zeros(len(v) // 3) for name, v in self.p.items()}
+        acc, d = self._acc, self.cfg.d
+        for name in acc:
+            acc[name][:] = self._zg[name]
+        tot = 0.0
+        for ids in windows:
+            tot += self.loss(ids)
+            self.backward()
+            for name in self.g:
+                self._addv(acc[name], self.g[name], len(self.g[name]))
+            for t in range(self.T):                               # вложения: строка слова своей позиции
+                self._addv(View(acc["E"], self.ids[t] * d), View(self.dE, t * d), d)
+        for name in self.g:
+            self.g[name][:] = acc[name]                          # градиент шага — среднее по окнам
+            self._mulv(self.g[name], len(self.g[name]), 1.0 / k)
+        idx = array("q", sorted({int(ids[t]) for ids in windows for t in range(len(ids) - 1)}))
+        grads = array("f")
+        for row in idx:
+            grads += acc["E"][row * d:(row + 1) * d]
+        self._mulv(grads, len(grads), 1.0 / k)
+        alpha, eps, sched = self._alpha()
+        self.apply(alpha, eps, sched, (idx, grads))
+        return tot / k
