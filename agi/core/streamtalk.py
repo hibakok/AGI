@@ -37,6 +37,12 @@
 тогда звучит модель. Так после переспроса модель отвечает тем, после которого не
 переспрашивали, а учитель (исхода он не слышит) — тем же самым.
 
+Этап 516 — ОБДУМЫВАНИЕ: предложение не одно — жадное продолжение и до ALT_MAX
+альтернатив (alternatives) оцениваются судьёй исхода, который ОБОБЩАЕТ
+(core/outcomejudge.py): пара без судимого повтора оценивается по хвосту ответа
+в исходах других фраз (безключевая запись исхода). Лучший по оценке уверенный
+вариант звучит; учитель звучит, если он оценён выше (MARGIN) или текст тот же.
+
 Правила честности: исход — только факт повтора или новизны реплики; оценка без
 единого судимого оборота — None (модель не судит без опыта); голос модели не
 заменяет учителя, если текст тот же; авария модели не рвёт диалог.
@@ -46,13 +52,16 @@ _head (фраза + исход -> начало записи), StreamTalk.arrive 
 StreamTalk.shown (оборот -> ждёт реакции), StreamTalk.propose (фраза ->
 предложение при условии «удачен»), StreamTalk.value (пара -> оценка),
 StreamTalk.voice (фраза, предложение, учитель -> голос или None),
-StreamTalk.lines (числа для «статуса»).
+StreamTalk._ask (фраза -> номера контекста предложения), StreamTalk.alternatives
+(фраза, жадкий текст -> [(альтернатива, число заданных слов)]), StreamTalk._deliberate
+(фраза, предложение -> лучшее по оценке),
+(фраза -> альтернативные продолжения), StreamTalk.lines (числа для «статуса»).
 """
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
-from . import apprentice, streammind
+from . import apprentice, outcomejudge, streammind
 from .streamplay import digest
 from ..stream.journal import turns_of
 from ..stream.tokens import END_ID, EVENT_ID
@@ -60,6 +69,8 @@ from ..stream.tokens import END_ID, EVENT_ID
 GOOD, BAD = "удачен", "неудачен"      # слова исхода оборота в записи Потока
 HEAD, PHRASE, ANSWER, REACT, VERDICT = "оборот", "фраза", "ответ", "реакция", "исход"
 MARGIN = 0.2          # на сколько оценка предложения модели должна превзойти оценку ответа учителя
+ALT_MAX, ALT_SHARE = 4, 0.25  # этап 516: обдумывание — до ALT_MAX альтернатив с долей массы >= ALT_SHARE от лучшей
+ALT_DEPTH = 2          # на какой глубине жадного пути ищутся альтернативы (первое и второе слово)
 JUDGED_MAX = 4000     # потолок памяти «эту пару уже судила реакция» (свежее вытесняет старшее)
 REASON = "по исходу оборотов"
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError, MemoryError)
@@ -98,6 +109,8 @@ class StreamTalk:
         self.offered = 0     # сколько раз она предложила ответ (хоть неуверенный)
         self.spoke = 0       # сколько раз её предложение стало показанным ответом
         self.reasked = False  # прошлый оборот: УВЕРЕННЫЙ ответ не помог — человек переспросил (зона)
+        self.alt_made = 0     # этап 516: альтернативных продолжений рождено обдумыванием
+        self.alt_valued = 0   # из них судья исхода оценил
 
     def arrive(self, phrase: str, corrected: bool = False) -> Optional[str]:
         """Реплика пришла: закрыть ждущий оборот её исходом -> «удачен» / «неудачен» / None.
@@ -135,70 +148,145 @@ class StreamTalk:
         обрывается концом реплики первой части записи.
         """
         self.asked += 1
-        vocab = self.stream.vocab
-        ctx = [EVENT_ID] + vocab.encode("{} {}".format(_head(phrase, GOOD), ANSWER))
-        limit = self.stream.config.window - 1   # длинная фраза — хвостом (ключ и «ответ» в конце)
-        if len(ctx) > limit:
-            ctx = [EVENT_ID] + ctx[-(limit - 1):]
         try:
-            found = self.stream.forecast(ctx, max_len=streammind.MAX_WORDS)
+            found = self.stream.forecast(self._ask(phrase), max_len=streammind.MAX_WORDS)
         except NUMERIC:
             return None
         if not found or not found[0]:
             return None
         self.offered += 1
-        return vocab.decode(found[0]), list(found[1]), bool(found[2])
+        return self.stream.vocab.decode(found[0]), list(found[1]), bool(found[2])
+
+    def _ask(self, phrase: str) -> List[int]:
+        """Номера контекста предложения: событие, условие «оборот удачен», фраза с ключом, «ответ»."""
+        vocab = self.stream.vocab
+        ctx = [EVENT_ID] + vocab.encode("{} {}".format(_head(phrase, GOOD), ANSWER))
+        limit = self.stream.config.window - 1   # длинная фраза — хвостом (ключ и «ответ» в конце)
+        if len(ctx) > limit:
+            ctx = [EVENT_ID] + ctx[-(limit - 1):]
+        return ctx
+
+    def alternatives(self, phrase: str, spoken: str) -> List[Tuple[Proposal, int]]:
+        """Альтернативные продолжения после «… ответ» (этап 516): до ALT_MAX вариантов.
+
+        Поиск вширь: на каждом шаге жадного пути (1..ALT_DEPTH) рядом с лучшим
+        словом берутся слова с долей массы >= ALT_SHARE от него (step_scores), и от
+        каждого путь продолжается жадно (forecast, lead): на первом шаге — до
+        ALT_MAX вариантов, глубже — до двух. spoken — текст жадного предложения:
+        его повтор в список не входит. Элемент — (предложение, число заданных первых
+        слов): заданные слова проверяются долей массы, остальные — правилом
+        уверенности. Авария модели — пусто.
+        """
+        vocab = self.stream.vocab
+        try:
+            ctx = self._ask(phrase)
+            out: List[Tuple[Proposal, int]] = []
+            lead: List[int] = []
+            for depth in range(ALT_DEPTH):
+                scores = self.stream.step_scores(ctx, lead)
+                ranked = sorted((item for item in scores.items() if item[0] != END_ID),
+                                key=lambda item: -item[1])
+                if not ranked:
+                    break
+                for sym, prob in ranked[1:1 + (ALT_MAX if depth == 0 else 2)]:
+                    if prob < ALT_SHARE * ranked[0][1]:
+                        break
+                    found = self.stream.forecast(ctx, max_len=streammind.MAX_WORDS, lead=lead + [sym])
+                    if found and found[0]:
+                        out.append(((vocab.decode(found[0]), list(found[1]), bool(found[2])), len(lead) + 1))
+                if scores.get(END_ID, 0.0) >= ranked[0][1]:   # жадный путь здесь кончился
+                    break
+                lead = lead + [ranked[0][0]]
+        except NUMERIC:
+            return []
+        return [one for one in out if streammind.speak(one[0][0]) != spoken]
 
     def value(self, phrase: str, reply: str) -> Optional[float]:
-        """Оценка пары «фраза + ответ» (0..1): доля «удачен» среди исходов после её ключа.
+        """Оценка пары «фраза + ответ» (0..1) или None — кирпичик _value без флага точности."""
+        return self._value(phrase, reply)[0]
 
-        Источник — точная память счёта Потока (counter.seen): сколько раз каждый
-        исход шёл после ключа пары (последний токен перед словом исхода). None —
-        ни одного судимого оборота (без опыта модель не судит) или у этой пары
-        исходов ещё не было.
+    def _value(self, phrase: str, reply: str) -> Tuple[Optional[float], bool]:
+        """Оценка пары «фраза + ответ»: (0..1 или None, точная ли).
+
+        Точная — по узлу счёта из одного ключа пары (последний токен перед словом
+        исхода; в узле вся история пары). Без судимого повтора пары (этап 516) —
+        судья, который обобщает (outcomejudge.verdict): узел «последнее слово
+        ответа, <к>, исход» — хвост ответа в исходах ДРУГИХ фраз. None — опыта нет
+        вовсе (без опыта модель не судит) или не судим ни этот ответ, ни пара.
         """
         if not (self.good or self.bad):
-            return None
-        vocab, counter = self.stream.vocab, self.stream.counter
-        ctx = [EVENT_ID] + vocab.encode("{} {} {} {}".format(PHRASE, phrase, ANSWER, reply)) \
-            + [END_ID] + vocab.encode("{} {}".format(VERDICT, pair_key(phrase, reply)))
+            return None, False
+        head = "{} {} {} {}".format(PHRASE, phrase, ANSWER, reply)
         try:
-            good = counter.seen(ctx, vocab.id_of(GOOD))
-            bad = counter.seen(ctx, vocab.id_of(BAD))
+            exact = outcomejudge.verdict(self.stream, outcomejudge.record(
+                self.stream, head, "{} {}".format(VERDICT, pair_key(phrase, reply))), GOOD, BAD, depth=1)
+            if exact is not None:
+                return exact, True
+            return outcomejudge.verdict(self.stream, outcomejudge.record(
+                self.stream, head, outcomejudge.OUTCOME), GOOD, BAD, depth=outcomejudge.TAIL), False
         except NUMERIC:
-            return None
-        total = good + bad
-        return good / total if total > 0 else None
+            return None, False
 
     def voice(self, phrase: str, proposal: Optional[Proposal],
               teacher: str) -> Optional[Voice]:
         """Голос модели по исходу: (текст, причина, уверенность) / None.
 
-        Не None — предложение уверено (правила ученика: конец реплики, каждое слово
-        выше пола, не вырождено), его оценка не ниже пола, текст отличен от ответа
-        учителя, и оценка выше оценки учителя на MARGIN — либо ответ учителя ещё не
-        судим никакой реакцией. Счётчик прозвучавших голосов растёт здесь же.
+        Не None — среди жадного предложения и его альтернатив (_deliberate, этап
+        516) есть уверенное (конец реплики, каждое слово выше пола, не вырождено)
+        и с оценкой не ниже пола; его текст отличен от ответа учителя, и оценка
+        выше оценки учителя на MARGIN — либо учитель ещё без оценки, и тогда
+        опыт модели о своей паре должен быть ТОЧНЫМ (по одному хвосту ответа
+        нельзя подменять вовсе не судимый ответ: золото «приветствие и прощание» —
+        модель подменила прощание единственным известным ей удачным ответом).
+        Счётчик прозвучавших голосов растёт здесь же.
         """
         if proposal is None or not (self.good or self.bad):
             return None
-        tokens, probs, ended = proposal
-        if not ended or not tokens or not apprentice.plain(tokens) or not apprentice.sure(probs):
+        best = self._deliberate(phrase, proposal)
+        if best is None:
             return None
+        (tokens, probs, ended), mine, exact = best
         text = streammind.speak(tokens)
-        mine, theirs = self.value(phrase, text), self.value(phrase, teacher)
-        if mine is None or mine < streammind.MIN_PROB:
+        theirs, _ = self._value(phrase, teacher)
+        if mine < streammind.MIN_PROB:
             return None
         if apprentice.words(text) == apprentice.words(teacher):
             return None   # тот же текст — звучит учитель со своей причиной
-        if theirs is not None and self.judged.get(pair_key(phrase, teacher)) \
-                and mine < theirs + MARGIN:
-            return None
+        if theirs is None and not exact:
+            return None   # учитель не судим вовсе: нужен точный опыт пары
+        if theirs is not None and mine < theirs + MARGIN:
+            return None   # учитель оценён (точно или по хвосту) и лучше — звучит он
         self.spoke += 1
         sure = sum(probs) / len(probs)
         return (text[:1].upper() + text[1:],
                 "{} (ответ, после которого не переспрашивали; уверенность {:.0%}; "
                 "выучено из опыта — не факт)".format(REASON, sure),
                 "скорее уверен" if sure >= streammind.SURE_PROB else "не уверен")
+
+    def _deliberate(self, phrase: str, proposal: Proposal):
+        """Обдумывание (этап 516): жадное предложение и его альтернативы — лучшее по оценке исхода.
+
+        Возвращает (предложение, оценка, точная ли) или None: годны только
+        законченные, уверенные и невырожденные предложения; оценка — _value (точная
+        по ключу пары или обобщающая по хвосту). Счётчики «статуса»: сколько
+        альтернатив рождено и оценено.
+        """
+        options = [(proposal, 0)] + self.alternatives(phrase, streammind.speak(proposal[0]))
+        self.alt_made += len(options) - 1
+        best = None
+        for index, (one, forced) in enumerate(options):
+            tokens, probs, ended = one
+            if not ended or not tokens or not apprentice.plain(tokens) \
+                    or not apprentice.sure(probs[forced:]):
+                continue   # не закончено, вырождено или слова ПОСЛЕ заданных неуверенны
+            value, exact = self._value(phrase, streammind.speak(tokens))
+            if value is None:
+                continue
+            if index:
+                self.alt_valued += 1
+            if best is None or value > best[1]:
+                best = (one, value, exact)
+        return best
 
     def replay(self, lines: List[str], skip=frozenset()) -> int:
         """Повторить исходы оборотов прошлых встреч по строкам журнала -> сколько закрыто.
@@ -226,18 +314,23 @@ class StreamTalk:
             return []
         share = self.spoke / (self.good + self.bad)
         return ["Поток в диалоге: оборотов судимо {} (удачных {}, неудачных {}); "
-                "ответов предложено {} из {}, прозвучало {} ({:.0%} судимых).".format(
+                "ответов предложено {} из {}, прозвучало {} ({:.0%} судимых); "
+                "обдумано альтернатив {} (судья исхода оценил {}).".format(
                     self.good + self.bad, self.good, self.bad,
-                    self.offered, self.asked, self.spoke, share)]
+                    self.offered, self.asked, self.spoke, share,
+                    self.alt_made, self.alt_valued)]
 
     def _note(self, asked: str, shown: str, reaction: str, outcome: str) -> None:
-        """Записать закрытый оборот в Поток двумя записями (действие и оценка); счёт исходов."""
+        """Записать закрытый оборот в Поток: действие, оценка с ключом и оценка без ключа (этап 516); счёт исходов."""
         self.stream.event_parts([
             "{} {} {}".format(_head(asked, outcome), ANSWER, shown),
             "{} {}".format(REACT, reaction)])
         self.stream.event_parts([
             "{} {} {} {}".format(PHRASE, asked, ANSWER, shown),
             "{} {} {}".format(VERDICT, pair_key(asked, shown), outcome)])
+        self.stream.event_parts([      # этап 516: без ключа — судья узнаёт ответ по хвосту в любой фразе
+            "{} {} {} {}".format(PHRASE, asked, ANSWER, shown),
+            "{} {}".format(VERDICT, outcome)])
         if outcome == GOOD:
             self.good += 1
         else:

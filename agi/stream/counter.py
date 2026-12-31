@@ -136,6 +136,17 @@ class Counter:
                 return node.get(sym, 0)
         return 0
 
+    def node_counts(self, ctx: List[int], depth: int) -> Optional[Dict[int, int]]:
+        """Счётчики продолжений узла глубины depth (последние depth токенов ctx) или None — узла нет.
+
+        Этап 516: судья исхода (core/outcomejudge.py) читает узел ТОЧНОЙ глубины —
+        в нём вся история контекста, тогда как самый глубокий узел при ленивой
+        глубине держит лишь наблюдения с своего рождения.
+        """
+        if depth < 1 or depth > min(self.order, len(ctx)):
+            return None
+        return self.kids[depth].get(self.hashes(ctx)[depth])
+
     # --- учение ------------------------------------------------------------
     def learn(self, ids: List[int], measure: bool = False, every: int = 1) -> Optional[float]:
         """Сосчитать номера; measure — сумма -ln P каждого токена ДО учёта

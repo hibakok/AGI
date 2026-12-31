@@ -15,7 +15,8 @@
 (материал -> без потери: файлы кормят счёт без замера), Stream.replay_step
 (случайное окно истории -> потеря удержания; «сон»: обрезка памяти),
 Stream.context (фраза -> номера контекста), Stream.forecast (контекст ->
-номера, вероятности, конец), Stream.surprise (фраза -> новизна),
+номера, вероятности, конец; lead — заданные первые слова — этап 516),
+Stream.step_scores (контекст -> вероятности кандидатов одного шага), Stream.surprise (фраза -> новизна),
 Stream.consolidate (журнал -> обороты в поток), Stream.save/load/flush,
 Stream.status_line. Кусочный взгляд (второй счёт по элементам) — примесь
 ChunkMix (chunkmix.py).
@@ -28,7 +29,7 @@ import random
 import time
 from pathlib import Path
 from math import log
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .background import Background
 from .assocmix import AssocMix
@@ -343,8 +344,13 @@ class Stream(PersistMixin, ViewLines):
         self.steps += 1
         return loss
 
-    def forecast(self, ctx: List[int], max_len: int = MAX_GEN):
+    def forecast(self, ctx: List[int], max_len: int = MAX_GEN,
+                 lead: Optional[List[int]] = None):
         """Породить продолжение: (номера, вероятности, был ли конец) или None.
+
+        lead (этап 516) — заданные первые слова продолжения (альтернативный
+        кандидат обдумывания): порождение идёт от них, порог уверенности
+        на этих словах не применяется.
 
         Вероятность слова — смесь четырёх взглядов: токенного счёта,
         кусочного (вес выучен во сне), «весов» (обучаемый взгляд) и
@@ -361,52 +367,14 @@ class Stream(PersistMixin, ViewLines):
         self._chunk_start()
         recent = ctx[-HEAD_SCAN:]
         for _ in range(min(max_len, MAX_GEN)):
-            heads = dict(self.counter.heads(hashes, limit=16))
-            view = self.weights.view(recent, self.vocab, self.classes) if self.wshare > 0.01 else None
-            dview = self.deep.view((ctx + ids)[-self.deep.span:], self.vocab) if self.dshare > 0.01 else None
-            syms = set(heads)
-            if view is not None:
-                syms.update(view.probs)
-            if dview is not None:
-                syms.update(dview.probs)
-            cdist = self._copy_probs(ctx)   # взгляд повтора (этап 491; None — доля мала)
-            aspread = self._assoc_spread(ctx + ids)   # взгляд связки (этап 492; None — связей нет)
-            nview = None
-            if self.nshare > 0.01:
-                syms.update(self.vocab.top(12))     # кора может назвать и частое слово
-                cctx = (ctx + ids)[-self.neuro.span:]
-                syms.update(self.neuro.suggest(cctx, self.vocab, self.classes, self.config.neuro.cands))   # свои слова (этап 489)
-                nview = self.neuro.view(cctx, list(syms), self.vocab, self.classes)
-            mview = self._motor_view(ctx + ids, syms) if self.mshare > 0.01 else {}   # взгляд «мотор» (этап 494)
-            aview = self._attn_view(ctx + ids, syms) if self.ashare > 0.01 else {}   # взгляд «внимание» (этап 495)
-            tview = self._tower_view(ctx + ids, syms) if self.tshare > 0.01 else {}   # взгляд «башня» (этап 499)
+            scores = self._step(hashes, recent, ctx, ids)
             best = None
-            for sym in syms:
-                if sym in FORBID:
-                    continue
-                prob = heads.get(sym, 0.0)
-                if self.share > 0.01:
-                    extra = self._chunk_peek(sym)
-                    prob = prob * (1.0 - self.share * min(1.0, extra[1])) + self.share * extra[0]
-                if view is not None:
-                    prob = prob * (1.0 - self.wshare) + self.wshare * view.p_of(sym)
-                if dview is not None:
-                    prob = prob * (1.0 - self.dshare) + self.dshare * dview.p_of(sym)
-                if nview is not None:
-                    prob = prob * (1.0 - self.nshare) + self.nshare * nview.p_of(sym)
-                if mview:
-                    prob = prob * (1.0 - self.mshare) + self.mshare * mview.get(sym, 0.0)
-                if aview:
-                    prob = prob * (1.0 - self.ashare) + self.ashare * aview.get(sym, 0.0)
-                if tview:
-                    prob = prob * (1.0 - self.tshare) + self.tshare * tview.get(sym, 0.0)
-                if cdist is not None:   # этап 491: взгляд повтора — слова вопроса как кандидаты ответа
-                    prob = self._copy_mix(prob, sym, cdist, ctx + ids)
-                if aspread is not None:   # этап 492: слово фразы тянет свой ответ с любого расстояния
-                    prob = self._assoc_mix(prob, sym, aspread, ctx + ids)
+            for sym, prob in scores.items():
                 if best is None or prob > best[1]:
                     best = (sym, prob)
-            if best is None or best[1] < SURE_FLOOR:
+            if lead is not None and len(ids) < len(lead):
+                best = (lead[len(ids)], scores.get(lead[len(ids)], 0.0))   # этап 516: заданные первые слова
+            elif best is None or best[1] < SURE_FLOOR:
                 break
             if best[0] == END_ID:
                 return ids, probs, True
@@ -416,6 +384,72 @@ class Stream(PersistMixin, ViewLines):
             self._chunk_commit(best[0])
             recent = (recent + [best[0]])[-HEAD_SCAN:]
         return ids, probs, False
+
+    def step_scores(self, ctx: List[int], lead: Sequence[int] = ()) -> Dict[int, float]:
+        """Вероятности ВСЕХ кандидатов следующего токена после ctx (+ lead): один шаг прогноза.
+
+        Этап 516: кандидаты обдумывания — альтернативные слова продолжения с их
+        вероятностью (та же смесь взглядов, что в forecast) на любом шаге пути:
+        lead — уже выбранные слова. Пусто — опыта нет.
+        """
+        if self.steps == 0:
+            return {}
+        self._chunk_start()
+        tail = list(ctx) + list(lead)
+        return self._step(self.counter.hashes(tail), tail[-HEAD_SCAN:], ctx, list(lead))
+
+    def _step(self, hashes: List[int], recent: List[int], ctx: List[int],
+              ids: List[int]) -> Dict[int, float]:
+        """Один шаг прогноза: смешанные вероятности кандидатов следующего токена.
+
+        Кирпичик forecast и step_scores: та же формула смеси взглядов, что была
+        в теле forecast до этапа 516 (порядок кандидатов сохранён — ничьи те же).
+        """
+        heads = dict(self.counter.heads(hashes, limit=16))
+        view = self.weights.view(recent, self.vocab, self.classes) if self.wshare > 0.01 else None
+        dview = self.deep.view((ctx + ids)[-self.deep.span:], self.vocab) if self.dshare > 0.01 else None
+        syms = set(heads)
+        if view is not None:
+            syms.update(view.probs)
+        if dview is not None:
+            syms.update(dview.probs)
+        cdist = self._copy_probs(ctx)   # взгляд повтора (этап 491; None — доля мала)
+        aspread = self._assoc_spread(ctx + ids)   # взгляд связки (этап 492; None — связей нет)
+        nview = None
+        if self.nshare > 0.01:
+            syms.update(self.vocab.top(12))     # кора может назвать и частое слово
+            cctx = (ctx + ids)[-self.neuro.span:]
+            syms.update(self.neuro.suggest(cctx, self.vocab, self.classes, self.config.neuro.cands))   # свои слова (этап 489)
+            nview = self.neuro.view(cctx, list(syms), self.vocab, self.classes)
+        mview = self._motor_view(ctx + ids, syms) if self.mshare > 0.01 else {}   # взгляд «мотор» (этап 494)
+        aview = self._attn_view(ctx + ids, syms) if self.ashare > 0.01 else {}   # взгляд «внимание» (этап 495)
+        tview = self._tower_view(ctx + ids, syms) if self.tshare > 0.01 else {}   # взгляд «башня» (этап 499)
+        scores: Dict[int, float] = {}
+        for sym in syms:
+            if sym in FORBID:
+                continue
+            prob = heads.get(sym, 0.0)
+            if self.share > 0.01:
+                extra = self._chunk_peek(sym)
+                prob = prob * (1.0 - self.share * min(1.0, extra[1])) + self.share * extra[0]
+            if view is not None:
+                prob = prob * (1.0 - self.wshare) + self.wshare * view.p_of(sym)
+            if dview is not None:
+                prob = prob * (1.0 - self.dshare) + self.dshare * dview.p_of(sym)
+            if nview is not None:
+                prob = prob * (1.0 - self.nshare) + self.nshare * nview.p_of(sym)
+            if mview:
+                prob = prob * (1.0 - self.mshare) + self.mshare * mview.get(sym, 0.0)
+            if aview:
+                prob = prob * (1.0 - self.ashare) + self.ashare * aview.get(sym, 0.0)
+            if tview:
+                prob = prob * (1.0 - self.tshare) + self.tshare * tview.get(sym, 0.0)
+            if cdist is not None:   # этап 491: взгляд повтора — слова вопроса как кандидаты ответа
+                prob = self._copy_mix(prob, sym, cdist, ctx + ids)
+            if aspread is not None:   # этап 492: слово фразы тянет свой ответ с любого расстояния
+                prob = self._assoc_mix(prob, sym, aspread, ctx + ids)
+            scores[sym] = prob
+        return scores
 
     def _chunk_peek(self, sym: int) -> Tuple[float, float]:
         """(вероятность sym по кусочному взгляду, вся масса кандидатов) — без смены состояния."""
