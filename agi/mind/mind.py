@@ -31,7 +31,7 @@ from typing import Dict, List, Tuple
 from . import acting, hearing, sight, store, text
 from .acting import Acting
 from .associate import Associator
-from .deep import DEEP_SHARE, Deep
+from .deep import AGENT_ROLE, DEEP_SHARE, Deep, FILE_ROLE, USER_ROLE
 from .embed import Embedder
 from .episodes import Episodes
 from .hjudge import Judge
@@ -159,7 +159,12 @@ class Mind(Options, Judging):
         if not items:
             return 0.0
         heard = []
+        mark = FILE_ROLE if (bulk or role == FILE) else (USER_ROLE if role == USER else AGENT_ROLE)   # этап 553: кто говорит
+        opened = False
         for item, kind in items:
+            if not opened:                       # знак роли — перед каждым предложением потока Башни
+                self.deep.role(mark)
+                opened = True
             number = self.lex.id(item)
             soft = self._soft(self.words[-1]) if self.words else []
             if bulk:
@@ -167,6 +172,7 @@ class Mind(Options, Judging):
                 self._push(number, kind)
                 self.deep.push(number)
                 self.tokens += 1
+                opened = kind != "e"
                 continue
             p = self.assoc.probability(self.history, number, soft, len(self.lex))
             bits = -math.log2(p if p > 1e-12 else 1e-12)
@@ -188,6 +194,7 @@ class Mind(Options, Judging):
             self.tokens += 1
             if kind == "e":
                 self._close(role)
+                opened = False
         if self.pending:
             self._close(role)
         self._remember = True
@@ -254,6 +261,16 @@ class Mind(Options, Judging):
 
     # --- сон --------------------------------------------------------------
 
+    def lesson(self, question: str, answer: str, facts: str) -> int:
+        """Школьная пара ума (этап 553): вопрос и ответ учителя с фактами памяти — в поток
+        Башни (только глубина: счёт и векторы точны сами по себе). -> сколько строк услышано."""
+        return self.deep.lesson([(FILE_ROLE, facts)] if facts else [], question, answer)
+
+    def practise(self, facts: str, text_in: str) -> bool:
+        """Живой шаг оборота ума (этап 553): ответ учителя с фактами памяти — синхронный шаг Башни
+        окном «факты, вопрос, ответ». -> шагнуто ли."""
+        return self.deep.practise([(FILE_ROLE, facts)] if facts else [], text_in)
+
     def rehearse(self, budget: float = 0.2) -> int:
         """Сон: сначала глубина учится на услышанном (deep.learn, доля DEEP_SHARE
         бюджета), затем перечитать самые удивившие эпизоды (учатся только векторы —
@@ -315,7 +332,7 @@ class Mind(Options, Judging):
                 "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
-                "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "слияний кусков": self.deep.speller.learned,
+                "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "слияний кусков": self.deep.speller.learned, "голосов башни ума": self.deep.spoken,
                 "голограмм": self.holo.live(), "оценок": self.judged,
                 "исходов ответа": self.policy.total, "перестановок политикой": self.policy.changed,
                 "слов пробела": sum(1 for w in self.holo.questions if self.holo.gap(w))}

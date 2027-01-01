@@ -183,13 +183,14 @@ def turn(text: str, state: AppState):
         reasked = state.streamtalk.reasked   # уверенный ответ не помог — фраза станет зоной
         # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
         proposal = slowmap.timed("ученик", state, lambda: apprentice.propose(text, state))
-        tower = slowmap.timed("башня", state,   # этап 510: собственный голос Башни — предложение ДО учителя
-                              lambda: apprentice.tower_propose(text, state))
+        tower = slowmap.timed("башня", state,   # этап 553: голос Башни УМА (роли и заземление) — предложение ДО учителя
+                              lambda: apprentice.mind_propose(text, state))   # прежний tower_propose — самошкола и проверки
         asked = slowmap.timed("башня по исходу", state,   # этап 523: голос Башни при условии «оборот удачен»
                               lambda: apprentice.tower_asked(text, state))
         acting = slowmap.timed("ответ по исходу", state,   # этап 514: ответ при условии «оборот удачен»
                                lambda: state.streamtalk.propose(text))
         heard = None   # этап 510: ответ, которому учится Поток, если показан голос Башни (анти-самоэхо)
+        state.mind_fixed = None   # этап 553: урок ума при голосе мозга ещё не назначен
         # Этап 233: ДО мышления читается исход прошлого ответа рукописными ветвями:
         # повтор фразы, чей ответ нёс догадку, — «не помогло» (склад outcome, без
         # ключевых слов); выводы повтор не трогает. Этап 258: повтор честен и через
@@ -311,6 +312,7 @@ def turn(text: str, state: AppState):
             # ни «не знаю», ни собственному голосу (исход оборота запишется условной записью)
             heard = False if mind.no_answer(branch_reason) else reply
             reply, reason, confidence = voice
+            state.mind_fixed = "" if heard is False else heard   # этап 553: показан голос мозга — урок ума ОТВЕТ УЧИТЕЛЯ, не свой голос
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
         slowmap.timed("модель себя", state,

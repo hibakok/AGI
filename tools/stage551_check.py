@@ -171,10 +171,14 @@ def check_ring_and_rebuild() -> None:
             and deep.engine().p["E"][:live * d] == old.p["E"][:live * d]
             and deep.engine().p["U"][:live * (d + 4)] == old.p["U"][:live * (d + 4)])
     after = deep.forecast(order[:2], 3)
-    same = len(after) == len(before) and all(a == b and abs(p - q) <= 0.02 * p for (a, p), (b, q) in zip(before, after))
+    # этап 553: строка, рождённая после Башни, получает смещение «услышан один раз» (прежде —
+    # неизвестной и не отнимала массу у прежних); прежние предметы сохраняют ПОРЯДОК и доли между собой
+    sb, sa = sum(q for _i, q in before), max(1e-12, sum(q for _i, q in after))
+    same = len(after) == len(before) and all(a == b and abs(p / sb - q / sa) <= 0.02 * p / sb
+                                            for (a, p), (b, q) in zip(before, after))
     check("строки кончились — Башня перестроена большей, прежние строки перенесены", kept,
           "перестроек {}, строк {}".format(deep.rebuilds, deep.rows))
-    check("прогноз по прежним предметам после перестройки тот же (в пределах 2 %)", same, "{} -> {}".format(before, after))
+    check("прогноз по прежним предметам после перестройки — тот же порядок и те же доли между ними (этап 553)", same, "{} -> {}".format(before, after))
 
 
 def check_store() -> None:

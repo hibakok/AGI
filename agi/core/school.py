@@ -78,7 +78,15 @@ def lesson(state, pairs: int = PAIRS) -> int:
             continue
         try:
             state.stream.school(question, answer, ground=grounding.facts(question, state))   # этап 550: с фактами о предмете
+            _mind_school(question, answer, state)   # этап 553: та же пара — Башне ума
         except (MemoryError, OverflowError, ValueError, FloatingPointError):
             break
         done += 1
     return done
+
+
+def _mind_school(question: str, answer: str, state) -> None:
+    """Школьная пара — и Башне ума (этап 553): весь опыт кормит одну модель; состояние без ума пропускает."""
+    mind = getattr(state, "mind", None)
+    if mind is not None:
+        mind.lesson(question, answer, grounding.fact_text(question, state))

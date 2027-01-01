@@ -128,6 +128,34 @@ def tower_propose(phrase: str, state) -> Optional[Proposal]:
     return decoded, list(probs), bool(ended)
 
 
+def mind_propose(phrase: str, state) -> Optional[Proposal]:
+    """Голос Башни УМА ДО учителя (этап 553): (слова, вероятности, был ли конец) / None.
+
+    Продолжение заземлённого контекста силами Башни ума (agi/mind/deep.py speak):
+    знание программы по теме фразы (grounding.pairs — факты памяти и пары
+    «вопрос -> ответ» эпизодов), последние строки потока ума со знаками ролей и
+    знак Агни. None — ума нет, Башня молода (разгон шага), без ролей, авария
+    модели или пусто; повтор слов человека — не ответ; при знании о теме ответ
+    обязан его касаться (grounding.related). Порог и бандит — прежние (оборота).
+    """
+    deep = getattr(getattr(state, "mind", None), "deep", None)
+    if deep is None:
+        return None
+    try:
+        said = deep.speak(grounding.pairs(phrase, state))
+    except (FloatingPointError, OverflowError, ZeroDivisionError,
+            ValueError, MemoryError):
+        return None
+    if said is None:
+        return None
+    mine, probs, ended = said
+    if not mine or words(" ".join(mine)) == words(phrase):
+        return None      # повторить слова человека — не ответ
+    if not grounding.related(phrase, mine, state):
+        return None      # есть знание о теме, а ответ его не касается — не голос
+    return mine, list(probs), bool(ended)
+
+
 def tower_asked(phrase: str, state) -> Optional[Proposal]:
     """Предложение БАШНИ ПО ИСХОДУ (этап 523): (слова, вероятности, был ли конец) / None.
 

@@ -21,6 +21,12 @@ speller.py: слово — куски BPE («b:▁вор», «b:она»), зн�
 рождении — логарифмы частот строк. Ни одного рукописного знания: орган знает,
 как предсказывать, а не что именно.
 
+Роли и голос (этап 553): перед каждым предложением потока стоит знак роли — кто
+говорит (r:ч человек, r:а Агни, r:ф файл), поэтому Башня различает вопрос и
+ответ. speak порождает ответ после заземления (факты памяти, пары эпизодов) и
+знака Агни; lesson — школьная пара с фактами. roles=False — прежний поток без
+знаков (контроль замеров). Голосом распоряжается оборот (apprentice.mind_propose).
+
 Прогноз предмета (forecast): Башня предсказывает строки; кусок слова
 завершается самым слышанным словом с таким первым куском (словарь _by_key);
 если сильнейшая строка — голая граница слова, смотрится кусок после неё.
@@ -28,9 +34,11 @@ speller.py: слово — куски BPE («b:▁вор», «b:она»), зн�
 Потокобезопасность (этап 539): шаг учёбы, прогноз, перестройка и запись идут
 под замком; слух (push) замок тоже берёт — произношение и словарь строк общие.
 
-Кирпичики: Deep(lex, cfg, pieces=True); push(item) — предмет в кольцо, буфер учёбы и контекст;
+Кирпичики: Deep(lex, cfg, pieces=True, roles=True); push(item) — предмет в кольцо, буфер учёбы и контекст;
 note(item) — только в контекст; tail(n) -> последние n предметов; forecast(ctx, top)
 -> [(предмет, вероятность)]; learn(budget) -> число шагов; done() -> учить нечего;
+role(name) — знак роли в поток; lesson(ground, вопрос, ответ) — школьная пара с фактами;
+speak(ground) -> (слова, вероятности, был ли конец) — голос; ready() — разгон шага пройден;
 to_bytes()/load_bytes() — сохранение (формат DP2; прежний deep.bin не читается —
 глубина рождается заново).
 """
@@ -46,6 +54,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from ..stream.transformer import store as tower_store
 from ..stream.transformer.config import TOWER_LIVE, TowerConfig
 from ..stream.transformer.model import Tower
+from . import text as mind_text
 from .speller import NAME, MARK_NAME, Speller
 
 ROWS0 = 1024           # строк Башни при рождении
@@ -54,29 +63,18 @@ DEEP_SHARE = 0.5       # доля бюджета сна на учёбу глуб
 RING_CAP = 1_000_000   # сколько строк повтора живёт в кольце (8 МБ); старейшие уходят
 REPLAY_EPOCHS = 2      # сколько раз перечитать кольцо после порции нового
 MAGIC = b"DP2"
+from .deepvoice import Voice, top_rows as _top
+from .roles import AGENT_ROLE, END, FILE_ROLE, ROLES, SPEAK_ROWS, USER_ROLE   # noqa: F401 — знаки ролей и конца (roles.py)
 
 
-def _top(probs: Sequence[float], top: int) -> List[Tuple[int, float]]:
-    """Самые вероятные строки: максимум и его номер ищутся C-проходами по списку."""
-    work = list(probs)
-    out: List[Tuple[int, float]] = []
-    for _ in range(top):
-        best = max(work) if work else 0.0
-        if best <= 0.0:
-            break
-        at = work.index(best)
-        out.append((at, best))
-        work[at] = -1.0
-    return out
-
-
-class Deep:
+class Deep(Voice):
     """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором."""
 
-    def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE, pieces: bool = True) -> None:
+    def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE, pieces: bool = True, roles: bool = True) -> None:
         self.lex = lex
         self.cfg = cfg
         self.speller = Speller(pieces=pieces)   # pieces=False — целые слова (режим замера; живой ум — куски)
+        self.roles = roles                     # roles=False — поток без знаков ролей, без голоса и школы (контроль замеров)
         self.names: List[str] = []              # строка -> имя (кусок «b:…» или предмет)
         self._rows: Dict[str, int] = {}         # имя -> строка
         self.counts: Dict[int, int] = {}        # строка -> сколько раз слышана
@@ -97,6 +95,7 @@ class Deep:
         self.epochs = 0                         # кругов повтора
         self.loss: Optional[float] = None
         self.rebuilds = 0
+        self.spoken = 0                       # сколько раз голос Башни ума дал слова (этап 553)
 
     # --- словарь строк ----------------------------------------------------------
 
@@ -131,9 +130,21 @@ class Deep:
             row = len(self.names)
             self._rows[name] = row
             self.names.append(name)
+            self._bias(row)                    # этап 553: смещение новой строки — услышанного один раз, не неизвестного
         if heard:
             self.counts[row] = self.counts.get(row, 0) + 1
         return row
+
+    def _bias(self, row: int) -> None:
+        """Смещение выхода строки, рождённой ПОСЛЕ Башни: логарифм частоты «услышан один раз»
+        (урок 553). Прежде такая строка держала смещение неизвестной (около −11,5): Адам поднимает
+        смещение лишь на шаг обучения за шаг, и новое слово не могло прозвучать тысячи шагов —
+        копирование из контекста не выучивалось (tools/stage553_check: 0/6 против 6/6)."""
+        if self.tower is None:
+            return
+        total = sum(self.counts.values())
+        d = self.tower.cfg.d
+        self.tower.p["U"][row * (d + 4) + d] = math.log(0.99 * 1.001 / total) if total else -math.log(max(1, self.rows - 4))
 
     def _born(self) -> Tower:
         return Tower(self.rows, self.cfg, self._priors(self.rows - 4))
@@ -182,22 +193,42 @@ class Deep:
             out.extend(self._row(r, heard) for r in rows)
         return out
 
+    def _hear_rows(self, rows: List[int]) -> None:
+        """Услышанные строки — в буфер учёбы, кольцо повтора и контекст прогноза."""
+        for row in rows:
+            self.buf.append(row)
+            self.heard += 1
+            self.ring.append(row)
+            self.recent.append(row)
+        del self.ring[:-RING_CAP]
+        del self.recent[:-self.cfg.ctx]
+        self._grant = -1                         # новое пришло — круги повтора назначатся после опустошения buf
+
     def push(self, item: int) -> None:
         """Предмет — в кольцо, буфер учёбы и контекст; слияния кусков учатся из услышанных слов."""
         with self.lock:
             name = self.lex.name(item)
             if self.speller.pieces and name.startswith("w:") and self.speller.hear(name[2:]):
                 self.speller.learn()
-            for row in self._rows_of([item], True):
-                self.buf.append(row)
-                self.heard += 1
-                self.ring.append(row)
-                self.recent.append(row)
+            self._hear_rows(self._rows_of([item], True))
             self.last.append(item)
-            del self.ring[:-RING_CAP]
-            del self.recent[:-self.cfg.ctx]
             del self.last[:-self.cfg.ctx]
-            self._grant = -1                     # новое пришло — круги повтора назначатся после опустошения buf
+
+    def _mark(self, rows: List[int], name: str, heard: bool) -> None:
+        """Знак роли в конец списка строк — после знака конца, если его там ещё нет."""
+        if rows and self.names[rows[-1]] != END:
+            rows.append(self._row(END, heard))
+        rows.append(self._row(name, heard))
+
+    def role(self, name: str) -> None:
+        """Знак роли перед предложением потока (этап 553): кто говорит — услышан как строка;
+        прежде — знак конца, если фраза его не несёт (один вид оборота у слуха, урока и голоса)."""
+        if not self.roles:
+            return
+        with self.lock:
+            if self.recent and self.names[self.recent[-1]] != END:
+                self._hear_rows([self._row(END, True)])
+            self._hear_rows([self._row(name, True)])
 
     def note(self, item: int) -> None:
         """Предмет только в контекст прогноза (без учёбы): так замер читает отложенный текст."""
@@ -228,10 +259,11 @@ class Deep:
         engine = self.engine()
         probs = engine.probs_last(array("q", rows))
         live = min(len(self.names), len(probs))
-        ranked = _top(probs[:live], top)
+        wide = top + len(ROLES) + 1
+        ranked = [(r, p) for r, p in _top(probs[:live], wide) if self.names[r] not in ROLES][:top]   # знак роли — не предмет
         if ranked and self.names[ranked[0][0]] == MARK_NAME:      # голая граница — смотрим кусок после неё
             after = engine.decode(ranked[0][0], len(rows))[:live]  # (сама граница границей не продолжается)
-            ranked = [(r, p) for r, p in _top(after, top + 1) if self.names[r] != MARK_NAME][:top]
+            ranked = [(r, p) for r, p in _top(after, wide) if self.names[r] != MARK_NAME and self.names[r] not in ROLES][:top]
         return self._guesses(ranked)
 
     def _guesses(self, ranked: List[Tuple[int, float]]) -> List[Tuple[int, float]]:
@@ -248,6 +280,65 @@ class Deep:
             else:
                 out.append((self.lex.id(name), p))
         return out
+
+    # --- роли, школа и голос (этап 553) ---------------------------------------
+
+    def ready(self) -> bool:
+        """Башня ума может говорить: рождена и прошла разгон шага учёбы (молодая лепечет)."""
+        return self.tower is not None and self.steps >= self.cfg.warmup
+
+    def _rows_of_text(self, text_in: str, heard: bool) -> List[int]:
+        """Текст -> строки Башни: предметы текста через словарь ума и произношение (heard — считать услышанными)."""
+        return self._rows_of([self.lex.id(item) for item, _kind in mind_text.tokens(text_in)], heard)
+
+    def _turn_rows(self, ground: Sequence[Tuple[str, str]], question: str, answer: str) -> List[int]:
+        """Строки оборота с заземлением (вид оборота прежнего Потока, этап 550): «знак роли, текст»
+        каждой строки ground, знак человека, вопрос, конец, знак Агни, ответ, конец."""
+        rows: List[int] = []
+        for mark, text_in in ground:
+            self._mark(rows, mark, True)
+            rows.extend(self._rows_of_text(text_in, True))
+        self._mark(rows, USER_ROLE, True)
+        rows.extend(self._rows_of_text(question, True))
+        rows.append(self._row(END, True))
+        self._mark(rows, AGENT_ROLE, True)
+        rows.extend(self._rows_of_text(answer, True))
+        rows.append(self._row(END, True))
+        return rows
+
+    def _step_turn(self, rows: List[int], history: bool = False) -> bool:
+        """Синхронный шаг по окну оборота: строки оборота (до ctx + 1), каждая — цель ровно один раз;
+        длиннее окна — последние строки. history=False (школа): окно — ТОЛЬКО урок, без истории:
+        прошлые уроки о тех же предметах с другими ответами мешают копированию (замер: 6/6 против
+        1/6, tools/stage553_check); history=True (живой оборот, факты истинны): впереди история
+        из кольца до окна, как в прежнем Потоке. False — авария модели."""
+        if history and len(rows) < self.cfg.ctx + 1:
+            rows = list(self.ring[-(self.cfg.ctx + 1 - len(rows)):]) + list(rows)
+        try:
+            window = array("q", rows[-(self.cfg.ctx + 1):])
+            loss = self.engine().step(window)
+        except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError, MemoryError):
+            return False
+        self.steps += 1
+        self.loss = loss if self.loss is None else 0.98 * self.loss + 0.02 * loss
+        return True
+
+    def lesson(self, ground: Sequence[Tuple[str, str]], question: str, answer: str) -> int:
+        """Школьная пара с заземлением (этап 553): оборот «факты, вопрос, ответ» — СИНХРОННЫЙ шаг
+        Башни по окну урока целиком (копирование из контекста так и выучивается: этап 550), затем
+        строки — в буфер повтора. -> сколько строк; без ролей — 0."""
+        if not self.roles:
+            return 0
+        with self.lock:
+            rows = self._turn_rows(ground, question, answer)
+            self._step_turn(rows)
+            for row in rows:                  # учёба и повтор — да, контекст живого диалога — нет
+                self.buf.append(row)
+                self.ring.append(row)
+            self.heard += len(rows)
+            del self.ring[:-RING_CAP]
+            self._grant = -1
+        return len(rows)
 
     # --- сон --------------------------------------------------------------------
 

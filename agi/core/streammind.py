@@ -47,6 +47,9 @@ def learn_turn(user_text: str, reply_text: str, state) -> None:
     """
     try:
         state.stream.turn(user_text, reply_text, ground=grounding.facts(user_text, state))   # этап 550
+        mind = getattr(state, "mind", None)   # этап 553: тот же живой шаг — Башне ума, окном с фактами впереди
+        if mind is not None:
+            mind.practise(grounding.fact_text(user_text, state), reply_text)
     except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError):
         pass
 

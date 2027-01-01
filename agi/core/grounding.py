@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
+from ..mind.deep import AGENT_ROLE, FILE_ROLE, USER_ROLE
 from ..stream import stems
 from ..stream.tokens import AGENT_ID, END_ID, FILE_ID, USER_ID
 
@@ -249,3 +250,25 @@ def context(phrase: str, state, limit: int) -> List[int]:
     ground = ids(phrase, state)
     room = max(limit - len(ground), len(tail))
     return ground + stream.talk.context(tail, room)
+
+
+def fact_text(phrase: str, state) -> str:
+    """Факты памяти по теме фразы одной строкой (школьная пара Башни ума, этап 553); пусто — фактов нет."""
+    found = [text_in for _number, kind, text_in, _answer in lines(phrase, state) if kind == FACT]
+    return ". ".join(found) if found else ""
+
+
+def pairs(phrase: str, state, facts_only: bool = False) -> List[Tuple[str, str]]:
+    """Заземление фразы парами «знак роли, текст» для Башни ума (этап 553): факты памяти —
+    одним файлом, пары «вопрос -> ответ» эпизодов — оборотами (человек, Агни); свежие пары —
+    ближе к фразе. facts_only — одни факты. Пусто — знакомых программе слов нет."""
+    out: List[Tuple[str, str]] = []
+    if not facts_only:
+        for _number, kind, text_in, answer in reversed(lines(phrase, state)):
+            if kind != FACT:
+                out.append((USER_ROLE, text_in))
+                out.append((AGENT_ROLE, answer))
+    fact = fact_text(phrase, state)
+    if fact:
+        out.insert(0, (FILE_ROLE, fact))
+    return out

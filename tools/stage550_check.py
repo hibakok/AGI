@@ -392,6 +392,9 @@ def check_pause_ceiling() -> None:
             _time.sleep(0.6)
             return 1
 
+        def done(self):   # этап 551 добавил глубине done() — двойник получает его (этап 553)
+            return False
+
     class SlowStream:
         def replay_step(self):
             _time.sleep(0.6)

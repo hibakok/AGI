@@ -131,10 +131,14 @@ def check_rebuild() -> None:
             and deep.engine().p["U"][:live * (d + 4)] == old.p["U"][:live * (d + 4)]
             and deep.engine().p["E"][deep.rows * d:deep.rows * d + live * d] == old.p["E"][old.rows * d:old.rows * d + live * d])
     after = deep.forecast(order[:2], 3)
-    same = len(after) == len(before) and all(a == b and abs(p - q) <= 0.02 * p for (a, p), (b, q) in zip(before, after))
+    # этап 553: строка, рождённая после Башни, получает смещение «услышан один раз» (прежде —
+    # неизвестной и не отнимала массу у прежних); прежние предметы сохраняют ПОРЯДОК и доли между собой
+    sb, sa = sum(q for _i, q in before), max(1e-12, sum(q for _i, q in after))
+    same = len(after) == len(before) and all(a == b and abs(p / sb - q / sa) <= 0.02 * p / sb
+                                            for (a, p), (b, q) in zip(before, after))
     check("строки кончились — Башня перестроена большей, прежние строки и моменты перенесены", kept,
           "перестроек {}, строк {}".format(deep.rebuilds, deep.rows))
-    check("прогноз по прежним предметам после перестройки тот же (в пределах 2 %)", same, "{} -> {}".format(before, after))
+    check("прогноз по прежним предметам после перестройки — тот же порядок и те же доли между ними (этап 553)", same, "{} -> {}".format(before, after))
     fresh = deep.forecast([lex.id("p:нов5")], 2)
     check("новые предметы получают вероятность", bool(fresh) and all(p > 0.0 for _, p in fresh), str(fresh))
 

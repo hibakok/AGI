@@ -109,7 +109,8 @@ def first(text: str, teacher: str, teacher_kind: str, state) -> str:
 станет его уроком (lesson_of), только если учитель не отказался («не знаю»
 уроком не бывает — иначе ум запомнил бы чужое незнание). Не уверен — показан
 ответ учителя, и он же — урок, как прежде. Возврат — ответ к показу."""
-    state.mind_teacher = None
+    fixed = getattr(state, "mind_fixed", None)   # этап 553: голос мозга показан — урок ума уже назначен (ответ учителя)
+    state.mind_teacher = fixed
     state.mind_spoken = False
     state.mind_choice = None
     try:
@@ -132,7 +133,7 @@ def first(text: str, teacher: str, teacher_kind: str, state) -> str:
         if not spoke:
             return teacher
         state.mind.spoken += 1
-        state.mind_teacher = teacher if not unanswered else ""
+        state.mind_teacher = fixed if fixed is not None else (teacher if not unanswered else "")
         return "{}\n(мой ответ из опыта: {}; уверенность {:.0%})".format(answer, reason, confidence)
     except Exception:  # noqa: BLE001 — ошибка ума не рвёт диалог
         return teacher
