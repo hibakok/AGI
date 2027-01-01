@@ -65,6 +65,7 @@ def read_sound(path: Path, stamp: Tuple[int, float],
         return ("— «{}»: не смог послушать звук — понимаю WAV "
                 "(несжатый PCM 8/16 бит); чужие кодеки и битые файлы "
                 "не тяну.".format(path.name)), []
+    mind_voice.sound(heard, path.stem, state)   # этап 537: новый ум слушает звук, имя файла — подпись
     state.soundlib.note(
         path.name,
         (path.name, heard.total_ms, heard.heard_ms, heard.windows),
@@ -124,3 +125,5 @@ def _line(name: str, heard) -> str:
         line += " Файл длинный — услышал первые {}.".format(
             _seconds(heard.heard_ms))
     return line
+
+from ..mind import voice as mind_voice  # noqa: E402

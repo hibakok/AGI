@@ -465,7 +465,7 @@ def turn(text: str, state: AppState):
     # stats.flush) — запись в каждом обороте превратила бы лень
     # в ту же запись на каждый ответ.
     state.slowmap.flush()
-    return reply
+    return mind_voice.first(text, reply, answerkind.kind(reason), state)   # этап 534: голос ума первым
 
 
 def run(state: AppState) -> None:
@@ -491,7 +491,7 @@ def run(state: AppState) -> None:
             return
         # Журнал — данные, а не оформление: пометки статуса не пишем.
         state.journal.write_agent(ui.plain(reply))
-        mind_voice.lesson(reply, state)   # этап 530: ответ учителя — урок нового ума
+        mind_voice.lesson_of(reply, state)   # этап 530/534: ответ учителя — урок ума (отказ учителя — не урок)
         ui.print_reply(reply)
 
 

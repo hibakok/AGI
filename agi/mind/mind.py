@@ -27,19 +27,24 @@ from __future__ import annotations
 import math
 import random
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import store, text
+from . import acting
+from .acting import Acting
 from .associate import Associator
 from .embed import Embedder
 from .episodes import Episodes
 from .lexicon import Lexicon
 from .meaning import Meaning
 from .mixer import Mixer, merge
+from . import hearing, sight
+from .structure import PIC_KINDS, Structure
 
 USER = "пользователь"
 AGENT = "агни"
 FILE = "файл"
+PICTURE = "картинка"
 HISTORY_CAP = 8
 WORDS_CAP = 4
 MIN_COVERAGE = 0.5      # ниже этой доли запроса эпизод не считается вспомненным
@@ -49,6 +54,9 @@ MIN_NEXT = 0.35          # порог вероятности для ответа
 MIN_SURE = 0.67          # и порог надёжности длинного контекста (он встречался не один раз)
 CONTEST_EVERY = 8        # состязание взглядов — каждые столько услышанных слов
 MEANING_MIN_STEP = 64    # векторы говорят в ответе только после стольких шагов учёбы
+MIN_LINK = 0.3          # порог веса ответа «бывает вместе с названным» (связи)
+MIN_ANALOG = 0.2        # порог веса ответа по аналогии (перенос с похожего)
+MIN_FAMILIAR = 0.5      # доля слов вопроса, которые ум хотя бы раз слышал во фразах
 
 
 class Mind:
@@ -61,6 +69,8 @@ class Mind:
         self.meaning = Meaning(self.lex)
         self.embed = Embedder(self.lex)
         self.mixer = Mixer()
+        self.structure = Structure(self.lex)
+        self.acting = Acting(self)
         self.history: List[int] = []
         self.words: List[int] = []
         self.pending: List[int] = []
@@ -73,6 +83,11 @@ class Mind:
         self.phrases = 0
         self.rehearsed = 0
         self.hits = 0
+        self.link_answers = 0      # сколько раз ответили связи (этап 532)
+        self.analogies = 0        # сколько раз ответила аналогия
+        self.pictures = 0         # сколько картинок ум увидел (этап 533)
+        self.spoken = 0            # сколько раз ум ответил в обороте раньше учителя (этап 534)
+        self._remember = True     # пишется ли текущая фраза в эпизоды
         self.word_steps = 0        # сколько слов услышано (таймер состязаний)
         self.folder = folder
         self.dirty = False
@@ -115,12 +130,21 @@ class Mind:
         self.mixer.judge(target, counted[0][0] if counted else None, vectors[0][0] if vectors else None)
 
     def hear(self, text_in: str, role: str = USER) -> float:
-        """Услышать фразу. Каждый предмет предсказывается до прослушивания,
-        сверяется и выучивается; возвращает среднее удивление фразы в битах."""
+        """Услышать фразу: текст превращается в предметы и проходит hear_items."""
         if not text_in or not text_in.strip():
             return 0.0
+        return self.hear_items(text.tokens(text_in), role)
+
+    def hear_items(self, items: List[Tuple[str, str]], role: str = USER, remember: bool = True) -> float:
+        """Услышать предметы опыта — слова, знаки конца, кусочки картинки (этап 533).
+        Каждый предмет предсказывается до прослушивания, сверяется и выучивается;
+        возвращает среднее удивление в битах. remember=False — фраза не пишется
+        в эпизоды (ходы партий, этап 535), порядок слов и связи учатся всё равно."""
+        self._remember = remember
+        if not items:
+            return 0.0
         heard = []
-        for item, kind in text.tokens(text_in):
+        for item, kind in items:
             number = self.lex.id(item)
             soft = self._soft(self.words[-1]) if self.words else []
             p = self.assoc.probability(self.history, number, soft, len(self.lex))
@@ -144,6 +168,7 @@ class Mind:
                 self._close(role)
         if self.pending:
             self._close(role)
+        self._remember = True
         mean = sum(heard) / len(heard) if heard else 0.0
         self.surprise = mean if self.surprise is None else 0.98 * self.surprise + 0.02 * mean
         self.dirty = True
@@ -164,44 +189,82 @@ class Mind:
             if name.startswith("w:"):
                 for g in text.grams(name):
                     indexed.add(self.lex.id(g))
-        link = -1
-        row = len(self.episodes.rows)
-        if role != USER and self.last_role == USER and self.last_row >= 0:
-            link = self.last_row
-            self.episodes.rows[link][3] = row
-        self.episodes.add(ids, role, text.join(self.pending_text), link, self._mean_bits(), tuple(indexed))
-        self.last_row = row
-        self.last_role = role
+        if self._remember:
+            link = -1
+            row = len(self.episodes.rows)
+            if role != USER and self.last_role == USER and self.last_row >= 0:
+                link = self.last_row
+                self.episodes.rows[link][3] = row
+            self.episodes.add(ids, role, text.join(self.pending_text), link, self._mean_bits(), tuple(indexed))
+            self.last_row = row
+            self.last_role = role
+        if self.lex.name(ids[-1]) != "e:?":            # вопрос — запрос, не свидетельство
+            self.structure.learn(ids)                       # этап 532: связи слов фразы — состав смысла
         self.phrases += 1
         self.pending, self.pending_text, self.pending_bits = [], [], []
 
     # --- ответ ------------------------------------------------------------
 
-    def _cue(self, text_in: str) -> List[int]:
-        """Предметы запроса: слова и их кусочки."""
+    def _cue(self, items: List[str]) -> List[int]:
+        """Предметы запроса: слова, их кусочки и кусочки картинки."""
         cue = []
-        for item, kind in text.tokens(text_in):
-            if kind != "w":
-                continue
-            cue.append(self.lex.id(item))
-            for g in text.grams(item):
-                cue.append(self.lex.id(g))
+        for item in items:
+            if item.startswith("w:"):
+                cue.append(self.lex.id(item))
+                for g in text.grams(item):
+                    cue.append(self.lex.id(g))
+            elif item[:2] in ("p:", "q:"):
+                cue.append(self.lex.id(item))
         return cue
 
     def answer(self, text_in: str) -> Tuple[str, float, str]:
         """Ответ из собственного опыта: (текст, уверенность 0..1, причина)."""
-        if not self.tokens:
+        return self.answer_items([item for item, _ in text.tokens(text_in)])
+
+    def answer_items(self, items: List[str]) -> Tuple[str, float, str]:
+        """Ответ на запрос из предметов опыта (слова и/или кусочки картинки)."""
+        if not self.tokens or not items:
             return ("", 0.0, "нет опыта")
-        cue = set(self._cue(text_in))
+        cue = set(self._cue(items))
         ranked = [(cov, row) for cov, row in self.episodes.recall(cue) if cov >= MIN_COVERAGE]
+        remembered = self._remembered(ranked)
+        if remembered:
+            return remembered
+        asked = [self.lex.id(item) for item in items]
+        linked = self._by_structure(asked)      # этап 532: обучаемый ответ раньше рукописных правил
+        if linked:
+            return linked
         if ranked:
-            found = self._from_episodes(ranked, cue, text.join([item for item, _ in text.tokens(text_in)]))
+            found = self._from_episodes(ranked, cue, text.join(items))
             if found:
                 return found
-        asked = [self.lex.id(item) for item, _ in text.tokens(text_in)]
         last = [i for i in asked if self._is_word(i)]
         soft = self._soft(last[-1]) if last else []
         return self._by_order(self.history + asked, soft)
+
+    def _by_structure(self, asked: List[int]) -> Optional[Tuple[str, float, str]]:
+        """Ответ составом смысла (structure.py): что бывает вместе с названным,
+        затем перенос с похожего слова. Каждый путь требует запаса над вторым
+        кандидатом — иначе ум не уверен и молчит."""
+        known = [i for i in asked if self._is_word(i) or self.lex.name(i)[:2] in PIC_KINDS]
+        if len(known) < 2 or not self.structure.pairs:
+            return None
+        familiar = self.structure.familiar(known)
+        if familiar < MIN_FAMILIAR:
+            return None                      # больше половины слов вопроса ум никогда не слышал
+        exclude = set(asked)
+        pos = {item: number for number, item in enumerate(asked)}
+        linked = self.structure.ask(known, exclude, 2, pos)
+        if linked and linked[0][1] >= MIN_LINK and linked[0][1] >= MIN_LEAD * (linked[1][1] if len(linked) > 1 else 0.0):
+            self.link_answers += 1
+            return (text.plain(self.lex.name(linked[0][0])), min(1.0, linked[0][1]) * familiar,
+                    "это бывает вместе с названным")
+        analog = self.structure.analog(known, exclude, 2, pos)
+        if analog and analog[0][1] >= MIN_ANALOG and analog[0][1] >= MIN_LEAD * (analog[1][1] if len(analog) > 1 else 0.0):
+            self.analogies += 1
+            return (text.plain(self.lex.name(analog[0][0])), min(1.0, analog[0][1]) * familiar,
+                    "по аналогии с «{}»".format(text.plain(self.lex.name(analog[0][2]))))
+        return None
 
     def _by_order(self, ctx: List[int], soft: List[int]) -> Tuple[str, float, str]:
         """Ответ порядком слов: уверенный счёт, затем смесь счёта и векторов."""
@@ -221,38 +284,24 @@ class Mind:
             return (text.plain(self.lex.name(mixed[0][0])), mixed[0][1], "по смыслу слов")
         return ("", 0.0, "не знаю")
 
-    def _from_episodes(self, ranked, cue, asked_text):
-        """Ответ из вспомненных эпизодов: прежний ответ на такой вопрос, редкий
-        предмет, который был вместе с названным, или сама похожая фраза."""
+    def _remembered(self, ranked):
+        """Прежний ответ на такой же вопрос (правило 1 — память, остаётся первым)."""
         for cov, row in ranked:
             record = self.episodes.rows[row]
-            asked = any(self.lex.name(i) == "e:?" for i in record[0])
-            if asked and record[1] == USER and record[3] >= 0:
+            if any(self.lex.name(i) == "e:?" for i in record[0]) and record[1] == USER and record[3] >= 0:
                 return (self.episodes.rows[record[3]][2], min(1.0, cov), "помню ответ на этот вопрос")
-        related = self.episodes.related(self._alike(cue, [row for _, row in ranked]), MIN_COVERAGE, 2)
-        if related:
-            best = related[0]
-            second = related[1][1] if len(related) > 1 else 0.0
-            if best[1] >= MIN_ITEM and best[1] >= MIN_LEAD * second:
-                return (text.plain(self.lex.name(best[0])), ranked[0][0] * 0.9, "это было вместе с названным")
+        return None
+
+    def _from_episodes(self, ranked, cue, asked_text):
+        """Рукописное правило ответа из вспомненных эпизодов (одно; правило
+        «редкий предмет рядом» удалено на этапе 532 — связи и аналогия в
+        structure.py точнее): вопрос совпадает с началом известной фразы —
+        ум возвращает саму фразу."""
         cov, row = ranked[0]
         record = self.episodes.rows[row]
         if cov >= 0.75 and record[2].lower() != asked_text.lower():
             return (record[2], cov * 0.7, "помню похожую фразу")
         return None
-
-    def _alike(self, cue, rows):
-        """Считать частью запроса и те слова эпизодов, что делят начало со словом
-        запроса («дышат» для «дышит»): они не соперничают с настоящим ответом."""
-        heads = {i for i in cue if self.lex.name(i).startswith("g:^") and len(self.lex.name(i)) == 6}
-        extra = set(cue)
-        for row in rows:
-            for i in self.episodes.rows[row][0]:
-                name = self.lex.name(i)
-                if name.startswith("w:") and i not in extra:
-                    if any(self.lex.id(g) in heads for g in text.grams(name) if len(g) == 6):
-                        extra.add(i)
-        return extra
 
     # --- сон --------------------------------------------------------------
 
@@ -304,7 +353,10 @@ class Mind:
                 "удивление": None if self.surprise is None else round(self.surprise, 2),
                 "повторено": self.rehearsed, "вспомнено": self.hits,
                 "векторы": self.embed.step, "вес векторов": round(self.mixer.share()[1], 2),
-                "точность счёта": self._rate(0), "точность векторов": self._rate(1)}
+                "точность счёта": self._rate(0), "точность векторов": self._rate(1),
+                "связей": self.structure.pairs, "ответы связями": self.link_answers,
+                "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
+                "игр": self.acting.games, "побед": self.acting.wins}
 
     def _rate(self, view: int) -> float:
         """Доля верных лучших догадок взгляда на состязаниях (0..1)."""
@@ -332,3 +384,80 @@ class Mind:
         else:
             found = self.meaning.near(number)
         return [(text.plain(self.lex.name(i)), round(s, 2)) for i, s in found]
+
+    def look(self, picture, caption: str = "") -> Tuple[str, float, str]:
+        """Посмотреть картинку: сначала ответить, что это, по прежнему опыту
+        (честно — до подписи), затем услышать её кусочки вместе с подписью
+        (слова подписи связываются со всеми кусочками) и учиться."""
+        found = self.recognize(picture)
+        words = text.tokens(caption) if caption else []
+        self.hear_items(words + sight.items(picture), PICTURE)
+        self.pictures += 1
+        return found
+
+    def listen(self, listened, caption: str = "") -> Tuple[str, float, str]:
+        """Послушать звук: сначала ответить, что это, по прежнему опыту, затем
+        услышать его кусочки вместе с подписью (слова подписи связываются со
+        всеми кусочками) и учиться."""
+        found = self.recognize_sound(listened)
+        words = text.tokens(caption) if caption else []
+        self.hear_items(words + hearing.items(listened), PICTURE)
+        self.pictures += 1
+        return found
+
+    def recognize_sound(self, listened) -> Tuple[str, float, str]:
+        """Что это за звук — только по прежнему опыту (кусочки звука -> слова подписей)."""
+        answer, confidence, reason = self.answer_items([name for name, _ in hearing.items(listened)])
+        if answer[:2] in PIC_KINDS:
+            return ("", 0.0, "не знаю")
+        return (answer, confidence, reason)
+
+    def recognize(self, picture) -> Tuple[str, float, str]:
+        """Что это за картинка — только по прежнему опыту (кусочки -> слова подписей)."""
+        answer, confidence, reason = self.answer_items([name for name, _ in sight.items(picture)])
+        if answer[:2] in PIC_KINDS:
+            return ("", 0.0, "не знаю")
+        return (answer, confidence, reason)
+
+    def imagine(self, word: str) -> str:
+        """«Покажи X»: картинка из памяти — эпизод, где больше всего кусочков, связанных со словом."""
+        item = "w:" + word.lower()
+        if not self.lex.has(item) or not self.structure.pairs:
+            return ""
+        found = self.structure.ask([self.lex.id(item)], set(), 8)
+        pics = [i for i, _ in found if self.lex.name(i)[:2] in PIC_KINDS]
+        votes: Dict[int, int] = {}
+        for pic in pics:
+            for row in self.episodes.index.get(pic, ()):
+                if row >= self.episodes.start:
+                    votes[row] = votes.get(row, 0) + 1
+        if not votes:
+            return ""
+        best = max(votes, key=votes.get)
+        return sight.render([self.lex.name(i) for i in self.episodes.rows[best][0]])
+
+    def play(self, make_world, actions=None, limit: int = 60):
+        """Сыграть партию в мире, выбирая ходы предсказанием исхода (acting.py), и
+        записать её как опыт. actions=None — ходы называет сам мир (world.actions(),
+        мир с соперником). Возврат (выиграна, число ходов, ходы)."""
+        world = make_world()
+        moves = []
+        while not world.finished() and len(moves) < limit:
+            state_text = world.state()
+            legal = acting.legal(state_text, actions if actions is not None else world.actions())
+            action, _ = self.acting.choose(state_text, legal)
+            world.act(action)
+            moves.append((state_text, action))
+        won = world.won() if hasattr(world, "won") else world.finished()
+        marks = acting.board(world.state())
+        drawn = bool(hasattr(world, "won") and world.finished() and not won and marks is not None and "." not in marks)
+        self.acting.note_game(moves, "+" if won else "=" if drawn else "-")
+        return won, len(moves), moves
+
+    def links(self, word: str) -> List[Tuple[str, float]]:
+        """С чем бывает слово — по связям из опыта (для осмотра ума)."""
+        item = "w:" + word.lower()
+        if not self.lex.has(item):
+            return []
+        found = self.structure.neighbors(self.lex.id(item))
+        return [(text.plain(self.lex.name(i)), round(w, 2)) for i, w in found]

@@ -9,7 +9,10 @@
 Кирпичики: make(ram) -> Mind (новорождённый или прочитанный с диска);
 hear(text, state) — реплика человека; lesson(reply, state) — ответ учителя;
 file(text, state) — текст файла опыта; sleep(state) — шаг сна и ленивая запись;
-farewell(state) — запись при прощании; cmd_mind(args, state) -> ответ команды.
+farewell(state) — запись при прощании; cmd_mind(args, state) -> ответ команды;
+picture(picture, name, state) — картинка файла опыта (этап 533); first(text,
+teacher, kind, state) -> ответ к показу — голос ума первым (этап 534); lesson_of(reply,
+state) — урок ума после показа.
 """
 from __future__ import annotations
 
@@ -17,6 +20,8 @@ from ..system import paths
 from .mind import AGENT, FILE, USER, Mind
 
 SAVE_EVERY = 400      # сколько фраз между ленивыми записями на диск
+MIN_SPEAK = 0.5       # уверенность, с которой ум говорит в обороте раньше учителя (этап 534)
+OWN_REASONS = ("помню ответ", "это бывает вместе", "по аналогии")   # собственные ответы ума из опыта
 SLEEP_BUDGET = 0.1    # секунд сна на шаг паузы диалога
 
 
@@ -57,6 +62,56 @@ def file(text: str, state) -> None:
         pass
 
 
+def picture(picture, name: str, state) -> None:
+    """Картинка файла опыта (этап 533): ум смотрит её; имя файла — подпись,
+    слова подписи связываются с кусочками картинки. Ошибка ума не рвёт чтение файлов."""
+    try:
+        from . import text as mind_text
+        state.mind.look(picture, " ".join(mind_text.words(name)))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def first(text: str, teacher: str, teacher_kind: str, state) -> str:
+    """Голос ума первым (этап 534): ум отвечает в обороте РАНЬШЕ учителя, когда
+уверен и ответ его собственный — из опыта. Показан ответ ума; ответ учителя
+станет его уроком (lesson_of), только если учитель не отказался («не знаю»
+уроком не бывает — иначе ум запомнил бы чужое незнание). Не уверен — показан
+ответ учителя, и он же — урок, как прежде. Возврат — ответ к показу."""
+    state.mind_teacher = None
+    try:
+        if not text.rstrip().endswith("?"):
+            return teacher                  # утверждение ум слушает и учит, а не отвечает на него
+        answer, confidence, reason = state.mind.answer(text)
+        if not answer or confidence < MIN_SPEAK or not reason.startswith(OWN_REASONS):
+            return teacher
+        state.mind.spoken += 1
+        state.mind_teacher = teacher if teacher_kind != "без ответа" else ""
+        return "{}\n(мой ответ из опыта: {}; уверенность {:.0%})".format(answer, reason, confidence)
+    except Exception:  # noqa: BLE001 — ошибка ума не рвёт диалог
+        return teacher
+
+
+def lesson_of(reply: str, state) -> None:
+    """Ответ, показанный в обороте, — урок ума (этап 530). Если говорил ум
+    (этап 534), урок — ответ учителя; отказ учителя уроком не бывает."""
+    try:
+        text = getattr(state, "mind_teacher", None)
+        lesson(text if text is not None else reply, state)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def sound(listened, name: str, state) -> None:
+    """Звук файла опыта (этап 537): ум слушает его; имя файла — подпись,
+    слова подписи связываются с кусочками звука. Ошибка ума не рвёт чтение файлов."""
+    try:
+        from . import text as mind_text
+        state.mind.listen(listened, " ".join(mind_text.words(name)))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def sleep(state) -> None:
     """Шаг паузы диалога: повторить самые удивившие эпизоды, лениво записать."""
     try:
@@ -78,7 +133,10 @@ def farewell(state) -> None:
 
 def cmd_mind(args: str, state) -> str:
     """ум [слово]: меры ума, его собственный ответ на последнюю реплику и
-    соседи слова по смыслу (ум кот)."""
+    соседи слова по смыслу и его связи (ум кот); ум картинка ПУТЬ — что ум видит
+    на картинке файла; ум звук ПУТЬ — что ум слышит в звуке файла; ум покажи СЛОВО —
+    картинка из памяти ума; ум сыграй N —
+    сыграть N партий в «поляну» и показать, сколько выиграно."""
     mind = state.mind
     lines = ["Ум (всё выучено из опыта): " + ", ".join(
         "{} {}".format(value, key) for key, value in mind.status().items()) + "."]
@@ -90,8 +148,72 @@ def cmd_mind(args: str, state) -> str:
         else:
             lines.append("На «{}» у меня своего ответа нет ({}).".format(last, reason))
     word = args.strip()
+    if word.startswith("картинка "):
+        return "\n".join(lines + [_look(word[len("картинка "):].strip(), state)])
+    if word.startswith("звук "):
+        return "\n".join(lines + [_hear(word[len("звук "):].strip(), state)])
+    if word.startswith("сыграй") or word.startswith("сыграть"):
+        return "\n".join(lines + [_play(word.split(" ", 1)[1].strip() if " " in word else "", state)])
+    if word.startswith("покажи "):
+        target = word[len("покажи "):].strip()
+        shown = mind.imagine(target)
+        lines.append("Вот что я помню о «{}»:\n{}".format(target, shown) if shown
+                     else "Показать «{}» не могу: таких кусочков у меня нет.".format(target))
+        return "\n".join(lines)
     if word:
         near = mind.near(word)
         lines.append("По смыслу рядом с «{}»: {}.".format(
             word, ", ".join("{} ({})".format(name, score) for name, score in near) or "пока ничего"))
+        linked = mind.links(word)
+        lines.append("В связи с «{}» бывает: {}.".format(
+            word, ", ".join("{} ({})".format(name, score) for name, score in linked) or "пока ничего"))
     return "\n".join(lines)
+
+
+def _look(path: str, state) -> str:
+    """Ум смотрит картинку файла: что это по прежнему опыту, затем запоминает её."""
+    from ..perception import image
+    picture = image.load(path)
+    if picture is None:
+        return "Картинку «{}» посмотреть не смогла.".format(path)
+    answer, confidence, reason = state.mind.recognize(picture)
+    state.mind.look(picture)
+    if answer:
+        return "На картинке «{}» я узнала: {} (уверенность {:.0%}, {}).".format(path, answer, confidence, reason)
+    return "Что на картинке «{}» — не знаю ({}); запомнила её кусочки.".format(path, reason)
+
+
+
+def _play(count: str, state) -> str:
+    """Ум сыграй N: сыграть N партий в «поляну», выбирая ходы предсказанием исхода."""
+    from ..worlds import duel, world
+    name = ""
+    if "крестик" in count or "нолик" in count:
+        count = count.replace("крестики", "").replace("нолики", "").strip()
+        name, make, actions = "крестики-нолики", duel.Game, None
+    else:
+        name, make, actions = "поляну", world.World, world.ACTIONS
+    try:
+        games = max(1, min(200, int(count))) if count else 20
+    except ValueError:
+        return "Сколько партий сыграть? Например: ум сыграй 20 или ум сыграй крестики 20."
+    before = state.mind.acting.wins
+    lengths = []
+    for _ in range(games):
+        lengths.append(state.mind.play(make, actions)[1])
+    won = state.mind.acting.wins - before
+    return "Сыграла {} партий в {}: выиграно {}, средняя длина партии {:.1f} хода.".format(
+        games, name, won, sum(lengths) / max(1, len(lengths)))
+
+
+def _hear(path: str, state) -> str:
+    """Ум слушает звук файла: что это по прежнему опыту, затем запоминает его."""
+    from ..perception import wav
+    listened = wav.listen(path)
+    if listened is None:
+        return "Звук «{}» послушать не смогла.".format(path)
+    answer, confidence, reason = state.mind.recognize_sound(listened)
+    state.mind.listen(listened)
+    if answer:
+        return "В звуке «{}» я узнала: {} (уверенность {:.0%}, {}).".format(path, answer, confidence, reason)
+    return "Что за звук «{}» — не знаю ({}); запомнила его кусочки.".format(path, reason)

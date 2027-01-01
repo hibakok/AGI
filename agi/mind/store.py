@@ -3,7 +3,8 @@
 
 Файлы: state.json — меры, хвосты истории и счёт состязаний; lexicon.json —
 строки предметов; assoc.txt — таблицы «контекст -> что дальше»; episodes.json —
-эпизоды; meaning.txt — прототипы смысла; embed.bin — обучаемые векторы
+эпизоды; meaning.txt — прототипы смысла; structure.txt — связи слов (agi/mind/structure.py);
+embed.bin — обучаемые векторы
 (формат — agi/mind/embed.py). Каждый файл пишется через временную копию и
 замену, поэтому прерванная запись не портит прежнее состояние.
 
@@ -44,11 +45,15 @@ def save(mind, folder: Optional[str]) -> None:
                                 "history": mind.history, "words": mind.words, "rehearsed": mind.rehearsed,
                                 "hits": mind.hits, "last_role": mind.last_role, "order": mind.assoc.order,
                                 "word_steps": mind.word_steps,
-                                "mixer": list(mind.mixer.wins) + [mind.mixer.contests]})
+                                "mixer": list(mind.mixer.wins) + [mind.mixer.contests],
+                                "link_answers": mind.link_answers, "analogies": mind.analogies,
+                                "pictures": mind.pictures, "spoken": mind.spoken,
+                                "games": mind.acting.games, "wins": mind.acting.wins})
     _json(path / "lexicon.json", mind.lex.to_json())
     _write(path / "assoc.txt", "\n".join(mind.assoc.to_lines()))
     _json(path / "episodes.json", mind.episodes.to_json())
     _write(path / "meaning.txt", "\n".join(mind.meaning.to_lines()))
+    _write(path / "structure.txt", "\n".join(mind.structure.to_lines()))
     _write_bytes(path / "embed.bin", mind.embed.to_bytes())
 
 
@@ -65,6 +70,9 @@ def load(mind, folder: Optional[str]) -> bool:
         mind.assoc.load_lines((path / "assoc.txt").read_text(encoding="utf-8").splitlines())
         mind.episodes.load_json(json.loads((path / "episodes.json").read_text(encoding="utf-8")))
         mind.meaning.load_lines((path / "meaning.txt").read_text(encoding="utf-8").splitlines())
+        structure_file = path / "structure.txt"
+        if structure_file.exists():
+            mind.structure.load_lines(structure_file.read_text(encoding="utf-8").splitlines())
     except (ValueError, KeyError, IndexError, OSError):
         return False
     mind.tokens = state.get("tokens", 0)
@@ -76,6 +84,12 @@ def load(mind, folder: Optional[str]) -> bool:
     mind.hits = state.get("hits", 0)
     mind.last_role = state.get("last_role", "")
     mind.word_steps = state.get("word_steps", 0)
+    mind.link_answers = state.get("link_answers", 0)
+    mind.analogies = state.get("analogies", 0)
+    mind.pictures = state.get("pictures", 0)
+    mind.spoken = state.get("spoken", 0)
+    mind.acting.games = state.get("games", 0)
+    mind.acting.wins = state.get("wins", 0)
     mixer = state.get("mixer")
     if mixer and len(mixer) == 3:
         mind.mixer.wins, mind.mixer.contests = [int(mixer[0]), int(mixer[1])], int(mixer[2])
