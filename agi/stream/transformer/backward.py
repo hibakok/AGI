@@ -48,11 +48,14 @@ class TowerBackward:
             for name in ("dF", "dOUT", "dXN", "dXN2"):            # временные градиенты блока — заново на каждый слой
                 zero(getattr(self, name))
             zero(self.dKVC)
-            self._rk_f(g[f"{l}.W2"], self.dX, Fr, d, T)
-            self._rmv_f(p[f"{l}.W2"], self.dX, self.dF, d, T)
-            self._relu_mask(self.dF, Fr, T * dff)
-            self._rk_d(g[f"{l}.W1"], self.dF, XN2, dff, T)
-            self._rmv_d(p[f"{l}.W1"], self.dF, self.dXN2, dff, T)
+            if cfg.experts > 1:                            # этап 557: смесь экспертов — moe.py
+                self._moe_backward(l, T)
+            else:
+                self._rk_f(g[f"{l}.W2"], self.dX, Fr, d, T)
+                self._rmv_f(p[f"{l}.W2"], self.dX, self.dF, d, T)
+                self._relu_mask(self.dF, Fr, T * dff)
+                self._rk_d(g[f"{l}.W1"], self.dF, XN2, dff, T)
+                self._rmv_d(p[f"{l}.W1"], self.dF, self.dXN2, dff, T)
             self._nbwd(self.res2[l], p[f"{l}.G2"], self.dXN2, self.dR, g[f"{l}.G2"], T, cfg.norm_eps)
             self._addv(self.dX, self.dR, T * d)                # остаточная связь: dX = прямой путь + путь блока
             self._rk_d(g[f"{l}.Wo"], self.dX, OUT, d, T)

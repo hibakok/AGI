@@ -49,10 +49,13 @@ class TowerDecode:
             self._mv_d(p[f"{l}.Wo"], out, self.dX, d, 1)
             self._addv(X, self.dX, d)
             self._norm(X, self.XN2[l], p[f"{l}.G2"], 1, cfg.norm_eps)
-            self._mv_d(p[f"{l}.W1"], self.XN2[l], self.F, dff, 1)
-            self._relu(self.F, Fr, dff)
-            self._mv_f(p[f"{l}.W2"], Fr, self.dX, d, 1)      # вход W2 — ширина dff: своё ядро
-            self._addv(X, self.dX, d)
+            if cfg.experts > 1:                             # этап 557: смесь экспертов — moe.py
+                self._moe_one(l)
+            else:
+                self._mv_d(p[f"{l}.W1"], self.XN2[l], self.F, dff, 1)
+                self._relu(self.F, Fr, dff)
+                self._mv_f(p[f"{l}.W2"], Fr, self.dX, d, 1)      # вход W2 — ширина dff: своё ядро
+                self._addv(X, self.dX, d)
         self._norm_f(X, self.XF, p["Gf"], 1, cfg.norm_eps)
         self._mv_u(p["U"], self.XF, self.L, self.rows, 1)
         self._softmax_row(0)

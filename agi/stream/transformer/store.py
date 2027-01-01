@@ -18,7 +18,7 @@ from .config import TowerConfig
 from .model import Tower
 
 
-SHAPE = ("d", "dff", "layers", "heads", "ctx")   # размеры сети: совпали — веса и моменты переносимы, правило обучения может быть другим
+SHAPE = ("d", "dff", "layers", "heads", "ctx", "experts", "topk")   # размеры сети: совпали — веса и моменты переносимы, правило обучения может быть другим
 
 
 def same_shape(a: TowerConfig, b: TowerConfig) -> bool:

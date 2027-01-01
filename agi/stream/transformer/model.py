@@ -48,6 +48,7 @@ from ..motor.ref import zeros
 from .backward import TowerBackward
 from .config import TowerConfig
 from .decode import TowerDecode
+from .moe import TowerMoE
 from .view import PADROW, View
 
 
@@ -93,7 +94,7 @@ def probe_scale(attn, k, d: int, heads: int, scale: float, s: array) -> float:
     return factor
 
 
-class Tower(TowerDecode, TowerBackward):   # этап 511: позиция поверх кэша ключей — примесь decode
+class Tower(TowerDecode, TowerBackward, TowerMoE):   # этап 511: позиция поверх кэша ключей — примесь decode; 557: смесь экспертов
     """Глубокий Поток: предсказание следующего токена стеком блоков. rows — строк словаря (последние 4 — набивка)."""
 
     def __init__(self, rows: int, cfg: TowerConfig = TowerConfig(),
@@ -101,6 +102,8 @@ class Tower(TowerDecode, TowerBackward):   # этап 511: позиция пов
         d, dff, H, L, T = cfg.d, cfg.dff, cfg.heads, cfg.layers, cfg.ctx
         if d % H or (d // H) % 4 or d % 4 or dff % 4 or T < 1:
             raise ValueError("d кратно heads и 4, d/heads кратно 4, dff кратно 4, ctx ≥ 1")
+        if cfg.experts < 1 or (cfg.experts > 1 and cfg.topk != 2):
+            raise ValueError("experts ≥ 1; смесь экспертов (experts > 1) поддерживает только topk = 2")
         rows = (rows + 3) & ~3
         self.rows, self.cfg = rows, cfg
         self.live = rows - 4                    # настоящие строки словаря (остальные — набивка, никогда не выигрывают)
@@ -117,7 +120,10 @@ class Tower(TowerDecode, TowerBackward):   # этап 511: позиция пов
         for l in range(L):
             p[f"{l}.Wq"], p[f"{l}.Wkv"] = _random(d * d, rng, w), _random(2 * d * d, rng, w)
             p[f"{l}.Wo"] = _random(d * d, rng, w * res)
-            p[f"{l}.W1"], p[f"{l}.W2"] = _random(dff * d, rng, w), _random(d * dff, rng, w * res)
+            K = cfg.experts                                   # этап 557: K экспертов подряд (K = 1 — плотный слой)
+            p[f"{l}.W1"], p[f"{l}.W2"] = _random(K * dff * d, rng, w), _random(K * d * dff, rng, w * res)
+            if K > 1:
+                p[f"{l}.Wr"] = _random(K * d, rng, w)         # маршрутизатор слоя
             p[f"{l}.G1"] = array("f", [1.0] * d) + zeros(2 * d)
             p[f"{l}.G2"] = array("f", [1.0] * d) + zeros(2 * d)
         p["Gf"] = array("f", [1.0] * d) + zeros(2 * d)
@@ -174,6 +180,8 @@ class Tower(TowerDecode, TowerBackward):   # этап 511: позиция пов
         self.L, self.PROB, self.pos_loss = zeros(T * rows), zeros(T * rows), zeros(T)
         self.ones, self.zerod = array("f", [1.0] * T), zeros(d)
         self._views()                                     # виды ядра внимания для каждой позиции — один раз
+        if cfg.experts > 1:
+            self._moe_init()                              # этап 557: буферы и операции смеси экспертов
 
     def _views(self) -> None:
         """Виды (адреса со сдвигом) для ядра внимания каждой позиции окна — прямого и обратного хода.
@@ -198,6 +206,8 @@ class Tower(TowerDecode, TowerBackward):   # этап 511: позиция пов
         cfg, d, dff, H, T = self.cfg, self.cfg.d, self.cfg.dff, self.cfg.heads, len(ids)
         p, X = self.p, self.X
         kv0, pw = PADROW * 2 * d, cfg.ctx + PADROW
+        if cfg.experts > 1:
+            self.aux = 0.0
         self._gput(X, p["E"], ids, T)
         self._addv(X, p["P"], T * d)
         for l in range(cfg.layers):
@@ -213,10 +223,13 @@ class Tower(TowerDecode, TowerBackward):   # этап 511: позиция пов
             self._addv(X, self.dX, T * d)
             self._norm(X, XN2, p[f"{l}.G2"], T, cfg.norm_eps)
             self.res2[l][:T * d] = X[:T * d]
-            self._mv_d(p[f"{l}.W1"], XN2, self.F, dff, T)
-            self._relu(self.F, Fr, T * dff)
-            self._mv_f(p[f"{l}.W2"], Fr, self.dX, d, T)
-            self._addv(X, self.dX, T * d)
+            if cfg.experts > 1:                           # этап 557: разреженный слой — moe.py
+                self._moe_forward(l, T)
+            else:
+                self._mv_d(p[f"{l}.W1"], XN2, self.F, dff, T)
+                self._relu(self.F, Fr, T * dff)
+                self._mv_f(p[f"{l}.W2"], Fr, self.dX, d, T)
+                self._addv(X, self.dX, T * d)
         self._norm_f(X, self.XF, p["Gf"], T, cfg.norm_eps)
         self.resf[:T * d] = X[:T * d]
         self._mv_u(p["U"], self.XF, self.L, self.rows, T)
@@ -261,4 +274,5 @@ class Tower(TowerDecode, TowerBackward):   # этап 511: позиция пов
     def state(self) -> dict:
         """Слово о себе (для «статуса»)."""
         return {"шагов": self.t, "строк": self.rows, "слоёв": self.cfg.layers, "d": self.cfg.d,
+                "экспертов": self.cfg.experts,
                 "мотор": "эталон Python" if self.errors else "машинный код"}

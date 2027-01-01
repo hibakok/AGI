@@ -42,7 +42,7 @@ note(item) — только в контекст; tail(n) -> последние n
 -> [(предмет, вероятность)]; learn(budget) -> число шагов; done() -> учить нечего;
 role(name) — знак роли в поток; lesson(ground, вопрос, ответ) — школьная пара с фактами;
 speak(ground) -> (слова, вероятности, был ли конец) — голос; ready() — разгон шага пройден;
-to_bytes()/load_bytes() — сохранение (формат DP3; прежний deep.bin DP2 не читается —
+to_bytes()/load_bytes() — сохранение (формат DP3; heard — с этапа 559;
 глубина рождается заново с новым произношением слов).
 """
 from __future__ import annotations
@@ -72,14 +72,14 @@ ASSEMBLE_BRANCH = 2     # продолжений куска в луче (два 
 MAGIC = b"DP3"
 from .deepvoice import Voice, top_rows as _top
 from .deeppool import LIVE_CAP, Pooled
+from .deepgrow import GrownCortex
 from .roles import AGENT_ROLE, END, FILE_ROLE, ROLES, SPEAK_ROWS, USER_ROLE   # noqa: F401 — знаки ролей и конца (roles.py)
 
-
-class Deep(Voice, Pooled):
+class Deep(Voice, Pooled, GrownCortex):     # этап 559: рост коры в эксперты — deepgrow.py
     """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором (примесь Pooled —
     круги работников сна, этап 554: deeppool.py)."""
 
-    def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE, pieces: bool = True, roles: bool = True) -> None:
+    def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE, pieces: bool = True, roles: bool = True) -> None:   # этап 559: рождение плотное, эксперты — по опыту (EXPERTS_AT)
         self.lex = lex
         self.cfg = cfg
         self.speller = Speller(pieces=pieces)   # pieces=False — целые слова (режим замера; живой ум — куски)
@@ -421,6 +421,7 @@ class Deep(Voice, Pooled):
         done = 0
         while time.monotonic() < end:
             with self.lock:
+                self._grow_experts()                              # этап 559: кора растёт в эксперты по опыту
                 got = self._window(span)
                 if got is None:
                     break
@@ -440,10 +441,10 @@ class Deep(Voice, Pooled):
     # --- диск -------------------------------------------------------------------
 
     def to_bytes(self) -> bytes:
-        """Словарь строк, произношение, Башня, кольцо и буфер — в байты (формат DP2)."""
+        """Словарь строк, произношение, Башня, кольцо и буфер — в байты (формат DP3; heard — с этапа 559)."""
         with self.lock:
             tower = tower_store.dumps(self.engine()) if self.tower is not None else b""
-            head = json.dumps({"names": self.names, "speller": self.speller.to_json(),
+            head = json.dumps({"names": self.names, "speller": self.speller.to_json(), "heard": self.heard,
                                "buf": len(self.buf), "cursor": self._cursor},
                               ensure_ascii=False).encode("utf-8")
             counts = array("I", (self.counts.get(i, 0) for i in range(len(self.names)))).tobytes()
@@ -452,7 +453,7 @@ class Deep(Voice, Pooled):
                          len(tower).to_bytes(4, "little"), tower, self.ring.tobytes()])
 
     def load_bytes(self, data: bytes) -> bool:
-        """Прочитать DP2; чужой формат (в том числе прежний deep.bin) — False, глубина новорождённая."""
+        """Прочитать DP3; чужой формат — False, глубина новорождённая."""
         try:
             if data[:3] != MAGIC:
                 return False
@@ -478,6 +479,7 @@ class Deep(Voice, Pooled):
         except (ValueError, IndexError, KeyError, TypeError):
             return False
         self.names = [str(x) for x in head["names"]]
+        self.heard = int(head.get("heard", 0))                  # этап 559: счётчик услышанного переживает перезапуск
         self._rows = {name: i for i, name in enumerate(self.names)}
         self.counts = {i: int(c) for i, c in enumerate(counts) if c}
         self.speller = Speller.from_json(head["speller"])

@@ -46,7 +46,8 @@ def can_grow(old: TowerConfig, new: TowerConfig) -> bool:
     return (new.d % old.d == 0 and new.dff % old.dff == 0 and new.heads % old.heads == 0
             and new.d * old.heads == old.d * new.heads        # ширина головы та же: копии голов повторяют прежние
             and new.d >= old.d and new.dff >= old.dff and new.heads >= old.heads
-            and new.layers >= old.layers and new.ctx == old.ctx)
+            and new.layers >= old.layers and new.ctx == old.ctx
+            and new.experts == old.experts and new.topk == old.topk)   # этап 557: рост меняет ширину, не число экспертов
 
 
 def _rows(dst, src, rows: int, width: int, k: int, tail: int, scale: float) -> None:

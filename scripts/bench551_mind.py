@@ -77,9 +77,10 @@ def held_loss(mind: Mind, test) -> float:
     return sum(per_word) / max(1, len(per_word))
 
 
-def run(pieces: bool, train, test, sleep: float) -> dict:
+def run(pieces: bool, train, test, sleep: float, experts: int = 1) -> dict:
     mind = Mind()
-    mind.deep = Deep(mind.lex, TOWER_LIVE, pieces=pieces)
+    cfg = TOWER_LIVE if experts <= 1 else TOWER_LIVE._replace(experts=experts)   # этап 559: --experts — разреженная кора
+    mind.deep = Deep(mind.lex, cfg, pieces=pieces)
     t0 = time.perf_counter()
     mind.hear_items(train, "файл", bulk=True)
     fed = time.perf_counter() - t0
@@ -87,7 +88,7 @@ def run(pieces: bool, train, test, sleep: float) -> dict:
     mind.rehearse(sleep)
     slept = time.perf_counter() - t1
     loss = held_loss(mind, test)
-    return {"режим": "куски" if pieces else "слова", "строк": len(mind.deep.names), "перестроек": mind.deep.rebuilds,
+    return {"режим": "куски" if pieces else "слова", "экспертов": experts, "строк": len(mind.deep.names), "перестроек": mind.deep.rebuilds,
             "шагов": mind.deep.steps, "повторов": mind.deep.replayed, "корм с": round(fed, 1), "сон с": round(slept, 1),
             "потеря на слово": round(loss, 3)}
 
@@ -96,12 +97,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sleep", type=float, default=120.0)
     ap.add_argument("--limit", type=int, default=250_000)
+    ap.add_argument("--experts", type=int, default=1, help="1 — плотная Башня (как прежде); 16 — разреженная кора (этап 559)")
+    ap.add_argument("--pieces", default="both", help="both — куски и слова; only — только куски (живой режим ума)")
     args = ap.parse_args()
     train, test = corpus(args.limit)
     print(f"предметов обучения {len(train)}, отложенных {len(test)}; сон {args.sleep:.0f} с на режим")
-    for pieces in (False, True):
-        r = run(pieces, train, test, args.sleep)
-        print("{режим}: строк Башни {строк}, перестроек {перестроек}, шагов {шагов} (повторов {повторов}), "
+    for pieces in ((True,) if args.pieces == "only" else (False, True)):
+        r = run(pieces, train, test, args.sleep, args.experts)
+        print("{режим}, экспертов {экспертов}: строк Башни {строк}, перестроек {перестроек}, шагов {шагов} (повторов {повторов}), "
               "корм {корм с} с, сон {сон с} с, потеря на слово {потеря на слово}".format(**r))
 
 
