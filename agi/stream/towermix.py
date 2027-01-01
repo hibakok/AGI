@@ -30,7 +30,6 @@
 обслуживает своя нить (Background._tower_loop → tower_turn, до 50 опросов в секунду), а
 шаг сна при живой нити круг не трогает. Общие данные (история и её обрезка, резервуар
 Башни, веса Башни, сохранение на диск) — под замком _tlock.
-
 ЖИВОЙ ШАГ (этап 522). Рана по коду: живой оборот диалога доходил до Башни лишь когда круг
 работников (пауза диалога) доставал очередь оборотов; шаг делал ОДИН работник, и среднее
 весов оставляло от него 1/k (k — число работников): на 8-ядерном ПК живой урок весил 1/7
@@ -41,7 +40,6 @@
 весов, и их среднее затёрло бы шаг главной нити — поэтому после среднего главный ПОВТОРЯЕТ
 живой шаг (среднее ПЛЮС живой шаг). Потеря живого окна не мерится (мера свежести — только
 первый проход), в резервуар окно не пишется (уходящие из истории блоки кормят его сами).
-
 Состояние: tower (модель), tretention (потеря сна ДО учёбы на первом проходе), tshare
 (доля в смеси — учится по потерям), tcursor (первый проход по истории), tlap (слепой
 круг), tepochs (слепых кругов), trehearse (резервуар Башни — рождается и кормится в
@@ -51,9 +49,7 @@ rehearsemix.py), ttokens и tspeed (выучено токенов, скорос�
 Строки Башни (этап 509 — открытый словарь): слова с номерами ниже vocab_max, затем
 куски подслов (subwords.py; слово без своего номера режется на них ещё при кодировании
 текста), затем одна строка «неизвестное слово» и 4 строки набивки.
-
 ГОЛОС (этап 510): tower_say — продолжение контекста силами одной Башни (слова и куски).
-
 Кирпичики: _tower_init, _tower_span/_tower_priors (число строк и стартовые частоты),
 _tower_rows (номера -> строки), _tower_windows (блок -> окна),
 _tower_sleep (шаг сна одной нити), tower_wake / tower_sleep_end (работники),
@@ -132,14 +128,19 @@ class TowerMix:
         return array("q", [i if i < base else (base + i - SUB_BASE if SUB_BASE <= i < SUB_BASE + span
                                                 else base + span) for i in ids])
 
-    def _tower_live(self, ids: List[int], live: bool = True, lead: Optional[List[int]] = None) -> int:
+    def _tower_live(self, ids: List[int], live: bool = True, lead: Optional[List[int]] = None,
+                   ground: Optional[List[int]] = None) -> int:
         """Живой оборот диалога (этап 522): окна оборота — СИНХРОННЫЙ ШАГ главной нити в момент
         оборота (потеря окна до шага — даром из step; не мерится и в резервуар не пишется).
         Если круг работников идёт — окно встаёт и в очередь повтора tredo: после среднего
         весов главный повторит шаг (_tower_redo), иначе среднее затёрло бы живой шаг.
-        -> сколько окон шагнуто (0 — истории мало или авария модели: оборот не рвёт)."""
+        ground (этап 550) — заземление (<ф> факты) ВПЕРЕДИ оборота. -> шагнуто окон (0 — авария)."""
+        ctx = self.config.tower.ctx
+        before = self.history[-ctx:] if lead is None else list(lead)
+        if ground:
+            before = before[-(ctx - len(ground)):] + list(ground) if len(ground) < ctx else list(ground)[-ctx:]
         try:
-            windows = self._tower_windows(self.history[-self.config.tower.ctx:] if lead is None else lead, ids)
+            windows = self._tower_windows(before, ids)
         except (MemoryError, ValueError, IndexError):
             return 0
         pool = self._tower_pool

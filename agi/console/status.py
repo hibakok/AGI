@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from typing import List
 
-from ..core import (absorb, absorbtwin, apprentice, filefeed, mount, reliability,
+from ..core import (absorb, absorbtwin, apprentice, brainvoice, filefeed, mount, reliability,
                     router, streamtalk, triples)
 from ..core.selfcheck import run_checks, summary
 from ..core.state import AppState
@@ -215,6 +215,9 @@ def cmd_status(args: str, state: AppState) -> str:
             if apprentice.status_line(state) else []
         ),
         *["— {}".format(line) for line in state.streamtalk.lines()],   # этап 514: обороты, судимые реакцией
+        *(
+            ["— {}".format(line) for line in (brainvoice.line(state),) if line]
+        ),   # этап 550: порог голоса мозга, выученный исходами; тревоги фона
         # Этап 275 (столп «Поглощение порождением», шаг 1 — ДВОЙНИК
         # ВЕТВИ): тихая сверка порождения из нейро-основы с работой
         # ветвей — какие виды двойник воспроизводит дословно (нет —

@@ -44,7 +44,7 @@ import random
 import time
 from typing import Dict, List, Optional, Tuple
 
-from . import answerkind, apprentice, mind, roleparse, school, streammind
+from . import answerkind, apprentice, mind, roleparse, school, streammind, grounding
 from .streamtalk import BAD, GOOD
 from ..stream import bindkeys
 from ..stream.tokens import USER_ID
@@ -233,7 +233,7 @@ class SelfSchool:
                 proposal = None
             verdict = self.judge(proposal, teacher)
             if verdict is not True:                   # не совпало или модель молода — урок
-                state.stream.practice(question, teacher)
+                state.stream.practice(question, teacher, ground=grounding.facts(question, state))   # этап 550
                 taught += 1
                 self.lessons += 1
             if verdict is False:

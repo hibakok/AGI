@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 from typing import List, Optional, Tuple
 
-from . import seeker
+from . import grounding, seeker
 from ..perception import envelope, pixels
 from ..stream import recall, talkmem, trunk
 from ..stream.stream import turns_of
@@ -46,7 +46,7 @@ def learn_turn(user_text: str, reply_text: str, state) -> None:
     Численная авария модели не рвёт диалог: оборот просто не научит.
     """
     try:
-        state.stream.turn(user_text, reply_text)
+        state.stream.turn(user_text, reply_text, ground=grounding.facts(user_text, state))   # этап 550
     except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError):
         pass
 

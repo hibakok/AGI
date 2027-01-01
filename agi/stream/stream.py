@@ -126,22 +126,26 @@ class Stream(PersistMixin, ViewLines, Senses, BindMix, PracticeMix):
         limit = self.config.talk - 1 if wide else self.config.window - 1
         return self.talk.context([USER_ID] + self.vocab.encode(text) + [END_ID, AGENT_ID], limit)
 
-    def turn(self, user_text: str, agent_text: str) -> Optional[float]:
-        """Услышать оборот целиком и учиться: -> средняя потеря оборота."""
+    def turn(self, user_text: str, agent_text: str, ground: Optional[List[int]] = None) -> Optional[float]:
+        """Услышать оборот целиком и учиться: -> средняя потеря оборота. ground (этап 550) —
+        заземление фразы номерами токенов (<ф> факты): шаг Башни идёт окном «факты, разговор,
+        вопрос, ответ» — тем же видом, каким голос Башни потом отвечает (grounding.context)."""
         ids = turn_ids(self.vocab, user_text, agent_text)
         self.talk.add(ids)   # этап 517: оборот — в память разговора (контекст голоса модели)
         self._remember_episodes(user_text, agent_text)   # быстрая память: один раз услышал — помню
         self._assoc_turn(ids, school=False)   # взгляд связки: связи из живой пары
-        self._tower_live(ids)   # этап 522: оборот — синхронный шаг Башни главной нитью в момент оборота (этап 521: очередь паузы)
+        self._tower_live(ids, ground=ground)   # этап 522: оборот — синхронный шаг Башни главной нитью в момент оборота (этап 521: очередь паузы)
         return self._hear(ids, every=1)
 
-    def school(self, user_text: str, agent_text: str) -> None:
+    def school(self, user_text: str, agent_text: str, ground: Optional[List[int]] = None) -> None:
         """Школьная пара «самовопрос → ответ учителя»: опыт БЕЗ замера и БЕЗ эпизодов (этап 491).
         Пара пишет в модель только опыт счёта и очередь весов: живые меры
         (потеря, поглощение) и эпизодическая память её не видят — урок
-        не притворяется живой репликой.
+        не притворяется живой репликой. Этап 550: ground — факты памяти о предмете
+        вопроса (<ф> …, без концов реплики) ВПЕРЕДИ пары: школа учит Башню отвечать
+        вопрос о том, что ей показали.
         """
-        ids = turn_ids(self.vocab, user_text, agent_text)
+        ids = list(ground or ()) + turn_ids(self.vocab, user_text, agent_text)
         cut = ids.index(END_ID)          # вопрос — до конца реплики, ответ — после знака Агни
         self._copy_learn(ids[1:cut], ids[cut + 2:-1], ids[:cut + 2][-self.config.order:])
         self._assoc_turn(ids, school=True)   # взгляд связки: доля с вентилем — до учёта связей
@@ -314,7 +318,7 @@ class Stream(PersistMixin, ViewLines, Senses, BindMix, PracticeMix):
         self._learn_share()
         if wloss is not None:
             self._learn_wshare(wloss, loss)
-        if self.background.stopping:         # прощание: тяжёлую учёбу не начинать, шаг короткий (этап 488)
+        if self.background.stopping or self.background.paused:   # прощание или запрошенная пауза диалога (этап 550): тяжёлую учёбу не начинать, шаг короткий (этап 488)
             self.background_steps += 1
             self.steps += 1
             self.dirty = True

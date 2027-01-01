@@ -39,6 +39,7 @@ FILE = "<ф>"        # канал файла/книги
 EVENT = "<с>"       # канал событий (миры, восприятие)
 BEGIN = "<б>"       # начало фрагмента после разрыва окна
 RESERVED = (PAD, USER, AGENT, END, FILE, EVENT, BEGIN)
+COMMON_MIN = 16   # меньше посчитанных слов — «частых» нет: любой предмет в малом словаре част (этап 550)
 PAD_ID, USER_ID, AGENT_ID, END_ID = 0, 1, 2, 3
 FILE_ID, EVENT_ID, BEGIN_ID = 4, 5, 6
 
@@ -73,6 +74,7 @@ class Vocab:
         self._ids: Dict[str, int] = {}       # активное слово -> номер
         self._words: Dict[int, str] = {}     # номер активного слова -> слово
         self._counts: Dict[int, int] = {}
+        self._floor_key, self._floor_value = -1, 0   # кэш common_floor (этап 550)
         self.total = 0
         self._table: List[int] = []
         self._table_at = 0
@@ -305,6 +307,26 @@ class Vocab:
         if value is None:
             value = self._logn[index] = log(self._counts.get(index, 0) + 0.5)
         return value - log(self.total + 0.5 * self.size())
+
+    def frequency(self, word: str) -> int:
+        """Сколько раз активное слово встречалось в потоке (0 — слова нет в активных). Этап 550:
+        заземление узнаёт частые слова («это») из самого опыта, без словаря служебных слов."""
+        index = self._ids.get(word)
+        if index is None or index >= self.config.vocab_max:
+            return 0
+        return self._counts.get(index, 0)
+
+    def common_floor(self, top: int = 200) -> int:
+        """Счёт top-го по частоте активного слова (0 — словарь мал, частых нет); кэш по размеру таблицы.
+        Слова с не меньшим счётом — частые: темы, не предметы."""
+        counts = self._counts
+        if self._floor_key == len(counts):
+            return self._floor_value
+        values = sorted(counts.values(), reverse=True)
+        rank = min(top, max(1, len(values) // 8))   # малый словарь: верхняя восьмёрка; большой — top слов
+        floor = values[rank] if len(values) >= COMMON_MIN and len(values) > rank else 0
+        self._floor_key, self._floor_value = len(counts), floor
+        return floor
 
     def weight_of(self, index: int) -> float:
         """Вероятность номера в таблице сэмплирования (счёт^0.75 / сумма)."""

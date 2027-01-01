@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+from typing import List, Optional
+
 from .talkmem import turn_ids
 from .tokens import END_ID
 
@@ -24,13 +26,18 @@ class PracticeMix:
 
     tpractice_steps = 0
 
-    def practice(self, user_text: str, agent_text: str) -> int:
-        """Школьная пара «фраза -> ответ» + синхронный шаг Башни в окне голоса. -> сколько окон шагнуто."""
-        self.school(user_text, agent_text)
+    def practice(self, user_text: str, agent_text: str, ground: Optional[List[int]] = None) -> int:
+        """Школьная пара «фраза -> ответ» + синхронный шаг Башни в окне голоса. -> сколько окон шагнуто.
+        ground (этап 550) — факты о предмете вопроса (<ф> …) впереди вопроса: шаг Башни
+        идёт тем же окном, каким голос потом отвечает (grounding.context)."""
+        self.school(user_text, agent_text, ground=ground)
         ids = turn_ids(self.vocab, user_text, agent_text)
         answer = ids[ids.index(END_ID) + 2:]            # ответ вместе с концом реплики
+        lead = self.context(user_text, wide=True)
+        if ground:
+            lead = (list(ground) + lead)[-self.config.tower.ctx:]   # факты — сразу перед вопросом
         try:
-            done = self._tower_live(answer, live=False, lead=self.context(user_text, wide=True))
+            done = self._tower_live(answer, live=False, lead=lead)
         except (MemoryError, ValueError, IndexError):
             return 0
         self.tpractice_steps += done

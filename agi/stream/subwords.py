@@ -85,7 +85,7 @@ class Subwords:
         single, out = self._single, [self.mark]
         for ch in word:
             k = single.get(ch)
-            if k is None:
+            if k is None or ch == ESCAPE:   # этап 550: сам знак ~ кодируется escape — иначе читался как начало кода
                 out.append(self.escape)
                 out.extend(self._hex[int(h, 16)] for h in format(ord(ch), "06x"))
             else:
@@ -93,18 +93,33 @@ class Subwords:
         return out
 
     def _split(self, word: str) -> List[int]:
-        """Слово -> номера кусков (без SUB_BASE): жадно от слияния с наименьшим номером, до отказа."""
+        """Слово -> номера кусков (без SUB_BASE): жадно от слияния с наименьшим номером, до отказа.
+        Этап 550: блоки escape (знак ~ и его 6 цифр) заморожены — слияние, выученное на других
+        словах (цифры и буквы hex — знаки базы), не рвёт их; иначе чтение рвалось с
+        ValueError (живой корм искателя, сессия 313)."""
         parts = self._chars(word)
         pair, n = self._pair, len(parts)
+        frozen = [0] * n
+        at = 0
+        while at < n:
+            if parts[at] == self.escape:
+                for j in range(at, min(n, at + 7)):
+                    frozen[j] = 1
+                at += 7
+            else:
+                at += 1
         while n > 1:
             best, at = None, -1
             for i in range(n - 1):
+                if frozen[i] or frozen[i + 1]:
+                    continue
                 k = pair.get((parts[i], parts[i + 1]))
                 if k is not None and (best is None or k < best):
                     best, at = k, i
             if best is None:
                 break
             parts[at:at + 2] = [best]
+            frozen[at:at + 2] = [0]
             n -= 1
         return parts
 
@@ -134,13 +149,22 @@ class Subwords:
             except StopIteration:
                 break
             if k == self.escape:
-                code = ""
+                code = ""                 # этап 550: читаются ТОЛЬКО односимвольные куски; многосимвольный
+                broken = False            # кусок внутри блока (старые данные, рваные слиянием) — знак ~ как есть
                 while len(code) < 6:
                     try:
-                        code += self._text[next(it) - SUB_BASE]
+                        piece = self._text[next(it) - SUB_BASE]
                     except StopIteration:
                         break
-                cur.append(chr(int(code[:6], 16)) if len(code) == 6 else ESCAPE)
+                    if len(piece) != 1 or piece not in HEX:   # не шестнадцатеричная цифра — не код
+                        cur.append(ESCAPE)
+                        cur.append(piece)
+                        broken = True
+                        break
+                    code += piece
+                if broken:
+                    continue
+                cur.append(chr(int(code, 16)) if len(code) == 6 else ESCAPE)
                 continue
             t = self._text[k]
             if k == self.mark or t.startswith(MARK):

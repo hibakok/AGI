@@ -137,6 +137,7 @@ class StreamTalk:
         self.alt_valued = 0   # из них судья исхода оценил
         self.arms = Bandit(ARMS)   # этап 521: политика голоса — попытки и удачи рук («учитель», «по исходу», «башня»)
         self.arm = ARM_TEACHER      # рука, которая звучит в обороте, что собирается (меняют голоса; умолчание — учитель)
+        self.brain = None           # этап 550: склад порога голоса мозга (state.py связывает; None — проверкам достаточно)
         self.explored = 0          # этап 521: сколько раз звучала рука ученика по решению бандита (а не правилу превосходства)
         self.probes = 0            # этап 524: сколько раз звучала ПРОБА Башни на свежей фразе (без доказательств)
         self.probe_wins = 0        # из них оборот закрыт исходом «удачен» — мера исследования на живой встрече
@@ -378,6 +379,8 @@ class StreamTalk:
         count=False (этап 528) — доказательство самошколы: пара судима, но исходы диалога не считаются."""
         if arm is not None:
             self.arms.note(arm, outcome == GOOD)
+        if arm == ARM_TOWER and count and self.brain is not None:
+            self.brain.note(outcome == GOOD)   # этап 550: исход учит порог голоса мозга (brainvoice.py)
         self.stream.event_set([       # этап 523: три записи одним заходом — Башня шагает исход синхронно, ДО входа в историю
             ["{} {} {}".format(_head(asked, outcome), ANSWER, shown),
              "{} {}".format(REACT, reaction)],

@@ -32,7 +32,7 @@ import random
 import time
 from typing import List
 
-from . import answerkind, mind, stated
+from . import answerkind, grounding, mind, stated
 
 PAIRS = 200        # потолок школьных пар за один урок (доли секунды на среднем ПК)
 SECONDS = 1.5      # потолок времени одного урока
@@ -77,7 +77,7 @@ def lesson(state, pairs: int = PAIRS) -> int:
         if mind.no_answer(reason) or answerkind.heard_only(reason):
             continue
         try:
-            state.stream.school(question, answer)
+            state.stream.school(question, answer, ground=grounding.facts(question, state))   # этап 550: с фактами о предмете
         except (MemoryError, OverflowError, ValueError, FloatingPointError):
             break
         done += 1

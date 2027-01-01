@@ -36,6 +36,10 @@ PACE = 0.1            # пауза после шага «сна»: сон учи
 IDLE_SLEEP = 0.2      # секунд сна, когда опыта ещё мало для окна
 TOWER_WAIT = 0.02     # пауза нити круга Башни между опросами (50/с): работник ждёт её ≤ 20 мс на круг
 JOIN_SECONDS = 5.0    # сколько ждать рабочие нити при завершении
+PAUSE_SECONDS = 60.0  # потолок ожидания шага в полёте при паузе: дольше — фон застрял,
+                      # учёба выключается до конца встречи; диалог НЕ замирает (этап 550)
+STOP_SECONDS = 15.0   # то же при прощании: шаг видит «стоп» и короткий, долгим бывает только
+                      # шаг в полёте; прощание не ждёт вечно (этап 550)
 NUMERIC = (FloatingPointError, OverflowError, ZeroDivisionError, ValueError)
 
 
@@ -50,6 +54,7 @@ class Background:
         self._tthread: Optional[threading.Thread] = None   # нить круга работников Башни (этап 504)
         self._lock = threading.Lock()
         self._run = threading.Event()      # установлено — учиться можно
+        self._resumed = False              # resume() звался: только тогда снятый флаг значит «пауза запрошена»
         self._stop = threading.Event()
         self._trun = threading.Event()     # установлено — нити круга Башни можно работать
         self._idle = threading.Event()     # установлено — модель не трогается
@@ -67,6 +72,13 @@ class Background:
         return self._tthread is not None and self._tthread.is_alive()
 
     @property
+    def paused(self) -> bool:
+        """Пауза диалога запрошена (реплика пришла): тяжёлую учёбу в этом шаге не начинать.
+        Этап 550: шаг «сна» видит запрос паузы ДО тяжёлых взглядов и возвращается рано —
+        человек не ждёт конца круга (замер: шаг полной модели 2–5 с, под нагрузкой — 20 с)."""
+        return self._resumed and not self._run.is_set()
+
+    @property
     def stopping(self) -> bool:
         """Программа прощается: тяжёлую учёбу не начинать (этап 488 — прощание не ждёт шага Глубины)."""
         return self._stop.is_set()
@@ -77,6 +89,7 @@ class Background:
         with self._lock:
             if self._stop.is_set():
                 return
+            self._resumed = True
             if self._thread is None:
                 wake = getattr(self.stream, "attn_wake", None)   # этап 497: работники сна рождаются в ГЛАВНОЙ нити
                 if wake is not None:                               # (породить процесс из нити фона небезопасно)
@@ -97,12 +110,23 @@ class Background:
             self._trun.set()
 
     def pause(self) -> None:
-        """Остановить учёбу и дождаться конца текущего шага (обеих нитей — этап 504)."""
+        """Остановить учёбу и дождаться конца текущего шага (обеих нитей — этап 504).
+        Этап 550: ожидание с потолком PAUSE_SECONDS — застрявший шаг выключает фон до
+        конца встречи, диалог не замирает никогда."""
         with self._lock:
             self._run.clear()
             self._trun.clear()
-        self._idle.wait()
-        self._tidle.wait()
+        if not (self._idle.wait(PAUSE_SECONDS) and self._tidle.wait(PAUSE_SECONDS)):
+            self._stuck("пауза")
+
+    def _stuck(self, where: str) -> None:
+        """Шаг в полёте не кончился за потолок: причина записана, фон выключен до конца встречи."""
+        self.error = "фон застрял ({}): шаг не кончился за {:.0f} с — фоновая учёба выключена до конца встречи".format(
+            where, PAUSE_SECONDS)
+        with self._lock:
+            self._stop.set()
+            self._run.set()      # разбудить ожидания — нити увидят стоп
+            self._trun.set()
 
     def stop(self) -> None:
         """Завершить рабочие нити (программа прощается).
@@ -115,10 +139,11 @@ class Background:
         with self._lock:
             self._stop.set()
             self._run.set()          # разбудить ожидание, чтобы нити увидели стоп
-        self._idle.wait()            # шаг в полёте закончится — модель свободна
+        if not (self._idle.wait(STOP_SECONDS) and self._tidle.wait(STOP_SECONDS)):
+            self._stuck("прощание")   # этап 550: застрявший шаг не держит прощание вечно
         if self._thread is not None:
             self._thread.join(JOIN_SECONDS)
-        self._tidle.wait()          # нить круга Башни — тоже (прежде закрывать работников)
+        self._tidle.wait(STOP_SECONDS)   # нить круга Башни — тоже (прежде закрывать работников)
         if self._tthread is not None:
             self._tthread.join(JOIN_SECONDS)
         end = getattr(self.stream, "attn_sleep_end", None)   # этап 497: работники сна закрыть ДО записи модели
@@ -201,7 +226,7 @@ class Background:
                     except OSError:
                         pass
             hook = getattr(stream, "hook", None)   # побочная работа сна (этап 487: добытый текст в поток)
-            if hook is not None and not self._stop.is_set():   # ВНУТРИ окна «модель занята» (этап 488: прежде
+            if hook is not None and not self._stop.is_set() and not self.paused:   # этап 550: пауза — без подачи; ВНУТРИ окна «модель занята» (этап 488: прежде
                 try:                                       # hook шёл после idle.set — главная нить трогала модель,
                     hook()                                  # пока фон писал); при прощании — не начинать
                 except OSError:

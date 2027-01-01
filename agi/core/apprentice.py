@@ -49,7 +49,7 @@ import re
 from array import array
 from typing import List, Optional, Tuple
 
-from . import streammind
+from . import brainvoice, grounding, streammind
 from ..stream import talkmem
 from .apprenticestore import ApprenticeStore  # noqa: F401 — сборка состояния (state.py)
 
@@ -107,16 +107,25 @@ def tower_propose(phrase: str, state) -> Optional[Proposal]:
     Продолжение контекста фразы силами одной Башни (towermix.tower_say): слова —
     свои номера, слово без номера — куски подслов, склеенные чтением (Vocab.decode).
     None — Башня молода (жизни меньше TOWER_LIFE), авария модели или Башня назвала
-    строку без слова.
+    строку без слова. Этап 550: контекст ЗАЗЕМЛЁН — до памяти разговора идет
+    знание программы по теме фразы (grounding.context: факты памяти и пары
+    «вопрос -> ответ» эпизодов ума); эхо самой фразы голосом не бывает; ответ,
+    не касающийся найденного знания о теме, — не голос (grounding.related).
     """
     stream = state.stream
     if stream.ttokens < TOWER_LIFE:
         return None
-    said = stream.tower_say(stream.context(phrase, wide=True), TOWER_TOKENS)   # этап 518: всё окно памяти (картинка — 73 токена)
+    ctx = grounding.context(phrase, state, stream.config.tower.ctx)
+    said = stream.tower_say(ctx, TOWER_TOKENS)
     if said is None:
         return None
     ids, probs, ended = said
-    return stream.vocab.decode(ids), list(probs), bool(ended)
+    decoded = stream.vocab.decode(ids)
+    if words(" ".join(decoded)) and words(" ".join(decoded)) == words(phrase):
+        return None      # этап 550: повторить слова человека — не ответ
+    if not grounding.related(phrase, decoded, state):
+        return None      # этап 550: есть знание о теме, а ответ его не касается — пустой («Агни.»), не голос
+    return decoded, list(probs), bool(ended)
 
 
 def tower_asked(phrase: str, state) -> Optional[Proposal]:
@@ -179,9 +188,13 @@ def tower_voice(state, proposal: Optional[Proposal],
     if proposal is None:
         return None
     tokens, probs, ended = proposal
-    if not ended or not tokens or not _plain(tokens) or not _sure(probs, EXPLORE_FLOOR if explore else SURE_FLOOR):
+    brain = getattr(state, "brainvoice", None)   # этап 550: порог, выученный исходами оборотов
+    passed = _sure(probs, EXPLORE_FLOOR if explore else SURE_FLOOR) if explore or brain is None else brain.sure(probs)
+    if not ended or not tokens or not _plain(tokens) or not passed:
         return None
     state.apprentice.spoke()
+    if brain is not None and not explore:
+        brain.spoke()
     text = streammind.speak(tokens)
     sure = sum(probs) / len(probs)
     why = "пробую иначе: прошлый ответ не помог; " if explore else ""

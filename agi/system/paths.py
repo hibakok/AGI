@@ -143,6 +143,11 @@ def apprentice_path() -> Path:
     return data_dir() / "apprentice.json"
 
 
+def brainvoice_path() -> Path:
+    """Файл порога голоса мозга: data/brainvoice.json (этап 550; agi/core/brainvoice.py)."""
+    return data_dir() / "brainvoice.json"
+
+
 def absorb_path() -> Path:
     """Файл склада предсказуемости: data/absorb.json (этап 256)."""
     return data_dir() / "absorb.json"

@@ -53,6 +53,7 @@ from .roleparse import QUESTION_WORDS
 from .askforms import Turns
 from .absorb import PredictStore
 from .apprenticestore import ApprenticeStore
+from .brainvoice import BrainVoice
 from .absorbtwin import TwinStore
 from .sandbox import Sandbox
 from .scripts import Scripts
@@ -326,6 +327,11 @@ class AppState:
         self.player = Player() if ram else Player(path=paths.play_path())
         self.player.adviser = StreamPlay(self.stream)   # этап 513: в мирах ходы предлагает обучаемая модель
         self.streamtalk = StreamTalk(self.stream)   # этап 514: в диалоге реакция человека судит оборот — исход учит модель
+        # Этап 550: голос мозга — порог уверенности, выученный исходами оборотов
+        # (agi/core/brainvoice.py, data/brainvoice.json): исходы руки «башня»
+        # политики голоса двигают порог; мозг говорит, пока его ответу верят.
+        self.brainvoice = BrainVoice() if ram else BrainVoice(path=paths.brainvoice_path())
+        self.streamtalk.brain = self.brainvoice
         # Этап 530 (новый обучаемый ум): ум, где всё знание выучено из опыта;
         # слышит человека и учителя, читает файлы опыта, спит в паузах (agi/mind).
         self.mind = mind_voice.make(ram)

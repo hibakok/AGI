@@ -44,3 +44,62 @@
 - `AppState._sleep_hook()` — вход: ничего; выход: ничего; функция: крючок шага сна — `seeker.drain()`, затем `selfschool.step(self)` (авария самошколы сон не рвёт).
 - `AppState.selfschool` — SelfSchool состояния (создаётся в __init__, импорт локальный — мышление знает AppState).
 - «статус» — строка «— самошкола: …» после строки связей (когда самошкола делала шаги).
+
+## Карточки кода 42 (продолжение) — МОЗГ ВЕДЁТ (этап 550, сессия 313)
+
+Голос Башни заземлён (знание программы — в контекст голоса), порог голоса выучен
+исходами оборотов, шаги учёбы оборота/школы/самошколы идут с теми же фактами впереди;
+паузы фона — с потолком (диалог не замирает). Факты — CHANGELOG 0.535.0.
+
+### agi/core/grounding.py — заземление: знание программы по теме фразы в контекст голоса
+
+- `Grounding(memory, episodes, vocab)` — вход: память фактов, эпизоды ума, словарь потока; выход: индекс «ключ основы → строки» (вид, текст, ответ), перестраивается сам по версии памяти и числу эпизодов; функция: находить знание по словам фразы без словарей. Служебные слова — не темы, выучено из опыта: слово в большей половине строк знания (строк ≥ 4) либо среди 200 частых слов словаря (Vocab.common_floor); `related(phrase, слова ответа, state)` — ответ обязан касаться найденного знания (общее слово по основе) иначе голос пуст.
+- `Grounding.lines(phrase)` — вход: фраза; выход: до LINES=6 строк (факт памяти / пара «вопрос → ответ» эпизода), по убыванию числа слов фразы (сходство по основе — stems.alike).
+- `ids(phrase, state)` — вход: фраза, состояние; выход: номера токенов `<ф> факты` + обороты пар, ≤ TOKENS=48; `facts(phrase, state)` — только факты (`<ф> …`, без концов реплики — для школы); `context(phrase, state, limit)` — заземление + память разговора + `<п> фраза <к> <а>` (окно limit).
+- `grounding(state)` / `hits(state)` — одно заземление на состояние; счёт фраз с заземлением (мера).
+
+### agi/core/brainvoice.py — порог голоса мозга, выученный исходами
+
+- `BrainVoice(path=None)` — ОЗУ или data/brainvoice.json; `floor` (старт FLOOR_START 0,45, границы 0,05–0,90), `tried`, `won`, `spoken`.
+- `sure(probs)` — вход: вероятности слов продолжения; выход: каждое слово после первого ≥ floor; функция — воротá голоса вместо рукописного 0,55.
+- `note(won)` — вход: исход оборота руки «башня»; неудача: floor × UP 1,25, удача: × DOWN 0,9; `spoke()` — счёт голоса; `line()` — строка «статуса»; `line(state)` — она же + тревоги фона («ВНИМАНИЕ, поток/ум: …»); `floor_of(state)` — порог состояния или None (проверки без склада — прежний порог).
+
+### agi/core/apprentice.py — голос Башни
+
+- `tower_propose(phrase, state)` — контекст → `grounding.context` (факты + пары + разговор + фраза); эхо слов фразы голосом не бывает; ответ, не касающийся знания о теме («Агни.»), — не голос (этап 550).
+
+### agi/stream/tokens.py — частые слова опыта
+
+- `Vocab.frequency(word)` — счёт активного слова в потоке (0 — нет); `Vocab.common_floor(top=200)` — счёт top-го по частоте слова (малый словарь — верхняя восьмёрка, меньше 16 слов — 0), кэш по размеру таблицы; нужны заземлению, чтобы «это» темой не бывало.
+- `tower_voice(state, proposal, explore)` — порог: `state.brainvoice.sure` (выученный), explore/без склада — прежние EXPLORE_FLOOR/SURE_FLOOR; `brain.spoke()` при звуке.
+
+### agi/core/streamtalk.py — исходы → порог
+
+- `StreamTalk.brain` (None — проверкам достаточно); `StreamTalk._note(..., arm)` — рука «башня» и счёт исходов → `brain.note(outcome == GOOD)`.
+
+### agi/stream/stream.py, towermix.py, practicemix.py — учёба с заземлением
+
+- `Stream.turn(user_text, agent_text, ground=None)` — шаг Башни окном «<ф> факты … разговор, вопрос, ответ»; `Stream.school(user_text, agent_text, ground=None)` — школьная пара с фактами впереди (в истории и в окнах сна).
+- `TowerMix._tower_live(ids, live, lead, ground)` — ground встаёт в контекст ВПЕРЕДИ оборота (после истории), обрезка по ctx.
+- `Stream.practice(user_text, agent_text, ground=None)` — самошкола: lead = факты + контекст голоса.
+
+### agi/core/school.py, selfschool.py, streammind.py — провода заземления
+
+- `school.lesson(state)` — `stream.school(question, answer, ground=grounding.facts(question, state))`.
+- `SelfSchool.step(state, budget)` — `stream.practice(question, teacher, ground=grounding.facts(...))`.
+- `streammind.learn_turn(user_text, reply_text, state)` — `stream.turn(..., ground=grounding.facts(user_text, state))`.
+
+### agi/stream/background.py, agi/mind/deepsleep.py — потолок паузы
+
+- `PAUSE_SECONDS = 60` (пауза), `STOP_SECONDS = 15` (прощание): `Background.pause/stop`, `Sleeper.pause/stop` ждут конец шага с потолком; застрявший шаг → `_stuck(where)`: `error` с причиной, `_stop` поставлен (фон выключен до конца встречи), диалог не замирает. `Background.paused` (пауза запрошена) — `Stream.replay_step` видит его ДО тяжёлых взглядов и возвращается рано (0,03 с вместо 2–5 с); hook корма в паузу не идёт.
+
+- `TowerPool.close` — сначала `poll()` (этап 550): круг в полёте собирается, иначе работник, ждущий читателя своих 28 МБ, висит в send и прощание ждёт его.
+
+### agi/stream/subwords.py — куски подслов: escape (живая находка)
+
+- `Subwords._chars` — знак «~» сам кодируется escape (`~` + 6 цифр), иначе читался как начало кода; `_split` — блоки escape заморожены: слияния (выученные на других словах) их не рвут; `words` — читает только односимвольные hex-куски, рваный блок (старые данные) — знак «~» как есть без аварии.
+
+### agi/core/state.py, agi/system/paths.py, agi/console/status.py — проводка
+
+- `AppState.brainvoice = BrainVoice(path=paths.brainvoice_path())`; `state.streamtalk.brain = state.brainvoice`; `paths.brainvoice_path()` → data/brainvoice.json; «статус»: строка `brainvoice.line(state)` после строки ученика.
+- Проверки: tools/stage550_check.py (35); замер: scripts/probe550_ground.py. Урок методики — раздел 7 (4 строки набивки словаря тестовой модели).

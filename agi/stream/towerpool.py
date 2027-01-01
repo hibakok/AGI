@@ -237,6 +237,10 @@ class TowerPool:
 
     # ---- конец ----
     def close(self) -> None:
+        try:
+            self.poll()                   # этап 550: круг в полёте — собрать: работник, ждущий читателя
+        except (OSError, ValueError, EOFError):   # своего ответа (28 МБ), иначе висит в send до конца круга
+            pass
         for conn in self._conns:
             try:
                 conn.send(("stop",))
