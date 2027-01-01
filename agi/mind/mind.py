@@ -466,22 +466,24 @@ class Mind:
         best = max(votes, key=votes.get)
         return sight.render([self.lex.name(i) for i in self.episodes.rows[best][0]])
 
-    def play(self, make_world, actions=None, limit: int = 60):
-        """Сыграть партию в мире, выбирая ходы предсказанием исхода (acting.py), и
-        записать её как опыт. actions=None — ходы называет сам мир (world.actions(),
-        мир с соперником). Возврат (выиграна, число ходов, ходы)."""
+    def play(self, make_world, actions=None, limit: int = 60, learn: bool = True):
+        """Сыграть партию в мире, выбирая ходы смесью прямого прогноза и просчёта (acting.py), и
+        записать её как опыт (learn=False — только сыграть, для замера переноса).
+        actions=None — ходы называет сам мир (world.actions(), мир с соперником). Возврат (выиграна, число ходов, ходы)."""
         world = make_world()
         moves = []
         while not world.finished() and len(moves) < limit:
             state_text = world.state()
-            legal = acting.legal(state_text, actions if actions is not None else world.actions())
-            action, _ = self.acting.choose(state_text, legal)
+            words = actions if actions is not None else world.actions()
+            legal = acting.legal(state_text, words)
+            action, _ = self.acting.choose(state_text, legal, words)
             world.act(action)
             moves.append((state_text, action))
         won = world.won() if hasattr(world, "won") else world.finished()
         marks = acting.board(world.state())
         drawn = bool(hasattr(world, "won") and world.finished() and not won and marks is not None and "." not in marks)
-        self.acting.note_game(moves, "+" if won else "=" if drawn else "-")
+        if learn:
+            self.acting.note_game(moves, "+" if won else "=" if drawn else "-")
         return won, len(moves), moves
 
     def links(self, word: str) -> List[Tuple[str, float]]:

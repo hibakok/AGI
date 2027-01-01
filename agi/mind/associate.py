@@ -20,7 +20,7 @@ to_lines()/load_lines() -> сохранение и восстановление.
 """
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Sequence, Tuple
+from typing import Optional, Dict, Iterable, List, Sequence, Tuple
 
 _FNV_OFFSET = 1469598103934665603
 _FNV_PRIME = 1099511628211
@@ -118,6 +118,16 @@ class Associator:
                     for item, p in mix.items():
                         out[item] = out.get(item, 0.0) + p * share
         return out
+
+    def exact(self, history: Sequence[int]) -> Tuple[Optional[Dict[int, float]], float]:
+        """Самый длинный известный контекст: его ряд как распределение (нормированный)
+        и уверенность r = total / (total + число разных продолжений); нет такого ряда —
+        (None, 0). Так просчёт (foresee.py) читает переходы мира без массы младших уровней."""
+        levels = self._levels(history)
+        if not levels or levels[0] == self.uni:
+            return None, 0.0
+        row, total = self.rows[levels[0]], self.totals[levels[0]]
+        return {item: count / total for item, count in row.items()}, total / (total + len(row))
 
     def _soft_scores(self, soft: Sequence[int]) -> Dict[int, float]:
         """Среднее распределений кусочков слова предыдущего предмета."""

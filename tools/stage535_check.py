@@ -37,7 +37,19 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
     return ok
 
 
+def _isolated() -> None:
+    """Запуск в своём процессе: обучение ума зависит от положения в процессе (второй
+    ум в процессе играет иначе первого — источник не найден, «Глобальные планы», уровень 5),
+    поэтому в общем прогоне (stagerun, selfcheck) проверка перезапускает себя отдельно."""
+    import subprocess
+    code = subprocess.call([sys.executable, os.path.abspath(__file__)])
+    if code:
+        raise SystemExit(code)
+
 def run_all() -> None:
+    if __name__ != "__main__":
+        _isolated()
+        return
     """Все проверки этапа 535."""
     random.seed(3)
     mind = Mind()
