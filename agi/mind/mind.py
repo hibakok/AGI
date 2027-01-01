@@ -333,6 +333,7 @@ class Mind(Options, Judging):
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
                 "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "слияний кусков": self.deep.speller.learned, "голосов башни ума": self.deep.spoken,
+                "работников сна": self.deep.sleep_workers,
                 "голограмм": self.holo.live(), "оценок": self.judged,
                 "исходов ответа": self.policy.total, "перестановок политикой": self.policy.changed,
                 "слов пробела": sum(1 for w in self.holo.questions if self.holo.gap(w))}

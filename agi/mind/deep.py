@@ -64,11 +64,13 @@ RING_CAP = 1_000_000   # сколько строк повтора живёт в 
 REPLAY_EPOCHS = 2      # сколько раз перечитать кольцо после порции нового
 MAGIC = b"DP2"
 from .deepvoice import Voice, top_rows as _top
+from .deeppool import LIVE_CAP, Pooled
 from .roles import AGENT_ROLE, END, FILE_ROLE, ROLES, SPEAK_ROWS, USER_ROLE   # noqa: F401 — знаки ролей и конца (roles.py)
 
 
-class Deep(Voice):
-    """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором."""
+class Deep(Voice, Pooled):
+    """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором (примесь Pooled —
+    круги работников сна, этап 554: deeppool.py)."""
 
     def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE, pieces: bool = True, roles: bool = True) -> None:
         self.lex = lex
@@ -96,6 +98,9 @@ class Deep(Voice):
         self.loss: Optional[float] = None
         self.rebuilds = 0
         self.spoken = 0                       # сколько раз голос Башни ума дал слова (этап 553)
+        self.pooled = False                   # этап 554: круг работников сна в полёте — живые шаги копятся для повтора
+        self._live: List[array] = []          # живые шаги главной нити во время круга (redo_live поверх среднего)
+        self.sleep_workers = 0                # этап 554: живые работники сна (мера «статуса»; 0 — сон одной нитью)
 
     # --- словарь строк ----------------------------------------------------------
 
@@ -320,6 +325,9 @@ class Deep(Voice):
         except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError, MemoryError):
             return False
         self.steps += 1
+        if self.pooled:                       # этап 554: круг работников в полёте — шаг повторить поверх среднего
+            self._live.append(window)
+            del self._live[:-LIVE_CAP]
         self.loss = loss if self.loss is None else 0.98 * self.loss + 0.02 * loss
         return True
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ФОНОВЫЙ СОН ГЛУБИНЫ: нить, которая учит Башню ума, пока человек молчит (этап 539).
+"""ФОНОВЫЙ СОН ГЛУБИНЫ: нить, которая учит Башню ума, пока человек молчит (этап 539; работники — этап 554).
 
 Зачем: глубина ума (deep.py) учится только во сне, а сон ума получал десятую долю
 секунды на шаг паузы старого потока — большой файл опыта или текст искателя
@@ -9,36 +9,48 @@
 мышления (ждёт конца шага в полёте — не дольше одного шага), и глубина свободна
 для прогноза. Так диалог не замедляется, а опыт ума учится весь.
 
-Устройство: Sleeper(deep) держит события «учиться можно» и «нить свободна».
-resume() разрешает учёбу (нить рождается при первом вызове — из главной нити);
-pause() снимает разрешение и ждёт свободной нити; stop() завершает нить (перед
-записью ума на диск). Нить учит порциями по SLICE секунд и после каждой сверяется
-с разрешением — пауза диалога не ждёт дольше одного шага. Авария учёбы не рвёт
-диалог: текст ошибки хранится в error, учёба останавливается до нового разрешения.
-Шаги идут под замком глубины (deep.lock), поэтому главная нить между шагами
-спрашивает прогноз без помех.
+Работники (этап 554): на ПК с тремя и более ядрами нить не считает сама, а обслуживает
+круг работников-процессов (deeppool.PoolSleep): раздаёт окна, собирает среднее весов,
+повторяет живые шаги. Круг неблокирующий — пауза ждёт не дольше одного опроса; круг в
+полёте доучивается в работниках и собирается при следующем разрешении или при закрытии.
+Работников меньше двух (мало ядер или памяти) — сон одной нитью, как прежде. Авария круга
+не рвёт диалог: работники закрываются, ошибка записана, сон продолжает одна нить.
 
-Кирпичики: Sleeper(deep); resume(); pause(); stop(); steps — сколько шагов сделала
-нить; alive() — нить жива; error — текст последней аварии или None. Этап 551: нить
+Устройство: Sleeper(deep, workers=None) держит события «учиться можно» и «нить свободна».
+resume() разрешает учёбу (нить и работники рождаются при вызове — из главной нити);
+pause() снимает разрешение и ждёт свободной нити; stop() завершает нить и работников
+(перед записью ума на диск). Авария учёбы одной нити: текст ошибки в error, учёба
+останавливается до нового разрешения. Шаги идут под замком глубины (deep.lock),
+поэтому главная нить между шагами спрашивает прогноз без помех.
+
+Кирпичики: Sleeper(deep, workers=None); resume(); pause(); stop(); steps — сколько шагов
+учтено (своих и усреднённых из кругов); alive() — нить жива; error — текст последней аварии
+или None; workers — сколькими работниками спит (0–1 — одна нить). Этап 551: нить
 засыпает по deep.done() (новое выучено И круги повтора исчерпаны), а не по пустому buf.
 """
 from __future__ import annotations
 
 import threading
+import time
 from typing import Optional
+
+from . import deeppool
 
 SLICE = 0.05          # секунд учёбы между проверками разрешения (пауза ждёт не дольше шага)
 JOIN_SECONDS = 5.0    # потолок ожидания нити при завершении
 PAUSE_SECONDS = 60.0  # потолок ожидания шага в полёте при паузе: дольше — нить застряла, учёба глубины
                       # выключается до конца встречи; диалог не замирает (этап 550)
 STOP_SECONDS = 15.0   # то же при прощании: шаг в полёте короткий, прощание не ждёт вечно (этап 550)
+POLL_SECONDS = 0.02   # пауза между опросами круга работников: круг идёт в своих процессах, нить не крутится
 
 
 class Sleeper:
-    """Нить фонового сна глубины."""
+    """Нить фонового сна глубины (с работниками-процессами или одна)."""
 
-    def __init__(self, deep) -> None:
+    def __init__(self, deep, workers: Optional[int] = None) -> None:
         self.deep = deep
+        self.workers = deeppool.auto_workers(deep) if workers is None else workers   # 0–1 — сон одной нитью
+        self.pool: Optional[deeppool.PoolSleep] = None
         self.steps = 0
         self.error: Optional[str] = None
         self._thread: Optional[threading.Thread] = None
@@ -52,12 +64,13 @@ class Sleeper:
         return self._thread is not None and self._thread.is_alive()
 
     def resume(self) -> None:
-        """Разрешить учёбу; нить рождается при первом вызове (из главной нити)."""
+        """Разрешить учёбу; нить и работники рождаются при вызове (из главной нити)."""
         if self._stop.is_set():
             return
         if self._thread is None:
             self._thread = threading.Thread(target=self._loop, name="нить-глубины", daemon=True)
             self._thread.start()
+        self._ensure_pool()
         self._run.set()
 
     def pause(self) -> None:
@@ -75,13 +88,45 @@ class Sleeper:
         self._run.set()
 
     def stop(self) -> None:
-        """Завершить нить (перед записью ума): дождаться конца шага и конца нити (с потолком)."""
+        """Завершить нить и работников (перед записью ума): дождаться конца шага и конца нити (с потолком)."""
         self._stop.set()
         self._run.set()                     # разбудить ожидание разрешения — нить увидит стоп
         if not self._idle.wait(STOP_SECONDS):
             self._stuck("прощание")
         if self._thread is not None:
             self._thread.join(JOIN_SECONDS)
+        self._drop_pool()
+
+    # ---- работники (этап 554) ----
+
+    def _ensure_pool(self) -> None:
+        """Создать работников сна (только из главной нити): при первом разрешении и заново после
+        перестройки Башни. Не создались — ошибка записана, сон одной нитью."""
+        if self.workers < 2:
+            return
+        if self.pool is not None:
+            if not self.pool.stale() and self.pool.live() == self.pool.workers:
+                return
+            self._drop_pool()                          # Башня перестроена или работник погиб — работники новые
+        want = deeppool.auto_workers(self.deep, self.workers)
+        if want < 2:
+            self.workers = want
+            return
+        try:
+            self.deep.engine()                          # Башня рождена — работникам нужен её размер
+            self.pool = deeppool.PoolSleep(self.deep, want)
+        except Exception as error:  # noqa: BLE001 — процессы не создались: сон одной нитью
+            self.error = "работники сна не созданы ({}: {}) — сон одной нитью".format(type(error).__name__, error)
+            self.workers = 1
+            self.pool = None
+
+    def _drop_pool(self) -> None:
+        """Закрыть работников: круг в полёте собрать (с потолком), живые шаги не терять."""
+        pool, self.pool = self.pool, None
+        if pool is not None:
+            pool.close()
+
+    # ---- нить ----
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -89,12 +134,29 @@ class Sleeper:
             if self._stop.is_set():
                 return
             self._idle.clear()
+            finished = True
             try:
-                self.steps += self.deep.learn(SLICE)
+                pool = self.pool
+                if pool is None:
+                    self.steps += self.deep.learn(SLICE)
+                else:
+                    self.steps += pool.turn()
+                    if pool.lost and self.error is None:   # работник погиб: причина — в статусе, круг доучен живыми
+                        self.error = pool.lost[-1]
+                    if pool.errors:
+                        raise RuntimeError(pool.errors[0])
+                finished = self.deep.done() and (pool is None or not pool.busy())
             except Exception as error:  # noqa: BLE001 — авария учёбы не рвёт диалог
                 self.error = "{}: {}".format(type(error).__name__, error)
-                self._run.clear()           # до нового разрешения — без горячего цикла ошибок
+                if self.pool is not None:           # авария круга: работники закрыты, сон продолжает одна нить
+                    self._drop_pool()
+                    self.workers = 1
+                    finished = self.deep.done()
+                else:
+                    self._run.clear()               # до нового разрешения — без горячего цикла ошибок
             finally:
                 self._idle.set()
-            if self.deep.done():                        # этап 551: нового нет и круги повтора исчерпаны — спать до нового опыта
+            if finished:                            # этап 551: нового нет и круги повтора исчерпаны — спать до нового опыта
                 self._run.clear()
+            elif self.pool is not None and self.pool.busy():
+                time.sleep(POLL_SECONDS)            # круг идёт в работниках — опрос без горячего цикла
