@@ -12,17 +12,20 @@ file(text, state) — текст файла опыта; sleep(state) — шаг 
 farewell(state) — запись при прощании; cmd_mind(args, state) -> ответ команды;
 picture(picture, name, state) — картинка файла опыта (этап 533); first(text,
 teacher, kind, state) -> ответ к показу — голос ума первым (этап 534); lesson_of(reply,
-state) — урок ума после показа.
+state) — урок ума после показа; deep_resume(state)/deep_pause(state) — нить фонового
+сна глубины в паузе диалога (этап 539).
 """
 from __future__ import annotations
 
 from ..system import paths
-from .mind import AGENT, FILE, USER, Mind
+from . import deepsleep, text as mind_text
+from .mind import AGENT, BULK_MIN, FILE, USER, Mind
 
 SAVE_EVERY = 400      # сколько фраз между ленивыми записями на диск
 MIN_SPEAK = 0.5       # уверенность, с которой ум говорит в обороте раньше учителя (этап 534)
 OWN_REASONS = ("помню ответ", "это бывает вместе", "по аналогии")   # собственные ответы ума из опыта
 SLEEP_BUDGET = 0.1    # секунд сна на шаг паузы диалога
+FILE_DEEP = 1.0       # секунд учёбы глубины сразу после прочтения файла (этап 538; остальное — фоновый сон, этап 539)
 
 
 def make(ram: bool) -> Mind:
@@ -55,9 +58,12 @@ def lesson(reply: str, state) -> None:
 
 
 def file(text: str, state) -> None:
-    """Текст файла опыта: ум читает его как книгу."""
+    """Текст файла опыта: ум читает его как книгу; глубина сразу учится на нём
+    (бюджет FILE_DEEP секунд), остальное услышанное доучит нить фонового сна."""
     try:
-        state.mind.hear(text, FILE)
+        items = mind_text.tokens(text)
+        state.mind.hear_items(items, FILE, bulk=len(items) >= BULK_MIN)   # этап 540: громоздкий текст — только счёт и глубина
+        state.mind.deep.learn(FILE_DEEP)
     except Exception:  # noqa: BLE001
         pass
 
@@ -122,9 +128,27 @@ def sleep(state) -> None:
         pass
 
 
+def deep_resume(state) -> None:
+    """Пауза диалога (этап 539): нить фонового сна учит глубину, пока человек молчит."""
+    sleeper = getattr(state, "mind_sleeper", None)
+    if sleeper is None:
+        sleeper = state.mind_sleeper = deepsleep.Sleeper(state.mind.deep)
+    sleeper.resume()
+
+
+def deep_pause(state) -> None:
+    """Реплика получена (этап 539): фоновый сон остановлен, глубина свободна для прогноза."""
+    sleeper = getattr(state, "mind_sleeper", None)
+    if sleeper is not None:
+        sleeper.pause()
+
+
 def farewell(state) -> None:
-    """Прощание: записать ум, если он учился."""
+    """Прощание: остановить нить фонового сна, затем записать ум, если он учился."""
     try:
+        sleeper = getattr(state, "mind_sleeper", None)
+        if sleeper is not None:
+            sleeper.stop()
         if state.mind.dirty:
             state.mind.save()
     except Exception:  # noqa: BLE001

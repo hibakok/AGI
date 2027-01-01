@@ -5,8 +5,10 @@
 строки предметов; assoc.txt — таблицы «контекст -> что дальше»; episodes.json —
 эпизоды; meaning.txt — прототипы смысла; structure.txt — связи слов (agi/mind/structure.py);
 embed.bin — обучаемые векторы
-(формат — agi/mind/embed.py). Каждый файл пишется через временную копию и
-замену, поэтому прерванная запись не портит прежнее состояние.
+(формат — agi/mind/embed.py); deep.bin — глубина: Башня с моментами Адама и
+буфер услышанного (agi/mind/deep.py; пишется, когда Башня родилась). Каждый
+файл пишется через временную копию и замену, поэтому прерванная запись не
+портит прежнее состояние.
 
 Кирпичики: save(mind, folder) -> None; load(mind, folder) -> bool (False —
 на диске нет ума, он остаётся новорождённым).
@@ -55,6 +57,8 @@ def save(mind, folder: Optional[str]) -> None:
     _write(path / "meaning.txt", "\n".join(mind.meaning.to_lines()))
     _write(path / "structure.txt", "\n".join(mind.structure.to_lines()))
     _write_bytes(path / "embed.bin", mind.embed.to_bytes())
+    if mind.deep.tower is not None:
+        _write_bytes(path / "deep.bin", mind.deep.to_bytes())
 
 
 def load(mind, folder: Optional[str]) -> bool:
@@ -91,11 +95,19 @@ def load(mind, folder: Optional[str]) -> bool:
     mind.acting.games = state.get("games", 0)
     mind.acting.wins = state.get("wins", 0)
     mixer = state.get("mixer")
-    if mixer and len(mixer) == 3:
-        mind.mixer.wins, mind.mixer.contests = [int(mixer[0]), int(mixer[1])], int(mixer[2])
+    if mixer:
+        # записи прежних версий: победы всех бывших взглядов и счёт состязаний; новым взглядам — по победе заранее
+        views = len(mind.mixer.wins)
+        wins = [int(won) for won in mixer[:-1]][:views]
+        mind.mixer.wins = wins + [1] * (views - len(wins))
+        mind.mixer.contests = int(mixer[-1])
     mind.assoc.tokens = mind.tokens
     mind.last_row = len(mind.episodes.rows) - 1
     vectors = path / "embed.bin"
     if vectors.exists():
         mind.embed.load_bytes(vectors.read_bytes())   # нет файла или другой формат — векторы новорождённые
+    depth = path / "deep.bin"                         # этап 538: нет файла — глубина новорождённая, строки подогнаны под словарь
+    if depth.exists():
+        mind.deep.load_bytes(depth.read_bytes())
+    mind.deep.fit()
     return True

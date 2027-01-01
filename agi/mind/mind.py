@@ -7,9 +7,10 @@
 потом слышит и учится; законченная фраза целиком ложится в эпизодическую
 память (episodes), а соседи по потоку двигают смысл слов (meaning).
 
-Предсказывают два взгляда: счёт «контекст -> что дальше» (associate.py) и
+Предсказывают три взгляда: счёт «контекст -> что дальше» (associate.py),
 обучаемые векторы предметов (embed.py), которые переносят опыт на похожие
-слова и контексты. Какой взгляд весит больше, решает состязание на потоке
+слова и контексты, и глубина (deep.py) — Башня, связывающая слово с любым
+словом окна. Какой взгляд весит больше, решает состязание на потоке
 (mixer.py) — из опыта, не из правила.
 
 Ответ ум ищет только в собственном опыте: вспоминает эпизоды по части
@@ -29,16 +30,15 @@ import random
 import time
 from typing import Dict, List, Optional, Tuple
 
-from . import store, text
-from . import acting
+from . import acting, hearing, sight, store, text
 from .acting import Acting
 from .associate import Associator
+from .deep import DEEP_SHARE, Deep
 from .embed import Embedder
 from .episodes import Episodes
 from .lexicon import Lexicon
 from .meaning import Meaning
-from .mixer import Mixer, merge
-from . import hearing, sight
+from .mixer import Mixer, blend
 from .structure import PIC_KINDS, Structure
 
 USER = "пользователь"
@@ -57,6 +57,7 @@ MEANING_MIN_STEP = 64    # векторы говорят в ответе тол�
 MIN_LINK = 0.3          # порог веса ответа «бывает вместе с названным» (связи)
 MIN_ANALOG = 0.2        # порог веса ответа по аналогии (перенос с похожего)
 MIN_FAMILIAR = 0.5      # доля слов вопроса, которые ум хотя бы раз слышал во фразах
+BULK_MIN = 2000         # предметов в тексте, с которого он «громоздкий»: слышат только счёт и глубина (этап 540)
 
 
 class Mind:
@@ -70,6 +71,7 @@ class Mind:
         self.embed = Embedder(self.lex)
         self.mixer = Mixer()
         self.structure = Structure(self.lex)
+        self.deep = Deep(self.lex, counts=self._unigrams)   # этап 538: глубина — Башня на потоке предметов
         self.acting = Acting(self)
         self.history: List[int] = []
         self.words: List[int] = []
@@ -121,25 +123,35 @@ class Mind:
         self.assoc.learn(history, number, soft)
         self.embed.learn(history, number, self._esoft(soft, history))
 
+    def _unigrams(self) -> Dict[int, int]:
+        """Частоты предметов потока (счёт без предыстории) — стартовые смещения выхода глубины."""
+        return self.assoc.rows.get(self.assoc.uni, {})
+
     def _contest(self, target: int, soft: List[int]) -> None:
         """Состязание взглядов: кто назвал настоящим лучший продолжатель."""
         history = self.history
         counted = self.assoc.predict(history, soft, 1)
         h = self.embed.context(history, self._esoft(soft, history))
         vectors = self.embed.top_h(h, 1)
-        self.mixer.judge(target, counted[0][0] if counted else None, vectors[0][0] if vectors else None)
+        depth = self.deep.forecast(self.deep.tail(self.deep.cfg.ctx), 1)    # этап 538: глубина смотрит на всё окно
+        self.mixer.judge(target, counted[0][0] if counted else None, vectors[0][0] if vectors else None,
+                         depth[0][0] if depth else None)
 
-    def hear(self, text_in: str, role: str = USER) -> float:
-        """Услышать фразу: текст превращается в предметы и проходит hear_items."""
+    def hear(self, text_in: str, role: str = USER, bulk: bool = False) -> float:
+        """Услышать фразу: текст превращается в предметы и проходит hear_items (bulk — громоздкий текст: только счёт и глубина)."""
         if not text_in or not text_in.strip():
             return 0.0
-        return self.hear_items(text.tokens(text_in), role)
+        return self.hear_items(text.tokens(text_in), role, bulk=bulk)
 
-    def hear_items(self, items: List[Tuple[str, str]], role: str = USER, remember: bool = True) -> float:
+    def hear_items(self, items: List[Tuple[str, str]], role: str = USER, remember: bool = True,
+                   bulk: bool = False) -> float:
         """Услышать предметы опыта — слова, знаки конца, кусочки картинки (этап 533).
         Каждый предмет предсказывается до прослушивания, сверяется и выучивается;
         возвращает среднее удивление в битах. remember=False — фраза не пишется
-        в эпизоды (ходы партий, этап 535), порядок слов и связи учатся всё равно."""
+        в эпизоды (ходы партий, этап 535), порядок слов и связи учатся всё равно.
+        bulk=True — громоздкий текст (этап 540): слышат только счёт и глубина — без
+        векторов, смысла, связей, эпизодов и удивления (они дороже шага глубины и
+        рассчитаны на диалог и файлы человека); возвращает 0."""
         self._remember = remember
         if not items:
             return 0.0
@@ -147,6 +159,12 @@ class Mind:
         for item, kind in items:
             number = self.lex.id(item)
             soft = self._soft(self.words[-1]) if self.words else []
+            if bulk:
+                self.assoc.learn(self.history, number, soft)
+                self._push(number, kind)
+                self.deep.push(number)
+                self.tokens += 1
+                continue
             p = self.assoc.probability(self.history, number, soft, len(self.lex))
             bits = -math.log2(p if p > 1e-12 else 1e-12)
             heard.append(bits)
@@ -161,6 +179,7 @@ class Mind:
                 if len(self.words) > 1:
                     self.meaning.observe(self.words[-2], number)
             self._push(number, kind)
+            self.deep.push(number)            # этап 538: глубина копит поток (учится во сне)
             self.pending.append(number)
             self.pending_text.append(item)
             self.tokens += 1
@@ -170,7 +189,8 @@ class Mind:
             self._close(role)
         self._remember = True
         mean = sum(heard) / len(heard) if heard else 0.0
-        self.surprise = mean if self.surprise is None else 0.98 * self.surprise + 0.02 * mean
+        if heard:
+            self.surprise = mean if self.surprise is None else 0.98 * self.surprise + 0.02 * mean
         self.dirty = True
         self.since_save += 1
         return mean
@@ -240,7 +260,7 @@ class Mind:
                 return found
         last = [i for i in asked if self._is_word(i)]
         soft = self._soft(last[-1]) if last else []
-        return self._by_order(self.history + asked, soft)
+        return self._by_order(self.history + asked, soft, asked)
 
     def _by_structure(self, asked: List[int]) -> Optional[Tuple[str, float, str]]:
         """Ответ составом смысла (structure.py): что бывает вместе с названным,
@@ -266,20 +286,26 @@ class Mind:
                     "по аналогии с «{}»".format(text.plain(self.lex.name(analog[0][2]))))
         return None
 
-    def _by_order(self, ctx: List[int], soft: List[int]) -> Tuple[str, float, str]:
-        """Ответ порядком слов: уверенный счёт, затем смесь счёта и векторов."""
+    def _by_order(self, ctx: List[int], soft: List[int], asked: List[int]) -> Tuple[str, float, str]:
+        """Ответ порядком слов: уверенный счёт, затем смесь взглядов."""
         top = self.assoc.predict(ctx, soft, 1)
         if top and top[0][1] >= MIN_NEXT and self.assoc.sure >= MIN_SURE and not self.episodes.ender(top[0][0]):
             return (text.plain(self.lex.name(top[0][0])), top[0][1], "по предсказанию порядка слов")
-        return self._by_meaning(ctx, soft)
+        return self._by_meaning(ctx, soft, asked)
 
-    def _by_meaning(self, ctx: List[int], soft: List[int]) -> Tuple[str, float, str]:
-        """Смесь счёта и векторов: лучшее слово-продолжатель, если хватает уверенности."""
+    def _deep_context(self, asked: List[int]) -> List[int]:
+        """Контекст глубины: хвост потока (до окна Башни) и слова вопроса в конце."""
+        return self.deep.tail(self.deep.cfg.ctx - len(asked)) + asked
+
+    def _by_meaning(self, ctx: List[int], soft: List[int], asked: List[int]) -> Tuple[str, float, str]:
+        """Смесь счёта, векторов и глубины: лучшее слово-продолжатель, если хватает уверенности."""
         if self.embed.step < MEANING_MIN_STEP:
             return ("", 0.0, "не знаю")
         h = self.embed.context(ctx, self._esoft(soft, ctx))
         counted = [(i, p) for i, p in self.assoc.predict(ctx, soft, 10) if self._is_word(i)]
-        mixed = merge(counted, self.embed.top_h(h, 10), self.mixer.share(), 10)
+        vectors = self.embed.top_h(h, 10)
+        depth = self.deep.forecast(self._deep_context(asked), 10)
+        mixed = blend([counted, vectors, depth], self.mixer.share(), 10)
         if mixed and mixed[0][1] >= MIN_NEXT and not self.episodes.ender(mixed[0][0]):
             return (text.plain(self.lex.name(mixed[0][0])), mixed[0][1], "по смыслу слов")
         return ("", 0.0, "не знаю")
@@ -306,11 +332,14 @@ class Mind:
     # --- сон --------------------------------------------------------------
 
     def rehearse(self, budget: float = 0.2) -> int:
-        """Сон: перечитать самые удивившие эпизоды (учатся только векторы — счёт
-        точен сам по себе, повтор лишь удвоил бы его) и проверить память —
+        """Сон: сначала глубина учится на услышанном (deep.learn, доля DEEP_SHARE
+        бюджета), затем перечитать самые удивившие эпизоды (учатся только векторы —
+        счёт точен сам по себе, повтор лишь удвоил бы его) и проверить память —
         вспомнит ли ум спрятанный ответ, не подглядывая в сам эпизод.
         Возвращает число повторённых эпизодов."""
-        end = time.monotonic() + budget
+        start = time.monotonic()
+        self.deep.learn(budget * DEEP_SHARE)
+        end = start + budget
         rows = [r for r in range(self.episodes.start, len(self.episodes.rows))
                 if len(self.episodes.rows[r][0]) >= 3]
         rows.sort(key=lambda r: -self.episodes.rows[r][4])
@@ -356,7 +385,8 @@ class Mind:
                 "точность счёта": self._rate(0), "точность векторов": self._rate(1),
                 "связей": self.structure.pairs, "ответы связями": self.link_answers,
                 "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
-                "игр": self.acting.games, "побед": self.acting.wins}
+                "игр": self.acting.games, "побед": self.acting.wins,
+                "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2)}
 
     def _rate(self, view: int) -> float:
         """Доля верных лучших догадок взгляда на состязаниях (0..1)."""

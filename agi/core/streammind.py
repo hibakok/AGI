@@ -25,6 +25,7 @@ from . import seeker
 from ..perception import envelope, pixels
 from ..stream import recall, talkmem, trunk
 from ..stream.stream import turns_of
+from ..mind import voice as mind_voice  # этап 539: фоновый сон глубины в паузе диалога
 READY_STEPS = 12      # шагов обучения до первого ответа предсказанием
 READY_TOKENS = 100    # услышанных токенов до первого ответа
 MIN_PROB = 0.55      # нижний порог вероятности каждого порождённого слова
@@ -158,11 +159,13 @@ def background_resume(state) -> None:
     """Пауза диалога (человек печатает): поток учится в фоне; искатель опыта добывает."""
     state.stream.background.resume()
     state.seeker.start()
+    mind_voice.deep_resume(state)   # этап 539: глубина нового ума учится в паузе диалога
 
 
 def background_pause(state) -> None:
     """Реплика получена: фоновая учёба остановлена, модель свободна."""
     state.stream.background.pause()
+    mind_voice.deep_pause(state)
 
 
 def farewell(state) -> None:

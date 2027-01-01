@@ -134,7 +134,7 @@ def check_mixer() -> None:
         mixer.judge(truth, 7 if truth == 7 else 8, 5)
     share = mixer.share()
     check("веса из побед: счёт взял верх", share[0] > start[0] and abs(sum(share) - 1.0) < 1e-9, str(share))
-    check("верные догадки считаются без сглаживания", mixer.hits == [3, 0] and mixer.contests == 4)
+    check("верные догадки считаются без сглаживания", mixer.hits == [3, 0, 0] and mixer.contests == 4)   # этап 538: третий взгляд (глубина) не угадал
     mixed = merge([(1, 0.6), (2, 0.4)], [(3, 0.5), (2, 0.5)], (0.5, 0.5), 10)
     check("смесь упорядочена и суммируется в 1 (общий предмет 2 берёт от обоих)",
           [i for i, _ in mixed] == [2, 1, 3] and abs(sum(p for _, p in mixed) - 1) < 1e-9, str(mixed))
