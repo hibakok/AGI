@@ -16,6 +16,9 @@
 - ГРАНИЦА: слово без номера начинается куском MARK («▁», как в SentencePiece):
   соседние редкие слова не сливаются — граница видна и модели, и чтению. Слияния
   могут поглотить границу («▁un»): кусок, чей текст начинается с «▁», открывает слово.
+- СПОСОБ attached (этап 555, ум): граница НИКОГДА не бывает голой — первый кусок слова несёт
+  её внутри («▁в», «▁во»): слово начинается одним куском, поток короче на четверть, а копирование
+  слова из контекста — один шаг внимания, а два (проверено: 0/8 -> см. tools/stage555_check.py).
 - СЛИЯНИЯ — кусок из двух соседних кусков, выученный из опыта (BPE, Sennrich и
   др., 2016): номера продолжают базу, приписываются и никогда не переиспользуются
   — прежняя выучка модели остаётся верной. Потолок — cap (config.pieces_max).
@@ -44,6 +47,7 @@ MARK = "▁"                # начало слова без номера: гр�
 HEX = "0123456789abcdef"
 BASE = "abcdefghijklmnopqrstuvwxyz0123456789_" + "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 ALPHABET = BASE + ESCAPE + MARK
+OPEN = "".join(MARK + ch for ch in BASE)   # куски «▁знак» — граница внутри первого куска (attached, этап 555)
 MERGE_MIN = 5             # сколько встреч пары кусков нужно, чтобы родилось слияние (одиночные — опечатки и шум)
 BATCH = 64                # слияний за один проход выучки
 LEARN_FIRST = 2000        # редких слов услышано до первого прохода выучки
@@ -54,22 +58,31 @@ CACHE_CAP = 50_000        # память кэша «слово -> куски» (
 class Subwords:
     """Подслова: база, граница слова, выученные слияния, разрезка слов и выучка из опыта."""
 
-    def __init__(self, cap: int) -> None:
+    def __init__(self, cap: int, attached: bool = False) -> None:
         self.cap = max(0, int(cap))
+        self.attached = bool(attached)       # True: граница слова ВНУТРИ первого куска («▁в») — ум (этап 555); False: голая граница + знаки — прежний поток (этап 509)
         self.learned = 0                     # сколько слияний выучено
         self.heard = 0                       # сколько редких слов услышано
         self._next = LEARN_FIRST             # услышано редких слов к следующему проходу выучки
         self._pair: Dict[Tuple[int, int], int] = {}   # слияние (левый, правый) -> номер куска
         self._cache: Dict[str, Tuple[int, ...]] = {}
-        self._reset(ALPHABET)
+        self._reset(self._base_pieces())
+
+    def _base_pieces(self) -> List[str]:
+        """Базовые куски в порядке номеров: знаки алфавита; attached — ещё куски «▁знак» (граница внутри)."""
+        pieces = list(ALPHABET)
+        if self.attached:
+            pieces.extend(MARK + ch for ch in BASE)
+        return pieces
 
     # ---- рождение ----
-    def _reset(self, base: str) -> None:
-        """Задать базу односимвольных кусков (номера 0… в порядке строки)."""
+    def _reset(self, base: Iterable[str]) -> None:
+        """Задать базовые куски (каждый — целиком; «▁в» — два знака) в порядке номеров 0…"""
         self._text: List[str] = []
+        self._by_text: Dict[str, int] = {}    # текст куска -> номер (первый рождённый; для чтения строк после загрузки файла)
         self._single: Dict[str, int] = {}
-        for ch in base:
-            self._single[ch] = self._born(ch)
+        for piece in base:
+            self._single[piece] = self._born(piece)
         self.base = len(self._text)          # сколько базовых кусков (выученные — после)
         self.escape, self.mark = self._single[ESCAPE], self._single[MARK]
         self._hex = [self._single[c] for c in HEX]
@@ -77,19 +90,32 @@ class Subwords:
     def _born(self, text: str) -> int:
         """Новый кусок приписывается в конец: номер — прежние номера не меняются."""
         self._text.append(text)
+        self._by_text.setdefault(text, len(self._text) - 1)
         return len(self._text) - 1
+
+    def index(self, text: str):
+        """Текст куска -> номер (None — такого куска нет)."""
+        return self._by_text.get(text)
 
     # ---- разрезка ----
     def _chars(self, word: str) -> List[int]:
-        """Слово -> номера кусков: граница и односимвольные куски; знак вне базы — escape (~ + 6 цифр)."""
-        single, out = self._single, [self.mark]
+        """Слово -> номера кусков: граница и односимвольные куски; знак вне базы — escape (~ + 6 цифр).
+        attached (этап 555): граница — ВНУТРИ первого куска («▁в»), голой границы в разрезке нет; слово,
+        начавшееся знаком вне базы, держит голую границу перед escape-блоком."""
+        single, out = self._single, []
+        first = True
         for ch in word:
             k = single.get(ch)
+            if first and not self.attached:
+                out.append(self.mark)          # прежний поток: голая граница перед словом
             if k is None or ch == ESCAPE:   # этап 550: сам знак ~ кодируется escape — иначе читался как начало кода
+                if first and self.attached:
+                    out.append(self.mark)          # слово началось знаком вне базы: границу держит голый кусок
                 out.append(self.escape)
                 out.extend(self._hex[int(h, 16)] for h in format(ord(ch), "06x"))
             else:
-                out.append(k)
+                out.append(single[MARK + ch] if (first and self.attached) else k)
+            first = False
         return out
 
     def _split(self, word: str) -> List[int]:
@@ -220,25 +246,29 @@ class Subwords:
         """Сколько номеров кусков предусмотрено: база + потолок слияний (не меньше уже рождённых)."""
         return max(self.base + self.cap, len(self._text))
 
-    # ---- хранение ----
+    # ---- хранение ------------------------------------------------------------
     def to_json(self) -> dict:
-        """Куски как данные файла: база, слияния парами номеров, счётчики опыта."""
-        return {"base": "".join(self._text[:self.base]),
+        """Куски как данные файла: база (список кусков), слияния парами номеров, счётчики опыта."""
+        return {"base": list(self._text[:self.base]),
                 "merges": [list(p) for p in sorted(self._pair, key=self._pair.get)],
                 "heard": self.heard, "next": self._next}
 
     @classmethod
-    def from_json(cls, data, cap: int) -> "Subwords":
-        """Куски из данных файла (чужой формат — база без слияний). Новая версия расширила базу —
-        недостающие знаки приписываются: номера прежних кусков не меняются."""
-        sw = cls(cap)
+    def from_json(cls, data, cap: int, attached: bool = False) -> "Subwords":
+        """Куски из данных файла (чужой формат — база без слияний). База — список (этап 555) или прежняя
+        строка односимвольных кусков; недостающие знаки этой версии (и куски «▁знак» при attached)
+        приписываются — номера прежних кусков не меняются, старые слияния живы."""
+        sw = cls(cap, attached)
         try:
-            base = str(data.get("base", ""))
-            if base and all(len(ch) == 1 for ch in base) and ESCAPE in base and MARK in base:
-                sw._reset(base)
-            for ch in ALPHABET:                   # знаки базы этой версии, которых нет в файле
-                if ch not in sw._single:
-                    sw._single[ch] = sw._born(ch)
+            base = data.get("base", "")
+            pieces = [str(p) for p in base] if isinstance(base, (list, tuple)) else list(str(base))
+            if not pieces or not all(len(p) == 1 or (len(p) == 2 and p.startswith(MARK) and p[1] in BASE)
+                                     for p in pieces) or ESCAPE not in pieces or MARK not in pieces:
+                return cls(cap, attached)
+            sw._reset(pieces)
+            for piece in sw._base_pieces():                   # знаки базы этой версии, которых нет в файле
+                if piece not in sw._single:
+                    sw._single[piece] = sw._born(piece)
             sw.base = len(sw._text)
             sw._hex = [sw._single[c] for c in HEX]
             for a, b in data.get("merges", []):
@@ -250,5 +280,5 @@ class Subwords:
             sw.heard = int(data.get("heard", 0))
             sw._next = int(data.get("next", LEARN_FIRST))
         except (AttributeError, TypeError, ValueError, KeyError, IndexError):
-            return cls(cap)
+            return cls(cap, attached)
         return sw

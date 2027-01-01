@@ -21,6 +21,8 @@ import os
 from pathlib import Path
 from typing import Optional
 
+from .gate import Gate
+
 
 def _write(path: Path, data: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
@@ -50,6 +52,7 @@ def save(mind, folder: Optional[str]) -> None:
                                 "self_questions": mind.self_questions, "self_misses": mind.self_misses,
                                 "word_steps": mind.word_steps,
                                 "mixer": list(mind.mixer.wins) + [mind.mixer.contests],
+                                "gate": mind.gate.to_list(),
                                 "link_answers": mind.link_answers, "analogies": mind.analogies,
                                 "pictures": mind.pictures, "spoken": mind.spoken,
                                 "games": mind.acting.games, "wins": mind.acting.wins, "judged": mind.judged})
@@ -111,6 +114,9 @@ def load(mind, folder: Optional[str]) -> bool:
         wins = [int(won) for won in mixer[:-1]][:views]
         mind.mixer.wins = wins + [1] * (views - len(wins))
         mind.mixer.contests = int(mixer[-1])
+    gate = state.get("gate")                             # этап 556: нет записи — вентиль молодой
+    if gate:
+        mind.gate = Gate.from_list(gate, mind.deep.cfg.d)
     mind.assoc.tokens = mind.tokens
     mind.last_row = len(mind.episodes.rows) - 1
     vectors = path / "embed.bin"

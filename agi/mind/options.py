@@ -138,7 +138,8 @@ class Options:
         counted = [(i, p) for i, p in self.assoc.predict(ctx, soft, 10) if self._is_word(i)]
         vectors = self.embed.top_h(h, 10)
         depth = self.deep.forecast(self._deep_context(asked), 10)
-        mixed = blend([counted, vectors, depth], self.mixer.share(), 10)
+        shares = self.gate.share(self.deep.hidden(), self.mixer.share()) if depth else self.mixer.share()   # этап 556: доля глубины — по контексту
+        mixed = blend([counted, vectors, depth], shares, 10)
         if mixed and mixed[0][1] >= MIN_NEXT and not self.episodes.ender(mixed[0][0]):
             return (text.plain(self.lex.name(mixed[0][0])), mixed[0][1], "по смыслу слов")
         return ("", 0.0, "не знаю")

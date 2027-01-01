@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""ГЛУБОКИЙ ВЗГЛЯД УМА: трансформер «Башня» — орган ума (этап 538; куски и повтор — этап 551).
+"""ГЛУБОКИЙ ВЗГЛЯД УМА: трансформер «Башня» — орган ума (этап 538; куски и повтор — этап 551;
+граница в куске и сборка слова — этап 555).
 
 Зачем: счёт (associate.py) помнит виденное точно, векторы (embed.py) переносят
 опыт на похожие формы — но ни тот, ни другой не связывают слово с далёким словом
@@ -27,9 +28,11 @@ speller.py: слово — куски BPE («b:▁вор», «b:она»), зн�
 знака Агни; lesson — школьная пара с фактами. roles=False — прежний поток без
 знаков (контроль замеров). Голосом распоряжается оборот (apprentice.mind_propose).
 
-Прогноз предмета (forecast): Башня предсказывает строки; кусок слова
-завершается самым слышанным словом с таким первым куском (словарь _by_key);
-если сильнейшая строка — голая граница слова, смотрится кусок после неё.
+Прогноз предмета (forecast): Башня предсказывает строки; кусок, открывающий
+слово, достраивается жадным продолжением до конца слова — СБОРКА СЛОВА (этап
+555; прежде первый кусок заменялся самым слышанным словом с таким началом, и
+редкие слова с общим началом схлопывались в одно частое). Граница слова живёт
+ВНУТРИ первого куска («▁во»), голой границы в потоке нет (subwords.attached).
 
 Потокобезопасность (этап 539): шаг учёбы, прогноз, перестройка и запись идут
 под замком; слух (push) замок тоже берёт — произношение и словарь строк общие.
@@ -39,8 +42,8 @@ note(item) — только в контекст; tail(n) -> последние n
 -> [(предмет, вероятность)]; learn(budget) -> число шагов; done() -> учить нечего;
 role(name) — знак роли в поток; lesson(ground, вопрос, ответ) — школьная пара с фактами;
 speak(ground) -> (слова, вероятности, был ли конец) — голос; ready() — разгон шага пройден;
-to_bytes()/load_bytes() — сохранение (формат DP2; прежний deep.bin не читается —
-глубина рождается заново).
+to_bytes()/load_bytes() — сохранение (формат DP3; прежний deep.bin DP2 не читается —
+глубина рождается заново с новым произношением слов).
 """
 from __future__ import annotations
 
@@ -55,14 +58,18 @@ from ..stream.transformer import store as tower_store
 from ..stream.transformer.config import TOWER_LIVE, TowerConfig
 from ..stream.transformer.model import Tower
 from . import text as mind_text
-from .speller import NAME, MARK_NAME, Speller
+from ..stream.subwords import MARK
+from .speller import NAME, Speller
 
 ROWS0 = 1024           # строк Башни при рождении
 MARGIN = 512           # запас пустых строк сверх словаря при перестройке
 DEEP_SHARE = 0.5       # доля бюджета сна на учёбу глубины (остальное — повторение эпизодов векторами)
 RING_CAP = 1_000_000   # сколько строк повтора живёт в кольце (8 МБ); старейшие уходят
 REPLAY_EPOCHS = 2      # сколько раз перечитать кольцо после порции нового
-MAGIC = b"DP2"
+PIECES_MAX = 8          # потолок кусков в собираемом слове прогноза (этап 555)
+ASSEMBLE_BEAM = 4       # ширина луча сборки слова (сколько начал слова достраиваются одновременно)
+ASSEMBLE_BRANCH = 2     # продолжений куска в луче (два лучших куска середины слова)
+MAGIC = b"DP3"
 from .deepvoice import Voice, top_rows as _top
 from .deeppool import LIVE_CAP, Pooled
 from .roles import AGENT_ROLE, END, FILE_ROLE, ROLES, SPEAK_ROWS, USER_ROLE   # noqa: F401 — знаки ролей и конца (roles.py)
@@ -80,8 +87,8 @@ class Deep(Voice, Pooled):
         self.names: List[str] = []              # строка -> имя (кусок «b:…» или предмет)
         self._rows: Dict[str, int] = {}         # имя -> строка
         self.counts: Dict[int, int] = {}        # строка -> сколько раз слышана
-        self._word: Dict[str, int] = {}         # слово -> сколько раз слышано
-        self._by_key: Dict[str, str] = {}       # первый кусок -> самое слышанное слово с ним
+        self._mid: set = set()                  # строки-куски СЕРЕДИНЫ слова (без границы): ими слово продолжается (этап 555)
+        self._hidden: List[float] = []          # скрытое состояние коры последней позиции последнего прогноза (вентиль gate.py, этап 556)
         self.rows = ROWS0
         self.tower: Optional[Tower] = None
         self.buf = array("q")                   # новое, ещё не прошедшее шаг учёбы
@@ -135,6 +142,8 @@ class Deep(Voice, Pooled):
             row = len(self.names)
             self._rows[name] = row
             self.names.append(name)
+            if name.startswith(NAME) and not name[len(NAME):].startswith(MARK):
+                self._mid.add(row)               # кусок-продолжение: открывает не слово, а его середину
             self._bias(row)                    # этап 553: смещение новой строки — услышанного один раз, не неизвестного
         if heard:
             self.counts[row] = self.counts.get(row, 0) + 1
@@ -189,12 +198,6 @@ class Deep(Voice, Pooled):
                 continue
             name = self.lex.name(item)
             rows = self.speller.spell(name)
-            if heard and name.startswith("w:"):
-                self._word[name] = self._word.get(name, 0) + 1
-                key = self.speller.key(rows)
-                best = self._by_key.get(key)
-                if best is None or self._word[name] >= self._word.get(best, 0):
-                    self._by_key[key] = name
             out.extend(self._row(r, heard) for r in rows)
         return out
 
@@ -263,28 +266,68 @@ class Deep(Voice, Pooled):
             return []
         engine = self.engine()
         probs = engine.probs_last(array("q", rows))
+        self._hide(engine, len(rows))
         live = min(len(self.names), len(probs))
-        wide = top + len(ROLES) + 1
-        ranked = [(r, p) for r, p in _top(probs[:live], wide) if self.names[r] not in ROLES][:top]   # знак роли — не предмет
-        if ranked and self.names[ranked[0][0]] == MARK_NAME:      # голая граница — смотрим кусок после неё
-            after = engine.decode(ranked[0][0], len(rows))[:live]  # (сама граница границей не продолжается)
-            ranked = [(r, p) for r, p in _top(after, wide) if self.names[r] != MARK_NAME and self.names[r] not in ROLES][:top]
-        return self._guesses(ranked)
+        ranked = [(r, p) for r, p in _top(probs[:live], top + len(ROLES)) if self.names[r] not in ROLES][:top]   # знак роли — не предмет
+        return self._assemble(rows, ranked, top)
 
-    def _guesses(self, ranked: List[Tuple[int, float]]) -> List[Tuple[int, float]]:
-        """Строки -> предметы: кусок — самое слышанное слово с ним первым (вероятность — куска),
-        прочая строка — сам предмет."""
-        out: List[Tuple[int, float]] = []
+    def _hide(self, engine, used: int) -> None:
+        """Запомнить скрытое состояние коры последней позиции окна (норма перед выходом; XF — буфер Башни)."""
+        d = engine.cfg.d
+        at = (used - 1) * (d + 4)
+        self._hidden = list(engine.XF[at:at + d])
+
+    def hidden(self) -> List[float]:
+        """Скрытое состояние коры последней позиции последнего прогноза — вход вентиля (gate.py)."""
+        return list(self._hidden)
+
+    def probability(self, ctx: Sequence[int], item: int) -> float:
+        """Вероятность предмета после предметов ctx по Башне — произведение вероятностей строк предмета
+        (этап 556: так вентиль узнаёт, насколько глубина верна для НАСТОЯЩЕГО продолжателя)."""
+        with self.lock:
+            rows = self._rows_of(ctx, False)[-(self.cfg.ctx - 1):]
+            if not rows:
+                return 0.0
+            engine = self.engine()
+            p = 1.0
+            for row in self._rows_of([item], False):
+                each = engine.probs_last(array("q", rows[-(self.cfg.ctx - 1):]))   # окно Башни
+                self._hide(engine, min(len(rows), self.cfg.ctx - 1))
+                p *= max(float(each[row]), 1e-12)
+                rows.append(row)
+            return p
+
+    def _assemble(self, ctx: List[int], ranked: List[Tuple[int, float]], top: int) -> List[Tuple[int, float]]:
+        """Строки-кандидаты -> предметы (этап 555, СБОРКА СЛОВА ЛУЧОМ). Каждое начало слова (кусок с
+        границей) достраивается по кусочкам середины: на шаге луч расширяется ASSEMBLE_BRANCH лучшими
+        продолжениями, держит ASSEMBLE_BEAM вероятнейших; вероятность КОНЦА слова — масса строк, которыми
+        слово не продолжается (следующее слово, знак, роль); вероятность слова — произведение кусков,
+        помноженное на вероятность конца после них. Так слова с общим началом («ворона», «вода») оба
+        попадают в прогноз. Прочая строка — сам предмет; обрывок без границы предметом не бывает."""
+        words: Dict[int, float] = {}
+        beam: List[Tuple[List[int], List[str], float]] = []      # (строки контекста, куски слова, вероятность)
         for row, p in ranked:
             name = self.names[row]
-            if name.startswith(NAME):
-                word = self._by_key.get(name)
-                if word is None:
-                    continue
-                out.append((self.lex.id(word), p))
-            else:
-                out.append((self.lex.id(name), p))
-        return out
+            if not name.startswith(NAME):
+                item = self.lex.id(name)
+                words[item] = max(words.get(item, 0.0), p)
+            elif name[len(NAME):].startswith(MARK):
+                beam.append((ctx + [row], [name], p))
+        for _ in range(PIECES_MAX):
+            grown: List[Tuple[List[int], List[str], float]] = []
+            for context, pieces, q in beam:
+                each = self.engine().probs_last(array("q", context[-(self.cfg.ctx - 1):]))   # окно Башни
+                live = min(len(self.names), len(each))
+                mids = sorted(((each[r], r) for r in self._mid if r < live), reverse=True)[:ASSEMBLE_BRANCH]
+                item = self.lex.id(self.speller.word(pieces))
+                words[item] = max(words.get(item, 0.0), q * (1.0 - sum(pm for pm, _r in mids)))
+                for pm, r in mids:
+                    grown.append((context + [r], pieces + [self.names[r]], q * pm))
+            if not grown:
+                break
+            grown.sort(key=lambda cand: -cand[2])
+            beam = grown[:ASSEMBLE_BEAM]
+        return sorted(words.items(), key=lambda kv: -kv[1])[:top]
 
     # --- роли, школа и голос (этап 553) ---------------------------------------
 
@@ -400,8 +443,8 @@ class Deep(Voice, Pooled):
         """Словарь строк, произношение, Башня, кольцо и буфер — в байты (формат DP2)."""
         with self.lock:
             tower = tower_store.dumps(self.engine()) if self.tower is not None else b""
-            head = json.dumps({"names": self.names, "speller": self.speller.to_json(), "keys": self._by_key,
-                               "words": self._word, "buf": len(self.buf), "cursor": self._cursor},
+            head = json.dumps({"names": self.names, "speller": self.speller.to_json(),
+                               "buf": len(self.buf), "cursor": self._cursor},
                               ensure_ascii=False).encode("utf-8")
             counts = array("I", (self.counts.get(i, 0) for i in range(len(self.names)))).tobytes()
         return b"".join([MAGIC, len(head).to_bytes(4, "little"), head, len(counts).to_bytes(4, "little"), counts,
@@ -438,8 +481,8 @@ class Deep(Voice, Pooled):
         self._rows = {name: i for i, name in enumerate(self.names)}
         self.counts = {i: int(c) for i, c in enumerate(counts) if c}
         self.speller = Speller.from_json(head["speller"])
-        self._by_key = {str(k): str(v) for k, v in head["keys"].items()}
-        self._word = {str(k): int(v) for k, v in head["words"].items()}
+        self._mid = {i for i, name in enumerate(self.names)
+                     if name.startswith(NAME) and not name[len(NAME):].startswith(MARK)}
         self._cursor = int(head.get("cursor", 0))
         self._grant = -1
         self.ring = ring

@@ -39,6 +39,7 @@ from .hmind import USER, Judging
 from .holo import Holo
 from .lexicon import Lexicon
 from .meaning import Meaning
+from .gate import Gate
 from .mixer import Mixer, blend
 from .options import MEANING_MIN_STEP, Options
 from .policy import Policy
@@ -66,6 +67,7 @@ class Mind(Options, Judging):
         self.policy = Policy()
         self.structure = Structure(self.lex)
         self.deep = Deep(self.lex)   # этап 538: глубина — Башня на потоке предметов; этап 551: куски и повтор
+        self.gate = Gate(self.deep.cfg.d)   # этап 556: вентиль «глубина или счёт» по скрытому состоянию коры
         self.holo = Holo(self.lex)       # этап 543: голограммы утверждений, мягкие коды слов, слова пробела
         self.holo.degree = self._degree
         self.judge = Judge(self.holo)    # этап 543: оценка утверждения по опыту
@@ -137,6 +139,10 @@ class Mind(Options, Judging):
         h = self.embed.context(history, self._esoft(soft, history))
         vectors = self.embed.top_h(h, 1)
         depth = self.deep.forecast(self.deep.tail(self.deep.cfg.ctx), 1)    # этап 538: глубина смотрит на всё окно
+        if len(self.gate.v) != self.deep.cfg.d:       # глубину заменили (проверки, рост) — вентиль её ширины
+            self.gate = Gate(self.deep.cfg.d)
+        p_count = self.assoc.probability(history, target, soft) if counted else 0.0   # этап 556: вентиль учится на том же состязании
+        self.gate.learn(self.deep.hidden(), self.deep.probability(self.deep.tail(self.deep.cfg.ctx), target), p_count)
         self.mixer.judge(target, counted[0][0] if counted else None, vectors[0][0] if vectors else None,
                          depth[0][0] if depth else None)
 

@@ -59,7 +59,8 @@ def check_spelling() -> None:
     """Произношение: куски, граница, точное обращение, выучка слияний."""
     sp = Speller()
     rows = sp.spell("w:ворона")
-    check("слово звучит границей и знаками", rows[0] == MARK_NAME and rows[1:] == [NAME + c for c in "ворона"], str(rows))
+    check("слово звучит кусками: граница ВНУТРИ первого куска, далее знаки (этап 555; прежде голая граница и знаки)",
+          rows[0] == NAME + "\u2581в" and rows[1:] == [NAME + c for c in "орона"], str(rows))
     check("знак конца звучит сам", sp.spell("e:.") == ["e:."], str(sp.spell("e:.")))
     check("кусочек картинки звучит сам", sp.spell("p:12") == ["p:12"])
     check("word() — точное обращение spell()", sp.word(rows) == "w:ворона", sp.word(rows))
@@ -140,7 +141,7 @@ def check_replay() -> None:
     check("после опустошения buf сон повторяет (replayed > 0) и затем останавливается",
           deep.replayed > 0 and more >= 0 and deep.done() and deep.learn(0.5) == 0, "повторов {}".format(deep.replayed))
     check("после учёбы и повтора глубина предсказывает следующий предмет порядка",
-          bool(after) and after[0][0] == order[2] and after[0][1] > 0.9, str(after))
+          bool(after) and after[0][0] == order[2] and after[0][1] > 0.8, str(after))   # этап 555: поток короче вдвое (нет голых границ) — тех же шагов меньше, порог 0,9 -> 0,8
     deep.push(order[0])
     check("новый предмет — учить снова можно (done() = False)", not deep.done())
 

@@ -7,7 +7,8 @@
 частые слова сами становятся одним куском. Так опыт одной формы слова помогает
 всем формам того же корня, а словарь Башни — тысячи строк вместо десятков тысяч.
 
-Имена строк Башни: кусок — «b:» + текст куска (граница слова «▁» внутри);
+Имена строк Башни: кусок — «b:» + текст куска (граница слова «▁» ВНУТРИ первого куска слова —
+subwords.attached, этап 555; голой границы перед словом нет);
 знак конца, кусочек картинки или звука, ход, исход — своё имя предмета.
 
 Вход — имя предмета ума (строка с префиксом рода); выход — список имён строк
@@ -37,7 +38,7 @@ class Speller:
     """Слово -> куски BPE; слияния выучены из услышанных слов."""
 
     def __init__(self, cap: int = PIECES_MAX, pieces: bool = True) -> None:
-        self.sw = Subwords(cap)
+        self.sw = Subwords(cap, attached=True)   # граница внутри первого куска (этап 555)
         self.pieces = pieces                    # False — слова звучат целиком (режим замера 551; живой ум — куски)
         self.table: Dict[str, int] = {}          # слово -> встречи (материал выучки слияний)
         self._cache: Dict[str, Tuple[str, ...]] = {}
@@ -62,10 +63,19 @@ class Speller:
 
     def word(self, rows: List[str]) -> str:
         """Имена строк ОДНОГО слова -> имя предмета «w:слово» (точное обращение spell)."""
-        return "w:" + self.sw.text([self._piece[r] for r in rows if r in self._piece])
+        ids = []
+        for row in rows:                      # после чтения файла кэш пуст — номер куска берётся по тексту (этап 555)
+            piece = self._piece.get(row)
+            if piece is None:
+                piece = self.sw.index(row[len(NAME):])
+                if piece is None:
+                    continue
+                self._piece[row] = piece = SUB_BASE + piece
+            ids.append(piece)
+        return "w:" + self.sw.text(ids)
 
     def key(self, rows: List[str]) -> str:
-        """Имя первого значащего куска слова (после голой границы)."""
+        """Имя первого куска слова (кусок с границей внутри; голая граница — только у слова со знаком вне базы)."""
         for r in rows:
             if r != MARK_NAME:
                 return r
@@ -98,7 +108,7 @@ class Speller:
         """Из словаря файла; чужой формат — новые куски без слияний."""
         sp = cls(cap)
         try:
-            sp.sw = Subwords.from_json(data["pieces"], cap)
+            sp.sw = Subwords.from_json(data["pieces"], cap, attached=True)
             sp.table = {str(w): int(c) for w, c in data.get("words", []) if int(c) > 0}
             sp.learned = int(data.get("learned", 0))
             sp.pieces = bool(data.get("mode", True))

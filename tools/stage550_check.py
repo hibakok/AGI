@@ -40,6 +40,7 @@ os.environ.setdefault("AGI_STREAM_TINY", "1")
 from agi.core import apprentice, brainvoice, grounding  # noqa: E402
 from agi.core.streamtalk import ARM_TOWER, GOOD, BAD  # noqa: E402
 from agi.stream.tokens import AGENT_ID, END_ID, FILE_ID, USER_ID  # noqa: E402
+from agi.stream.transformer.config import TOWER_LIVE  # noqa: E402
 
 FAILED = []
 PASS = []
@@ -387,6 +388,7 @@ def check_pause_ceiling() -> None:
     class SlowDeep:
         lock = threading.RLock()
         buf = [1] * 40
+        rows, names, cfg = 1024, [], TOWER_LIVE   # этап 554: число работников читает размеры глубины — двойник получает их
 
         def learn(self, budget):
             _time.sleep(0.6)
