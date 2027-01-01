@@ -65,7 +65,7 @@ class Mind(Options, Judging):
         self.mixer = Mixer()
         self.policy = Policy()
         self.structure = Structure(self.lex)
-        self.deep = Deep(self.lex, counts=self._unigrams)   # этап 538: глубина — Башня на потоке предметов
+        self.deep = Deep(self.lex)   # этап 538: глубина — Башня на потоке предметов; этап 551: куски и повтор
         self.holo = Holo(self.lex)       # этап 543: голограммы утверждений, мягкие коды слов, слова пробела
         self.holo.degree = self._degree
         self.judge = Judge(self.holo)    # этап 543: оценка утверждения по опыту
@@ -315,6 +315,7 @@ class Mind(Options, Judging):
                 "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
+                "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "слияний кусков": self.deep.speller.learned,
                 "голограмм": self.holo.live(), "оценок": self.judged,
                 "исходов ответа": self.policy.total, "перестановок политикой": self.policy.changed,
                 "слов пробела": sum(1 for w in self.holo.questions if self.holo.gap(w))}

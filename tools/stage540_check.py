@@ -50,7 +50,8 @@ def run_all() -> None:
     count_knows = bulk.assoc.predict(bulk.history[-3:], (), 1)[0][1] > 0.9
     check("bulk: счёт выучил порядок текста", count_knows and bulk.tokens == len(items),
           "P {:.2f}, предметов {}".format(bulk.assoc.predict(bulk.history[-3:], (), 1)[0][1], bulk.tokens))
-    check("bulk: глубина получила все предметы", len(bulk.deep.buf) == len(items), str(len(bulk.deep.buf)))
+    check("bulk: глубина получила все предметы (этап 551: кусков не меньше предметов)", len(bulk.deep.buf) >= len(items),
+          str(len(bulk.deep.buf)))
     check("bulk: векторы, смысл, связи и эпизоды не учились",
           bulk.embed.step == 0 and bulk.meaning.protos == {} and bulk.structure.pairs == 0 and len(bulk.episodes) == 0,
           "векторы {}, прототипы {}, связей {}, эпизодов {}".format(bulk.embed.step, len(bulk.meaning.protos), bulk.structure.pairs, len(bulk.episodes)))
@@ -63,7 +64,7 @@ def run_all() -> None:
     check("bulk быстрее полного слуха минимум вдвое", spent_full > 2 * spent_bulk,
           "{:.2f} с против {:.2f} с на {} предметов".format(spent_bulk, spent_full, len(items)))
     state = AppState(ram=True)
-    state.mind.deep = __import__("agi.mind.deep", fromlist=["Deep"]).Deep(state.mind.lex, TOWER_TINY, state.mind._unigrams)
+    state.mind.deep = __import__("agi.mind.deep", fromlist=["Deep"]).Deep(state.mind.lex, TOWER_TINY)
     try:
         before = len(state.mind.episodes)
         voice.file(_long_text(), state)

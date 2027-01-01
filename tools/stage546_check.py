@@ -65,7 +65,7 @@ def material_path() -> None:
     items = text.tokens(body)
     voice.material(body, state)
     check("автономный текст услышан счётом и глубиной",
-          state.mind.tokens == len(items) and len(state.mind.deep.buf) == len(items),
+          state.mind.tokens == len(items) and len(state.mind.deep.buf) >= len(items),   # этап 551: кусков не меньше предметов
           "предметов {}".format(state.mind.tokens))
     check("короткий автономный текст не вытесняет диалог из эпизодов",
           len(state.mind.episodes) == 0 and state.mind.embed.step == 0 and state.mind.structure.pairs == 0)
@@ -110,18 +110,19 @@ def storage() -> None:
 
 def threads() -> None:
     """5. Инвариант: поданные предметы равны изученным окнам и остатку буфера."""
-    deep = Deep(Lexicon(), TOWER_TINY)
+    lex = Lexicon()                                # этап 551: предметы — номера словаря
+    deep = Deep(lex, TOWER_TINY)
     for number in range(3000):
-        deep.push(number % 40)
+        deep.push(lex.id("w:%d" % (number % 40)))
     sleeper = Sleeper(deep)
     sleeper.resume()
     for number in range(6000):
-        deep.push(number % 40)
+        deep.push(lex.id("w:%d" % (number % 40)))
     time.sleep(0.2)
     sleeper.stop()
-    expected = deep.steps * deep.cfg.ctx + len(deep.buf)
-    check("одновременная подача и учёба не теряют предметы", expected == 9000 and sleeper.error is None,
-          "изучено {}, ждёт {}, всего {}".format(deep.steps, len(deep.buf), expected))
+    expected = (deep.steps - deep.replayed) * deep.cfg.ctx + len(deep.buf)   # этап 551: только свежие шаги; поток — строки (куски)
+    check("одновременная подача и учёба не теряют предметы", expected == deep.heard and sleeper.error is None,
+          "изучено {}, ждёт {}, всего {}".format(deep.steps - deep.replayed, len(deep.buf), expected))
 
 
 def run_all() -> None:

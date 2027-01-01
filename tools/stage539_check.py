@@ -42,9 +42,10 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 def _tiny(items: int) -> Deep:
     """Мелкая глубина с items предметов в буфере учёбы."""
-    deep = Deep(Lexicon(), TOWER_TINY)
+    lex = Lexicon()                                # этап 551: предметы — номера словаря
+    deep = Deep(lex, TOWER_TINY)
     for k in range(items):
-        deep.push(k % 40)
+        deep.push(lex.id("w:%d" % (k % 40)))
     return deep
 
 
@@ -126,7 +127,7 @@ def check_error() -> None:
 def check_live() -> None:
     """Живой путь: пауза диалога и реплика через streammind, прощание через voice."""
     state = AppState(ram=True)
-    state.mind.deep = Deep(state.mind.lex, TOWER_TINY, state.mind._unigrams)
+    state.mind.deep = Deep(state.mind.lex, TOWER_TINY)
     try:
         streammind.background_resume(state)
         voice.file("кит дышит лёгкими. кит живёт в океане. дельфин дышит лёгкими. " * 20, state)
@@ -147,9 +148,10 @@ def check_live() -> None:
         if getattr(state, "mind_sleeper", None) is not None:
             state.mind_sleeper.stop()
         streammind.farewell(state)
-    live = Deep(Lexicon(), TOWER_LIVE)
+    lex = Lexicon()                                # этап 551: предметы — номера словаря
+    live = Deep(lex, TOWER_LIVE)
     for k in range(8000):
-        live.push(k % 2000)
+        live.push(lex.id("p:%d" % (k % 2000)))
     live.learn(0.3)                          # разогрев: рождение Башни (сборка машинного кода)
     sleeper = Sleeper(live)
     before = sleeper.steps

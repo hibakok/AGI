@@ -1,53 +1,63 @@
 # -*- coding: utf-8 -*-
-"""ГЛУБОКИЙ ВЗГЛЯД УМА: трансформер «Башня» — орган ума (этап 538).
+"""ГЛУБОКИЙ ВЗГЛЯД УМА: трансформер «Башня» — орган ума (этап 538; куски и повтор — этап 551).
 
 Зачем: счёт (associate.py) помнит виденное точно, векторы (embed.py) переносят
 опыт на похожие формы — но ни тот, ни другой не связывают слово с далёким словом
 окна и не составляют смысл фразы из отношений её слов. Это умеет только
 глубокая нейронная модель: Башня (agi/stream/transformer) — стек блоков
-«внимание + смесь» на машинном коде, который программа порождает сама. Прежде
-она жила вне нового ума; теперь она — третий взгляд ума на «что дальше».
+«внимание + смесь» на машинном коде, который программа порождает сама.
 
-Устройство: поток предметов ума (слова, знаки конца, кусочки картинки и звука,
-ходы и исходы) — это поток токенов Башни; предмет с номером n — строка n её
-словаря. Услышанное копится в буфере (push — O(1), слух не замедляется); во сне
-(learn) Башня учится окнами по cfg.ctx предметов — каждый предмет служит целью
-ровно один раз. Словарь Башни растёт вместе со словарём ума: строки кончились —
-Башня перестраивается большей, выученные строки и их моменты Адама переносятся.
-Смещения выхода при рождении — логарифмы частот предметов (старт — не хуже
-угадывания по частоте, дальше — только выученное). Ни одного рукописного
-знания: орган знает, как предсказывать, а не что именно.
+Устройство (этап 551): у Башни СВОЙ словарь строк — компактный, отдельный от
+номеров предметов ума. Предмет звучит для Башни так, как его произносит
+speller.py: слово — куски BPE («b:▁вор», «b:она»), знак конца, кусочек картинки,
+ход — сам предмет. Поэтому словарь Башни — тысячи строк (каждая слышится часто),
+а опыт одной формы слова помогает всем формам того же корня. Раньше Башня
+слышала целые слова: словарь в десятки тысяч строк, шаг в 2,5 раза дороже,
+невиданная форма — пустая строка.
 
-Потокобезопасность (этап 539): шаг учёбы, прогноз, перестройка и запись идут под
-замком — нить фонового сна (deepsleep.py) учит Башню, пока главная нить диалога
-спрашивает прогноз; слух (push) замка не берёт.
+Повтор: услышанное копится в кольце (ring, до RING_CAP строк); во сне (learn)
+Башня сначала учится на новом (buf), затем перечитывает кольцо REPLAY_EPOCHS
+раз — прежний поток видел каждую строку ровно один раз. Смещения выхода при
+рождении — логарифмы частот строк. Ни одного рукописного знания: орган знает,
+как предсказывать, а не что именно.
 
-Кирпичики: Deep(lex, cfg, counts); push(item) — предмет в буфер учёбы и в контекст (словарь растёт сам); note(item) — только в
-контекст; tail(n) -> последние n предметов потока; forecast(ctx, top) ->
-[(номер, вероятность)] — что после предметов ctx; learn(budget) -> число шагов
-— учёба до истечения budget секунд; fit() — подогнать строки под словарь;
-to_bytes()/load_bytes() — сохранение (Башня с моментами и буфер).
+Прогноз предмета (forecast): Башня предсказывает строки; кусок слова
+завершается самым слышанным словом с таким первым куском (словарь _by_key);
+если сильнейшая строка — голая граница слова, смотрится кусок после неё.
+
+Потокобезопасность (этап 539): шаг учёбы, прогноз, перестройка и запись идут
+под замком; слух (push) замок тоже берёт — произношение и словарь строк общие.
+
+Кирпичики: Deep(lex, cfg, pieces=True); push(item) — предмет в кольцо, буфер учёбы и контекст;
+note(item) — только в контекст; tail(n) -> последние n предметов; forecast(ctx, top)
+-> [(предмет, вероятность)]; learn(budget) -> число шагов; done() -> учить нечего;
+to_bytes()/load_bytes() — сохранение (формат DP2; прежний deep.bin не читается —
+глубина рождается заново).
 """
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
 from array import array
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..stream.transformer import store as tower_store
 from ..stream.transformer.config import TOWER_LIVE, TowerConfig
 from ..stream.transformer.model import Tower
+from .speller import NAME, MARK_NAME, Speller
 
-ROWS0 = 1024          # строк словаря Башни при рождении (с запасом на первые тысячи предметов)
-MARGIN = 512          # сколько пустых строк держать сверх словаря ума при перестройке
-DEEP_SHARE = 0.5      # доля бюджета сна на учёбу глубины (остальное — повторение эпизодов векторами)
+ROWS0 = 1024           # строк Башни при рождении
+MARGIN = 512           # запас пустых строк сверх словаря при перестройке
+DEEP_SHARE = 0.5       # доля бюджета сна на учёбу глубины (остальное — повторение эпизодов векторами)
+RING_CAP = 1_000_000   # сколько строк повтора живёт в кольце (8 МБ); старейшие уходят
+REPLAY_EPOCHS = 2      # сколько раз перечитать кольцо после порции нового
+MAGIC = b"DP2"
 
 
 def _top(probs: Sequence[float], top: int) -> List[Tuple[int, float]]:
-    """Самые вероятные строки: максимум и его номер ищутся C-проходами по списку
-    (перебор циклом Python на 50 тыс. строк стоил бы миллисекунды каждые 8 слов)."""
+    """Самые вероятные строки: максимум и его номер ищутся C-проходами по списку."""
     work = list(probs)
     out: List[Tuple[int, float]] = []
     for _ in range(top):
@@ -61,64 +71,82 @@ def _top(probs: Sequence[float], top: int) -> List[Tuple[int, float]]:
 
 
 class Deep:
-    """Третий взгляд ума: Башня, учащаяся на потоке предметов ума."""
+    """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором."""
 
-    def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE,
-                 counts: Callable[[], dict] = None) -> None:
+    def __init__(self, lex, cfg: TowerConfig = TOWER_LIVE, pieces: bool = True) -> None:
         self.lex = lex
         self.cfg = cfg
-        self.counts = counts or (lambda: {})
+        self.speller = Speller(pieces=pieces)   # pieces=False — целые слова (режим замера; живой ум — куски)
+        self.names: List[str] = []              # строка -> имя (кусок «b:…» или предмет)
+        self._rows: Dict[str, int] = {}         # имя -> строка
+        self.counts: Dict[int, int] = {}        # строка -> сколько раз слышана
+        self._word: Dict[str, int] = {}         # слово -> сколько раз слышано
+        self._by_key: Dict[str, str] = {}       # первый кусок -> самое слышанное слово с ним
         self.rows = ROWS0
-        self.tower: Optional[Tower] = None     # рождается при первой нужде (сборка машинного кода — не на каждом Mind())
-        self.buf = array("q")                  # услышанное, ещё не прошедшее шаг учёбы
-        self.recent = array("q")               # последние предметы потока — контекст прогноза (учёба буфер не опустошает)
-        self.lock = threading.RLock()         # шаг учёбы, прогноз и перестройка — по очереди (этап 539: сон идёт в своей нити)
+        self.tower: Optional[Tower] = None
+        self.buf = array("q")                   # новое, ещё не прошедшее шаг учёбы
+        self.ring = array("q")                  # всё услышанное — материал повтора
+        self.recent = array("q")                # последние строки — контекст прогноза
+        self.last: List[int] = []               # последние предметы ума (tail)
+        self.heard = 0                          # сколько строк услышано за жизнь (инвариант: слышано = свежие шаги × ctx + buf)
+        self._grant = -1                        # шагов повтора, разрешённых после опустошения buf
+        self._cursor = 0                        # где стоит повтор в кольце
+        self.lock = threading.RLock()
         self.steps = 0
-        self.loss: Optional[float] = None      # скользящая средняя потери окна (натуральный логарифм на предмет)
+        self.replayed = 0                       # из них на повторе
+        self.epochs = 0                         # кругов повтора
+        self.loss: Optional[float] = None
         self.rebuilds = 0
-        self.fit()
 
-    # --- словарь -------------------------------------------------------------
+    # --- словарь строк ----------------------------------------------------------
+
+    @property
+    def live(self) -> int:
+        """Сколько строк словаря помещается в Башню."""
+        return self.rows - 4
+
+    def fit(self) -> None:
+        """Строки покрывают словарь (без Башни — просто число; с Башней — перестройка при нужде)."""
+        while len(self.names) > self.rows - 4:
+            with self.lock:
+                self._rebuild_locked()
 
     def _priors(self, live: int) -> List[float]:
-        """Смещения выхода — логарифмы частот предметов из счёта ума: виденные делят
-        99 % массы по частотам, невиданные строки — оставшийся 1 % поровну (урок 538:
-        доля 0,1 на строку при тысяче невиданных строк отдавала им 90 % массы —
-        самая частая получала 0,07 вместо 0,69, и перестройка словаря проседала прогнозом)."""
-        counts = self.counts()
-        total = sum(counts.values())
-        if not total or not counts:
+        """Смещения выхода — логарифмы частот строк: слышанные делят 99 % массы по частотам,
+        пустые строки — оставшийся 1 % поровну (урок 538)."""
+        total = sum(self.counts.values())
+        if not total:
             return [math.log(1.0 / live)] * live
-        unknown = 0.01 * total / max(1, live - len(counts))
-        return [math.log(0.99 * (counts[i] + 1e-3) / total) if i in counts else math.log(unknown / total)
+        unknown = 0.01 * total / max(1, live - len(self.counts))
+        return [math.log(0.99 * (self.counts[i] + 1e-3) / total) if i in self.counts else math.log(unknown / total)
                 for i in range(live)]
+
+    def _row(self, name: str, heard: bool) -> int:
+        """Строка по имени; рождение строки при нехватке места перестраивает Башню большей.
+        heard — предмет услышан (частота растёт) или только читается (прогноз, контекст)."""
+        row = self._rows.get(name)
+        if row is None:
+            if len(self.names) >= self.rows - 4:
+                self._rebuild_locked()
+            row = len(self.names)
+            self._rows[name] = row
+            self.names.append(name)
+        if heard:
+            self.counts[row] = self.counts.get(row, 0) + 1
+        return row
 
     def _born(self) -> Tower:
         return Tower(self.rows, self.cfg, self._priors(self.rows - 4))
 
-    @property
-    def live(self) -> int:
-        """Сколько предметов словаря ума помещается в строки Башни."""
-        return self.rows - 4
-
-    def fit(self) -> None:
-        """Словарь ума дорос до предела строк — перестроить Башню большей."""
-        while len(self.lex) > self.rows - 4:
-            self._rebuild()
-
-    def _rebuild(self) -> None:
-        with self.lock:
-            self._rebuild_locked()
-
     def _rebuild_locked(self) -> None:
         old = self.tower
-        rows = max(2 * self.rows, (len(self.lex) + MARGIN + 3) & ~3)
+        rows = max(2 * self.rows, (len(self.names) + MARGIN + 3) & ~3)
         if old is None:
             self.rows = rows
             return
         new = Tower(rows, self.cfg, self._priors(rows - 4))
         d, du, live = self.cfg.d, self.cfg.d + 4, old.live
-        for k in range(3):                     # секции одного массива: веса, m, v — у каждой свой сдвиг по числу строк
+        for k in range(3):                     # секции одного массива: веса, m, v — у каждой свой сдвиг
             new.p["E"][k * rows * d:k * rows * d + live * d] = old.p["E"][k * old.rows * d:k * old.rows * d + live * d]
             new.p["U"][k * rows * du:k * rows * du + live * du] = old.p["U"][k * old.rows * du:k * old.rows * du + live * du]
         for name in new.p:
@@ -131,73 +159,198 @@ class Deep:
     def engine(self) -> Tower:
         """Башня (рождается при первой нужде)."""
         if self.tower is None:
-            self.rows = max(self.rows, (len(self.lex) + MARGIN + 3) & ~3)
+            self.rows = max(self.rows, (len(self.names) + MARGIN + 3) & ~3)
             self.tower = self._born()
         return self.tower
 
-    # --- слух и сон -----------------------------------------------------------
+    # --- слух -------------------------------------------------------------------
+
+    def _rows_of(self, items: Sequence[int], heard: bool) -> List[int]:
+        """Предметы ума -> строки Башни (произношение speller.py). Чужой номер предмета пропускается."""
+        out: List[int] = []
+        for item in items:
+            if not 0 <= item < len(self.lex):
+                continue
+            name = self.lex.name(item)
+            rows = self.speller.spell(name)
+            if heard and name.startswith("w:"):
+                self._word[name] = self._word.get(name, 0) + 1
+                key = self.speller.key(rows)
+                best = self._by_key.get(key)
+                if best is None or self._word[name] >= self._word.get(best, 0):
+                    self._by_key[key] = name
+            out.extend(self._row(r, heard) for r in rows)
+        return out
 
     def push(self, item: int) -> None:
-        """Предмет потока — в буфер учёбы и в контекст; не помещается в строки — Башня перестраивается."""
-        with self.lock:                       # этап 546: фоновая подача и удаление изученных окон не теряют предметы
-            if item >= self.rows - 4:
-                self._rebuild_locked()
-            self.buf.append(item)
-            self.note(item)
+        """Предмет — в кольцо, буфер учёбы и контекст; слияния кусков учатся из услышанных слов."""
+        with self.lock:
+            name = self.lex.name(item)
+            if self.speller.pieces and name.startswith("w:") and self.speller.hear(name[2:]):
+                self.speller.learn()
+            for row in self._rows_of([item], True):
+                self.buf.append(row)
+                self.heard += 1
+                self.ring.append(row)
+                self.recent.append(row)
+            self.last.append(item)
+            del self.ring[:-RING_CAP]
+            del self.recent[:-self.cfg.ctx]
+            del self.last[:-self.cfg.ctx]
+            self._grant = -1                     # новое пришло — круги повтора назначатся после опустошения buf
 
     def note(self, item: int) -> None:
-        """Предмет только в контекст прогноза (без учёбы): так замер читает отложенный текст,
-        не обучаясь на нём."""
-        self.recent.append(item)
-        del self.recent[:-self.cfg.ctx]
+        """Предмет только в контекст прогноза (без учёбы): так замер читает отложенный текст."""
+        with self.lock:
+            self.recent.extend(self._rows_of([item], False))
+            self.last.append(item)
+            del self.recent[:-self.cfg.ctx]
+            del self.last[:-self.cfg.ctx]
 
     def tail(self, n: int) -> List[int]:
-        """Последние n предметов потока (до окна Башни — длиннее истории ума)."""
-        return list(self.recent[-n:]) if n > 0 else []
+        """Последние n предметов ума."""
+        return list(self.last[-n:]) if n > 0 else []
+
+    # --- прогноз ----------------------------------------------------------------
 
     def forecast(self, ctx: Sequence[int], top: int = 10) -> List[Tuple[int, float]]:
-        """Вероятности следующего предмета после предметов ctx (по последним cfg.ctx из них)."""
+        """Вероятности следующего ПРЕДМЕТА после предметов ctx (по последним cfg.ctx − 1 строкам Башни:
+        одна позиция остаётся шагу за голой границей слова)."""
         if not ctx:
             return []
-        with self.lock:                        # шаг учёбы в другой нити не оставит прогноз читать чужие буферы
-            probs = self.engine().probs_last(array("q", ctx[-self.cfg.ctx:]))
-        return _top(probs, top)
+        with self.lock:
+            rows = self._rows_of(ctx, False)[-(self.cfg.ctx - 1):]
+            return self._forecast_rows(rows, top)
+
+    def _forecast_rows(self, rows: List[int], top: int) -> List[Tuple[int, float]]:
+        if not rows:
+            return []
+        engine = self.engine()
+        probs = engine.probs_last(array("q", rows))
+        live = min(len(self.names), len(probs))
+        ranked = _top(probs[:live], top)
+        if ranked and self.names[ranked[0][0]] == MARK_NAME:      # голая граница — смотрим кусок после неё
+            after = engine.decode(ranked[0][0], len(rows))[:live]  # (сама граница границей не продолжается)
+            ranked = [(r, p) for r, p in _top(after, top + 1) if self.names[r] != MARK_NAME][:top]
+        return self._guesses(ranked)
+
+    def _guesses(self, ranked: List[Tuple[int, float]]) -> List[Tuple[int, float]]:
+        """Строки -> предметы: кусок — самое слышанное слово с ним первым (вероятность — куска),
+        прочая строка — сам предмет."""
+        out: List[Tuple[int, float]] = []
+        for row, p in ranked:
+            name = self.names[row]
+            if name.startswith(NAME):
+                word = self._by_key.get(name)
+                if word is None:
+                    continue
+                out.append((self.lex.id(word), p))
+            else:
+                out.append((self.lex.id(name), p))
+        return out
+
+    # --- сон --------------------------------------------------------------------
+
+    def _window(self, span: int) -> Optional[Tuple[array, bool]]:
+        """Окно учёбы и признак повтора: сперва новое из buf; когда buf пуст — повтор из кольца,
+        пока не исчерпаны круги. None — учить нечего."""
+        if len(self.buf) >= span:
+            window = self.buf[:span]
+            del self.buf[:span - 1]
+            return window, False
+        if len(self.ring) < span:
+            return None
+        if self._grant < 0:
+            self._grant = REPLAY_EPOCHS * (len(self.ring) // span)
+        if self._grant <= 0:
+            return None
+        if self._cursor + span > len(self.ring):
+            self._cursor = 0
+            self.epochs += 1
+        window = self.ring[self._cursor:self._cursor + span]
+        self._cursor += span - 1
+        self._grant -= 1
+        return window, True
 
     def learn(self, budget: float) -> int:
-        """Сон: шаги учёбы окнами по cfg.ctx + 1 предметов, пока есть что учить и не
-        истёк бюджет секунд. Возвращает число шагов."""
+        """Сон: шаги учёбы окнами по cfg.ctx + 1 строк, пока есть что учить и не истёк бюджет."""
         end = time.monotonic() + budget
         span = self.cfg.ctx + 1
         done = 0
-        while len(self.buf) >= span and time.monotonic() < end:
-            with self.lock:                    # один шаг под замком: между шагами главная нить спрашивает прогноз
-                loss = self.engine().step(self.buf[:span])
-                del self.buf[:self.cfg.ctx]
+        while time.monotonic() < end:
+            with self.lock:
+                got = self._window(span)
+                if got is None:
+                    break
+                loss = self.engine().step(got[0])
+                if got[1]:
+                    self.replayed += 1
             self.loss = loss if self.loss is None else 0.98 * self.loss + 0.02 * loss
             self.steps += 1
             done += 1
         return done
 
-    # --- диск -----------------------------------------------------------------
+    def done(self) -> bool:
+        """Учить нечего: нового нет и круги повтора исчерпаны (нить фонового сна засыпает)."""
+        with self.lock:
+            return len(self.buf) < self.cfg.ctx + 1 and (len(self.ring) < self.cfg.ctx + 1 or self._grant == 0)
+
+    # --- диск -------------------------------------------------------------------
 
     def to_bytes(self) -> bytes:
-        """Башня (веса, моменты, счётчик шагов), число шагов глубины и буфер — в байты."""
+        """Словарь строк, произношение, Башня, кольцо и буфер — в байты (формат DP2)."""
         with self.lock:
-            tower = tower_store.dumps(self.engine())
-        return len(tower).to_bytes(4, "little") + self.steps.to_bytes(4, "little") + tower + self.buf.tobytes()
+            tower = tower_store.dumps(self.engine()) if self.tower is not None else b""
+            head = json.dumps({"names": self.names, "speller": self.speller.to_json(), "keys": self._by_key,
+                               "words": self._word, "buf": len(self.buf), "cursor": self._cursor},
+                              ensure_ascii=False).encode("utf-8")
+            counts = array("I", (self.counts.get(i, 0) for i in range(len(self.names)))).tobytes()
+        return b"".join([MAGIC, len(head).to_bytes(4, "little"), head, len(counts).to_bytes(4, "little"), counts,
+                         self.steps.to_bytes(4, "little"), self.replayed.to_bytes(4, "little"),
+                         len(tower).to_bytes(4, "little"), tower, self.ring.tobytes()])
 
     def load_bytes(self, data: bytes) -> bool:
-        """Прочитать из байтов; чужие или битые байты — False (глубина остаётся новой)."""
+        """Прочитать DP2; чужой формат (в том числе прежний deep.bin) — False, глубина новорождённая."""
         try:
-            n = int.from_bytes(data[:4], "little")
-            self.steps = int.from_bytes(data[4:8], "little")
-            self.tower = tower_store.loads(data[8:8 + n])
-            self.buf = array("q")
-            self.buf.frombytes(data[8 + n:])
-            self.recent = array("q", self.buf[-self.cfg.ctx:])   # контекст — хвост не выученного
-        except (ValueError, IndexError):
-            self.tower, self.steps = None, 0
+            if data[:3] != MAGIC:
+                return False
+            pos = 3
+            (n,) = int.from_bytes(data[pos:pos + 4], "little"),
+            pos += 4
+            head = json.loads(data[pos:pos + n].decode("utf-8"))
+            pos += n
+            (n,) = int.from_bytes(data[pos:pos + 4], "little"),
+            pos += 4
+            counts = array("I")
+            counts.frombytes(data[pos:pos + n])
+            pos += n
+            self.steps = int.from_bytes(data[pos:pos + 4], "little")
+            self.replayed = int.from_bytes(data[pos + 4:pos + 8], "little")
+            pos += 8
+            (n,) = int.from_bytes(data[pos:pos + 4], "little"),
+            pos += 4
+            tower = data[pos:pos + n]
+            pos += n
+            ring = array("q")
+            ring.frombytes(data[pos:])
+        except (ValueError, IndexError, KeyError, TypeError):
             return False
-        self.rows, self.cfg = self.tower.rows, self.tower.cfg
-        self.fit()
+        self.names = [str(x) for x in head["names"]]
+        self._rows = {name: i for i, name in enumerate(self.names)}
+        self.counts = {i: int(c) for i, c in enumerate(counts) if c}
+        self.speller = Speller.from_json(head["speller"])
+        self._by_key = {str(k): str(v) for k, v in head["keys"].items()}
+        self._word = {str(k): int(v) for k, v in head["words"].items()}
+        self._cursor = int(head.get("cursor", 0))
+        self._grant = -1
+        self.ring = ring
+        self.buf = array("q", ring[-int(head.get("buf", 0)):] if head.get("buf", 0) else [])
+        self.recent = array("q", ring[-self.cfg.ctx:])
+        self.last = []
+        if tower:
+            self.tower = tower_store.loads(tower)
+            self.rows, self.cfg = self.tower.rows, self.tower.cfg
+        else:
+            self.tower = None
+            self.rows = max(ROWS0, (len(self.names) + MARGIN + 3) & ~3)
         return True

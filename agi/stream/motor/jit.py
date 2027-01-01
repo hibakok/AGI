@@ -25,6 +25,7 @@ float32 командами SSE2 (они есть на любом процесс�
 from __future__ import annotations
 
 import ctypes
+import threading
 import sys
 from array import array
 from struct import pack
@@ -267,16 +268,39 @@ _FNF = ctypes.CFUNCTYPE(ctypes.c_float, ctypes.c_void_p)
 
 
 class Kernel:
-    """Готовое ядро: вызов машинного кода с аргументами из блока ячеек."""
+    """Готовое ядро: вызов машинного кода с аргументами из блока ячеек.
 
-    __slots__ = ("_fn", "_block", "_addr")
+    Блок аргументов — у каждой НИТИ свой (этап 552). Ядра одного размера общи для всех
+    Моторов процесса (ref._shared, attnk._CACHE), и две Башни (старого потока и ума)
+    учатся в двух нитях. Прежде блок был один на ядро: вторая нить перезаписывала
+    указатели первой, и машинный код читал чужие массивы с чужими размерами — запись
+    за границу (порча весов) и SIGSEGV при прощании (faulthandler: обе нити в
+    gemm.run -> Kernel.__call__). Машинный код сам по себе потокобезопасен — он читает
+    только свой блок; теперь блок не общий. Ячейка 10 — управление числами потока
+    внутри ядра (денормалы — нули), ячейка 11 — сохранённое прежнее управление."""
+
+    __slots__ = ("_fn", "_nslots", "_local")
 
     def __init__(self, fn: Callable, nslots: int) -> None:
         self._fn = fn
-        self._block = array("q", bytes(8 * nslots))
-        self._addr = self._block.buffer_info()[0]
-        self._block[10] = FTZ         # ячейка 10: управление числами потока внутри ядра (денормалы — нули)
-        # ячейка 11 — сохранённое прежнее управление (восстанавливается перед возвратом)
+        self._nslots = nslots
+        self._local = threading.local()
+
+    @property
+    def _block(self) -> array:
+        """Блок ячеек вызывающей нити (рождается при первом вызове в ней)."""
+        blk = getattr(self._local, "blk", None)
+        if blk is None:
+            blk = self._local.blk = array("q", bytes(8 * self._nslots))
+            blk[10] = FTZ
+            self._local.addr = blk.buffer_info()[0]
+        return blk
+
+    @property
+    def _addr(self) -> int:
+        """Адрес блока вызывающей нити."""
+        self._block
+        return self._local.addr
 
     def __call__(self, *args) -> float | None:
         blk = self._block
@@ -287,7 +311,7 @@ class Kernel:
                 blk[i] = v
             else:
                 blk[i] = v.buffer_info()[0]
-        return self._fn(self._addr)
+        return self._fn(self._local.addr)
 
 
 class Machine:
