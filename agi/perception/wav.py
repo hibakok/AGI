@@ -89,6 +89,7 @@ class Listened(NamedTuple):
     levels: List[float]
     segments: List[int]
     pauses: List[int]
+    pitches: Optional[List[int]] = None    # корзины высоты тона по окнам (этап 547); None — старая запись
 
 
 def _chunks(data: bytes) -> Optional[Tuple[int, int, int, int, bytes]]:
@@ -181,6 +182,27 @@ def _rms(window: List[float]) -> float:
     return (sum(one * one for one in window) / len(window)) ** 0.5
 
 
+def _pitch(window: List[float], rate: int) -> int:
+    """Корзина частоты по переходам через нуль (0..7; 60 Гц — низ, затем октавы).
+    Для периодической волны переходов около двух на период. Шум тоже получает
+    признак — это не название ноты, а измерение формы сигнала."""
+    if len(window) < 2:
+        return 0
+    positive = window[0] >= 0.0
+    crossings = 0
+    for value in window[1:]:
+        current = value >= 0.0
+        if current != positive:
+            crossings += 1
+            positive = current
+    frequency = crossings * rate / (2.0 * (len(window) - 1))
+    low, bucket = 60.0, 0
+    while frequency >= low and bucket < 7:
+        low *= 2.0
+        bucket += 1
+    return bucket
+
+
 def listen(path) -> Optional[Listened]:
     """Слушает WAV: окна громкости и отрезки во времени / None.
 
@@ -194,9 +216,12 @@ def listen(path) -> Optional[Listened]:
         return None
     per_window = max(1, sound.rate * WINDOW_MS // 1000)
     levels: List[float] = []
+    pitches: List[int] = []
     start = 0
     while start < len(sound.samples):
-        levels.append(_rms(sound.samples[start:start + per_window]))
+        window = sound.samples[start:start + per_window]
+        levels.append(_rms(window))
+        pitches.append(_pitch(window, sound.rate) if levels[-1] >= SILENCE_LEVEL else 0)
         start += per_window
     segments: List[int] = [0]
     pauses: List[int] = []
@@ -208,4 +233,4 @@ def listen(path) -> Optional[Listened]:
     if levels[0] < SILENCE_LEVEL:
         pauses.insert(0, 0)
     return Listened(sound.total_ms, sound.heard_ms, len(levels),
-                    levels, segments, pauses)
+                    levels, segments, pauses, pitches)

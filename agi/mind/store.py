@@ -6,7 +6,8 @@
 эпизоды; meaning.txt — прототипы смысла; structure.txt — связи слов (agi/mind/structure.py);
 embed.bin — обучаемые векторы
 (формат — agi/mind/embed.py); deep.bin — глубина: Башня с моментами Адама и
-буфер услышанного (agi/mind/deep.py; пишется, когда Башня родилась). Каждый
+буфер услышанного (agi/mind/deep.py; пишется, когда Башня родилась);
+policy.json — оценки способов и пар ответов (agi/mind/policy.py, этап 545). Каждый
 файл пишется через временную копию и замену, поэтому прерванная запись не
 портит прежнее состояние.
 
@@ -43,9 +44,10 @@ def save(mind, folder: Optional[str]) -> None:
         return
     path = Path(folder)
     path.mkdir(parents=True, exist_ok=True)
-    _json(path / "state.json", {"tokens": mind.tokens, "phrases": mind.phrases, "surprise": mind.surprise,
+    _json(path / "state.json", {"tokens": mind.tokens, "material": mind.material, "phrases": mind.phrases, "surprise": mind.surprise,
                                 "history": mind.history, "words": mind.words, "rehearsed": mind.rehearsed,
                                 "hits": mind.hits, "last_role": mind.last_role, "order": mind.assoc.order,
+                                "self_questions": mind.self_questions, "self_misses": mind.self_misses,
                                 "word_steps": mind.word_steps,
                                 "mixer": list(mind.mixer.wins) + [mind.mixer.contests],
                                 "link_answers": mind.link_answers, "analogies": mind.analogies,
@@ -57,6 +59,7 @@ def save(mind, folder: Optional[str]) -> None:
     _write(path / "meaning.txt", "\n".join(mind.meaning.to_lines()))
     _write(path / "structure.txt", "\n".join(mind.structure.to_lines()))
     _write_bytes(path / "embed.bin", mind.embed.to_bytes())
+    _json(path / "policy.json", mind.policy.to_json())
     if mind.deep.tower is not None:
         _write_bytes(path / "deep.bin", mind.deep.to_bytes())
 
@@ -77,15 +80,21 @@ def load(mind, folder: Optional[str]) -> bool:
         structure_file = path / "structure.txt"
         if structure_file.exists():
             mind.structure.load_lines(structure_file.read_text(encoding="utf-8").splitlines())
+        policy_file = path / "policy.json"                 # этап 545: нет файла — политика без исходов
+        if policy_file.exists():
+            mind.policy.load_json(json.loads(policy_file.read_text(encoding="utf-8")))
     except (ValueError, KeyError, IndexError, OSError):
         return False
     mind.tokens = state.get("tokens", 0)
+    mind.material = state.get("material", 0)
     mind.phrases = state.get("phrases", 0)
     mind.surprise = state.get("surprise")
     mind.history = list(state.get("history", []))
     mind.words = list(state.get("words", []))
     mind.rehearsed = state.get("rehearsed", 0)
     mind.hits = state.get("hits", 0)
+    mind.self_questions = state.get("self_questions", 0)
+    mind.self_misses = state.get("self_misses", 0)
     mind.last_role = state.get("last_role", "")
     mind.word_steps = state.get("word_steps", 0)
     mind.link_answers = state.get("link_answers", 0)

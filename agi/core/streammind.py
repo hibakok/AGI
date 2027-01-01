@@ -141,7 +141,7 @@ def startup(state, skip=frozenset()) -> int:
     except (MemoryError, OverflowError, ValueError):
         pass
     if len(lines) <= stream.heard_lines:
-        state.seeker.read_own(seeker.root())   # этап 487: новорождённая система читает себя
+        state.seeker.read_own(seeker.root(), (lambda text: mind_voice.material(text, state),))   # этап 487: новорождённая система читает себя
         return 0
     turns = turns_of(lines[stream.heard_lines:], skip)
     try:
@@ -151,7 +151,7 @@ def startup(state, skip=frozenset()) -> int:
     if fed and fed == len(turns):
         stream.heard_lines = len(lines)
         stream.dirty = True
-    state.seeker.read_own(seeker.root())
+    state.seeker.read_own(seeker.root(), (lambda text: mind_voice.material(text, state),))
     return done
 
 

@@ -13,11 +13,9 @@
 словом окна. Какой взгляд весит больше, решает состязание на потоке
 (mixer.py) — из опыта, не из правила.
 
-Ответ ум ищет только в собственном опыте: вспоминает эпизоды по части
-содержания и возвращает либо ответ, который уже давал на такой вопрос, либо
-редкий предмет из похожего эпизода, либо само предложение, либо самое
-вероятное следующее слово — сначала уверенным счётом, затем смесью счёта и
-векторов. Когда опыта нет — честно «не знаю».
+Ответ ум ищет только в собственном опыте. Органы предлагают кандидатов;
+политика выбирает между ними по исходам показанных оборотов (policy.py).
+Когда опыта или достаточной ценности нет — честно «не знаю».
 
 Кирпичики: hear(text, role) -> среднее удивление в битах; answer(text) ->
 (ответ, уверенность, причина); rehearse(budget) -> число повторённых эпизодов;
@@ -28,7 +26,7 @@ from __future__ import annotations
 import math
 import random
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from . import acting, hearing, sight, store, text
 from .acting import Acting
@@ -42,6 +40,8 @@ from .holo import Holo
 from .lexicon import Lexicon
 from .meaning import Meaning
 from .mixer import Mixer, blend
+from .options import MEANING_MIN_STEP, Options
+from .policy import Policy
 from .structure import PIC_KINDS, Structure
 
 AGENT = "агни"
@@ -49,21 +49,12 @@ FILE = "файл"
 PICTURE = "картинка"
 HISTORY_CAP = 8
 WORDS_CAP = 4
-MIN_COVERAGE = 0.5      # ниже этой доли запроса эпизод не считается вспомненным
-MIN_LEAD = 1.5           # редкий предмет должен вести у второго с таким запасом
-MIN_ITEM = 0.4           # и весить не меньше этого
-MIN_NEXT = 0.35          # порог вероятности для ответа «следующее слово»
-MIN_SURE = 0.67          # и порог надёжности длинного контекста (он встречался не один раз)
 CONTEST_EVERY = 8        # состязание взглядов — каждые столько услышанных слов
-MEANING_MIN_STEP = 64    # векторы говорят в ответе только после стольких шагов учёбы
-MIN_LINK = 0.3          # порог веса ответа «бывает вместе с названным» (связи)
-MIN_ANALOG = 0.2        # порог веса ответа по аналогии (перенос с похожего)
-MIN_FAMILIAR = 0.5      # доля слов вопроса, которые ум хотя бы раз слышал во фразах
 BULK_MIN = 2000         # предметов в тексте, с которого он «громоздкий»: слышат только счёт и глубину (этап 540)
 
 
-class Mind(Judging):
-    """Обучаемый ум: память и цикл восприятия."""
+class Mind(Options, Judging):
+    """Обучаемый ум: память, восприятие и политика ответа по исходам."""
 
     def __init__(self, folder=None, order: int = 3) -> None:
         self.lex = Lexicon()
@@ -72,6 +63,7 @@ class Mind(Judging):
         self.meaning = Meaning(self.lex)
         self.embed = Embedder(self.lex)
         self.mixer = Mixer()
+        self.policy = Policy()
         self.structure = Structure(self.lex)
         self.deep = Deep(self.lex, counts=self._unigrams)   # этап 538: глубина — Башня на потоке предметов
         self.holo = Holo(self.lex)       # этап 543: голограммы утверждений, мягкие коды слов, слова пробела
@@ -90,9 +82,12 @@ class Mind(Judging):
         self.last_role = ""
         self.surprise = None       # скользящее среднее удивления, бит на предмет
         self.tokens = 0
+        self.material = 0       # предметов самостоятельного опыта через искателя (этап 546)
         self.phrases = 0
         self.rehearsed = 0
         self.hits = 0
+        self.self_questions = 0  # вопросов во сне (этап 548)
+        self.self_misses = 0     # из них ответ не вспомнился до повторения
         self.link_answers = 0      # сколько раз ответили связи (этап 532)
         self.analogies = 0        # сколько раз ответила аналогия
         self.pictures = 0         # сколько картинок ум увидел (этап 533)
@@ -257,79 +252,6 @@ class Mind(Judging):
         """Ответ из собственного опыта: (текст, уверенность 0..1, причина)."""
         return self.answer_items([item for item, _ in text.tokens(text_in)])
 
-    def answer_items(self, items: List[str]) -> Tuple[str, float, str]:
-        """Ответ на запрос из предметов опыта (слова и/или кусочки картинки)."""
-        if not self.tokens or not items:
-            return ("", 0.0, "нет опыта")
-        cue = set(self._cue(items))
-        asked = [self.lex.id(item) for item in items]
-        ranked = [(cov, row) for cov, row in self.episodes.recall(cue) if cov >= MIN_COVERAGE]
-        remembered = self._remembered(ranked)
-        if remembered:
-            return remembered
-        if self._judgable(asked):                                         # этап 543: без слова пробела вопрос просит оценки — да / вероятно / скорее нет
-            judged = self._by_judgement(asked)
-            if judged:
-                return judged
-        linked = self._by_structure(asked)      # этап 532: обучаемый ответ раньше рукописных правил
-        if linked:
-            return linked
-        if ranked:
-            found = self._from_episodes(ranked, cue, text.join(items))
-            if found:
-                return found
-        last = [i for i in asked if self._is_word(i)]
-        soft = self._soft(last[-1]) if last else []
-        return self._by_order(self.history + asked, soft, asked)
-
-    def _by_structure(self, asked: List[int]) -> Optional[Tuple[str, float, str]]:
-        """Ответ составом смысла (structure.py): что бывает вместе с названным,
-        затем перенос с похожего слова. Каждый путь требует запаса над вторым
-        кандидатом — иначе ум не уверен и молчит."""
-        known = [i for i in asked if self._is_word(i) or self.lex.name(i)[:2] in PIC_KINDS]
-        if len(known) < 2 or not self.structure.pairs:
-            return None
-        familiar = self.structure.familiar(known)
-        if familiar < MIN_FAMILIAR:
-            return None                      # больше половины слов вопроса ум никогда не слышал
-        exclude = set(asked)
-        pos = {item: number for number, item in enumerate(asked)}
-        linked = self.structure.ask(known, exclude, 2, pos)
-        if linked and linked[0][1] >= MIN_LINK and linked[0][1] >= MIN_LEAD * (linked[1][1] if len(linked) > 1 else 0.0):
-            self.link_answers += 1
-            return (text.plain(self.lex.name(linked[0][0])), min(1.0, linked[0][1]) * familiar,
-                    "это бывает вместе с названным")
-        analog = self.structure.analog(known, exclude, 2, pos)
-        if analog and analog[0][1] >= MIN_ANALOG and analog[0][1] >= MIN_LEAD * (analog[1][1] if len(analog) > 1 else 0.0):
-            self.analogies += 1
-            return (text.plain(self.lex.name(analog[0][0])), min(1.0, analog[0][1]) * familiar,
-                    "по аналогии с «{}»".format(text.plain(self.lex.name(analog[0][2]))))
-        return None
-
-    def _by_order(self, ctx: List[int], soft: List[int], asked: List[int]) -> Tuple[str, float, str]:
-        """Ответ порядком слов: уверенный счёт, затем смесь взглядов."""
-        top = self.assoc.predict(ctx, soft, 1)
-        if top and top[0][1] >= MIN_NEXT and self.assoc.sure >= MIN_SURE and not self.episodes.ender(top[0][0]):
-            return (text.plain(self.lex.name(top[0][0])), top[0][1], "по предсказанию порядка слов")
-        return self._by_meaning(ctx, soft, asked)
-
-    def _deep_context(self, asked: List[int]) -> List[int]:
-        """Контекст глубины: хвост потока (до окна Башни) и слова вопроса в конце."""
-        return self.deep.tail(self.deep.cfg.ctx - len(asked)) + asked
-
-    def _by_meaning(self, ctx: List[int], soft: List[int], asked: List[int]) -> Tuple[str, float, str]:
-        """Смесь счёта, векторов и глубины: лучшее слово-продолжатель, если хватает уверенности."""
-        if self.embed.step < MEANING_MIN_STEP:
-            return ("", 0.0, "не знаю")
-        h = self.embed.context(ctx, self._esoft(soft, ctx))
-        counted = [(i, p) for i, p in self.assoc.predict(ctx, soft, 10) if self._is_word(i)]
-        vectors = self.embed.top_h(h, 10)
-        depth = self.deep.forecast(self._deep_context(asked), 10)
-        mixed = blend([counted, vectors, depth], self.mixer.share(), 10)
-        if mixed and mixed[0][1] >= MIN_NEXT and not self.episodes.ender(mixed[0][0]):
-            return (text.plain(self.lex.name(mixed[0][0])), mixed[0][1], "по смыслу слов")
-        return ("", 0.0, "не знаю")
-
     # --- сон --------------------------------------------------------------
 
     def rehearse(self, budget: float = 0.2) -> int:
@@ -349,39 +271,44 @@ class Mind(Judging):
             if time.monotonic() > end:
                 break
             ids = list(self.episodes.rows[r][0])
+            self._self_test(r)                 # этап 548: сначала честная попытка, затем повторение
             for i, number in enumerate(ids):
                 past = ids[:i]
                 soft = self._soft(past[-1]) if past and self._is_word(past[-1]) else []
                 self.embed.learn(past, number, self._esoft(soft, past))   # счёт точен сам по себе: повтор удвоил бы его
-            self._self_test(r)
             done += 1
         self.rehearsed += done
         if done:
             self.dirty = True
         return done
 
-    def _self_test(self, row: int) -> None:
-        """Вопрос с ответом: вспомнится ли первый предмет ответа по вопросу без него?"""
+    def _self_test(self, row: int) -> bool:
+        """Настоящий ответ на сохранённый вопрос до повторения; False — промах."""
         record = self.episodes.rows[row]
         if record[1] != USER or record[3] < 0:
-            return
-        reply = self.episodes.rows[record[3]][0]
-        content = [i for i in reply if self.lex.name(i).startswith("w:")]
-        if not content:
-            return
-        cue = set(i for i in record[0] if self.lex.name(i).startswith("w:"))
-        cue |= set(self._cue(record[2].replace("?", "")))
-        top = self.episodes.related(cue, 0.3, 3, skip=(row, record[3]))
-        if any(i == content[0] for i, _ in top):
+            return True
+        reply = self.episodes.rows[record[3]]
+        if not any(self.lex.name(i).startswith("w:") for i in reply[0]):
+            return True
+        self.self_questions += 1
+        items = [self.lex.name(i) for i in record[0]]
+        chosen = self.policy.choose(record[2], self.options(items), record=False)
+        good = bool(chosen) and text.words(chosen[0]) == text.words(reply[2])
+        if good:
             self.hits += 1
+        else:
+            self.self_misses += 1
+        return good
 
     # --- меры и диск ------------------------------------------------------
 
     def status(self) -> Dict[str, object]:
         """Меры ума для «статуса»."""
         return {"предметов": len(self.lex), "фраз": self.phrases, "эпизодов": len(self.episodes),
+                "самостоятельного опыта": self.material,
                 "удивление": None if self.surprise is None else round(self.surprise, 2),
                 "повторено": self.rehearsed, "вспомнено": self.hits,
+                "вопросов во сне": self.self_questions, "промахов во сне": self.self_misses,
                 "векторы": self.embed.step, "вес векторов": round(self.mixer.share()[1], 2),
                 "точность счёта": self._rate(0), "точность векторов": self._rate(1),
                 "связей": self.structure.pairs, "ответы связями": self.link_answers,
@@ -389,6 +316,7 @@ class Mind(Judging):
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
                 "голограмм": self.holo.live(), "оценок": self.judged,
+                "исходов ответа": self.policy.total, "перестановок политикой": self.policy.changed,
                 "слов пробела": sum(1 for w in self.holo.questions if self.holo.gap(w))}
 
     def _rate(self, view: int) -> float:

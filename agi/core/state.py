@@ -445,7 +445,9 @@ class AppState:
         """Крючок шага сна (stream/background.py): искатель кормит Поток добытым текстом, затем
         самошкола (этап 526) — модель тренируется отвечать на вопросы по своим знаниям. Авария
         самошколы сон не рвёт."""
-        self.seeker.drain()
+        self.seeker.drain(
+            (lambda text: mind_voice.material(text, self),),
+            wait=lambda: not mind_voice.material_ready(self))
         mind_voice.sleep(self)   # этап 530: повтор эпизодов новым умом и ленивая запись
         try:
             self.selfschool.step(self)

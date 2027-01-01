@@ -52,7 +52,6 @@ class Judging:
         verdict, confidence, proof = self.judge.verdict(words, self.holo.text)
         if verdict == UNKNOWN or not proof:
             return None
-        self.judged += 1
         if verdict == YES:
             return ("да — я это слышала: «{}»".format(proof), confidence, JUDGE_REASON)
         if verdict == LIKELY:

@@ -169,7 +169,7 @@ class Seeker:
         self._thread: Optional[threading.Thread] = None
 
     # --- первый старт ------------------------------------------------------
-    def read_own(self, root: Path) -> int:
+    def read_own(self, root: Path, consumers=()) -> int:
         """Новорождённой системе прочитать документацию репозитория. -> знаков.
 
         В режиме проверок не читает: малая модель Потока (профиль TINY — по
@@ -183,6 +183,8 @@ class Seeker:
         text = own_text(root)
         head, rest = text[:OWN_CHUNK], text[OWN_CHUNK:]
         self.stream.text(head)                      # первая порция сразу — старт мгновенный, сну есть окно
+        for consume in consumers:                    # этап 546: та же порция — всем ученикам, без второй добычи
+            consume(head)
         with self._lock:                             # остальные (≈ 0,9 млн токенов) — порциями во сне, раньше сети
             self.ready.extend(rest[at:at + OWN_CHUNK] for at in range(0, len(rest), OWN_CHUNK))
         self.own_chars = len(text)
@@ -359,16 +361,21 @@ class Seeker:
             (self.folder / ("%s%04d.txt" % (prefix, number - KEEP_FILES))).unlink()
 
     # --- очередь в поток ---------------------------------------------------
-    def drain(self) -> int:
+    def drain(self, consumers=(), wait=None) -> int:
         """Сон забирает добытый текст в Поток (вызывается потоком сна — модель свободна):
         ОДНА порция за вызов (этап 488 — прежде вся очередь разом: 0,9 млн токенов
         самочтения держали бы прощание полминуту); полная очередь — DRAIN_FULL порции (этап 507:
-        темп подачи догоняет многоядерную Башню, не перегружая шаг сна). -> число порций."""
+        темп подачи догоняет многоядерную Башню, не перегружая шаг сна). -> число порций.
+        consumers (этап 546) получают те же порции; wait=True оставляет их в очереди."""
+        if wait is not None and wait():
+            return 0
         with self._lock:
             want = DRAIN_FULL if len(self.ready) >= READY_MAX else 1
             batch, self.ready = self.ready[:want], self.ready[want:]
         for text in batch:
             self.stream.text(text)
+            for consume in consumers:
+                consume(text)
         if batch:
             self.stream.dirty = True
         return len(batch)

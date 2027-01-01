@@ -139,10 +139,11 @@ class Deep:
 
     def push(self, item: int) -> None:
         """Предмет потока — в буфер учёбы и в контекст; не помещается в строки — Башня перестраивается."""
-        if item >= self.rows - 4:
-            self._rebuild()
-        self.buf.append(item)
-        self.note(item)
+        with self.lock:                       # этап 546: фоновая подача и удаление изученных окон не теряют предметы
+            if item >= self.rows - 4:
+                self._rebuild_locked()
+            self.buf.append(item)
+            self.note(item)
 
     def note(self, item: int) -> None:
         """Предмет только в контекст прогноза (без учёбы): так замер читает отложенный текст,

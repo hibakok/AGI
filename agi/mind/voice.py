@@ -18,7 +18,7 @@ state) — урок ума после показа; deep_resume(state)/deep_paus
 from __future__ import annotations
 
 from ..system import paths
-from . import deepsleep, text as mind_text
+from . import choice, deepsleep, text as mind_text
 from .mind import AGENT, BULK_MIN, FILE, USER, Mind
 
 SAVE_EVERY = 400      # сколько фраз между ленивыми записями на диск
@@ -26,6 +26,7 @@ MIN_SPEAK = 0.5       # уверенность, с которой ум гово�
 OWN_REASONS = ("помню ответ", "это бывает вместе", "по аналогии", "оценка по опыту")   # собственные ответы ума из опыта
 SLEEP_BUDGET = 0.1    # секунд сна на шаг паузы диалога
 FILE_DEEP = 1.0       # секунд учёбы глубины сразу после прочтения файла (этап 538; остальное — фоновый сон, этап 539)
+MATERIAL_BACKLOG = 200_000  # предметов глубины, ждущих учёба; выше — очередь искателя не забирается
 
 
 def make(ram: bool) -> Mind:
@@ -49,6 +50,14 @@ def hear(text: str, state) -> None:
         pass
 
 
+def arrive(text: str, state, corrected: bool = False) -> None:
+    """Следующая реплика закрывает прошлый выбор ответа исходом и учит политику."""
+    try:
+        choice.close(state, text, corrected)
+    except Exception:  # noqa: BLE001 — ошибка обучения не рвёт диалог
+        pass
+
+
 def lesson(reply: str, state) -> None:
     """Ответ учителя: для ума это урок — он связывает его с вопросом человека."""
     try:
@@ -68,6 +77,22 @@ def file(text: str, state) -> None:
         pass
 
 
+def material(text: str, state) -> None:
+    """Автономный опыт искателя (этап 546): всегда быстрый путь — счёт и глубина,
+    без эпизодов, векторов и связей. Доучивает фоновая нить, поэтому диалог не ждёт."""
+    try:
+        items = mind_text.tokens(text)
+        state.mind.hear_items(items, FILE, bulk=True)
+        state.mind.material += len(items)
+    except Exception:  # noqa: BLE001 — автономный опыт не рвёт сон
+        pass
+
+
+def material_ready(state) -> bool:
+    """Можно ли подать новую порцию: буфер глубины ещё не достиг учебного потолка."""
+    return len(state.mind.deep.buf) < MATERIAL_BACKLOG
+
+
 def picture(picture, name: str, state) -> None:
     """Картинка файла опыта (этап 533): ум смотрит её; имя файла — подпись,
     слова подписи связываются с кусочками картинки. Ошибка ума не рвёт чтение файлов."""
@@ -85,16 +110,29 @@ def first(text: str, teacher: str, teacher_kind: str, state) -> str:
 уроком не бывает — иначе ум запомнил бы чужое незнание). Не уверен — показан
 ответ учителя, и он же — урок, как прежде. Возврат — ответ к показу."""
     state.mind_teacher = None
+    state.mind_spoken = False
+    state.mind_choice = None
     try:
         if teacher_kind == "без ответа":
             state.mind_teacher = ""             # этап 543: отказ учителя уроком не бывает (прежде он запоминался как ответ)
         if not (text.rstrip().endswith("?") or state.mind.question_like(text)):   # этап 543: вопрос без «?» узнаётся по выученным словам пробела
             return teacher                  # утверждение ум слушает и учит, а не отвечает на него
-        answer, confidence, reason = state.mind.answer(text)
-        if not answer or confidence < MIN_SPEAK or not reason.startswith(OWN_REASONS):
+        items = [item for item, _ in mind_text.tokens(text)]
+        def allowed(one) -> bool:                 # этап 549: старый голос или доказанная новым источником пара
+            return one[1] >= MIN_SPEAK and (one[2].startswith(OWN_REASONS)
+                                            or state.mind.policy.proven(text, one))
+        (answer, confidence, reason), candidates = state.mind.answer_with_options(items, allowed)
+        selected = next((one for one in candidates if one[:3] == (answer, confidence, reason)), None)
+        spoke = bool(answer) and confidence >= MIN_SPEAK
+        if not spoke:
+            selected = None
+        unanswered = teacher_kind == "без ответа"
+        choice.remember(state, text, candidates, selected,
+                        "" if unanswered else teacher, spoke, unanswered and not spoke)
+        if not spoke:
             return teacher
         state.mind.spoken += 1
-        state.mind_teacher = teacher if teacher_kind != "без ответа" else ""
+        state.mind_teacher = teacher if not unanswered else ""
         return "{}\n(мой ответ из опыта: {}; уверенность {:.0%})".format(answer, reason, confidence)
     except Exception:  # noqa: BLE001 — ошибка ума не рвёт диалог
         return teacher
@@ -166,6 +204,7 @@ def cmd_mind(args: str, state) -> str:
     mind = state.mind
     lines = ["Ум (всё выучено из опыта): " + ", ".join(
         "{} {}".format(value, key) for key, value in mind.status().items()) + "."]
+    lines.append(mind.policy.line())
     last = getattr(state, "mind_last", "")
     if last:
         answer, confidence, reason = mind.answer(last)

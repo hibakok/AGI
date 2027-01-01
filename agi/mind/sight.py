@@ -10,8 +10,11 @@ SIDE×SIDE клеток; каждая клетка даёт предмет яр�
 вертикали. Никаких знаний о формах: «круг» и «квадрат» ум отличит только
 потому, что человек называл картинки словами, а слова связались с кусочками.
 
-Ограничение (честно): клетки привязаны к месту — сдвинутая картинка даёт
-другие предметы. Сдвиг-устойчивые признаки — следующий кирпич.
+Дополнительно (этап 547) сравниваются соседние клетки: знак разницы яркости
+справа и снизу даёт предметы «v:…», не привязанные к абсолютным координатам.
+Абсолютные клетки остаются для точной памяти и рисования; относительные
+перенос опыт на сдвинутую фигуру. Полной инвариантности нет: сетка грубая,
+а границы кадра меняют часть соседств.
 
 Кирпичики: brightness(picture) -> (ряды, столбцы, яркости 0..1 пробы);
 items(picture) -> [(предмет, род 'p')] — предметы картинки; render(names) ->
@@ -71,18 +74,41 @@ def _edges(rows: int, cols: int, bright: List[float], side_r: int, side_c: int) 
     return sum(diffs) / len(diffs) if diffs else 0.0
 
 
+def _relation(difference: float) -> str:
+    """Направление и три градации силы разницы: u — светлее, d — темнее, e — близко."""
+    size = abs(difference)
+    if size < 0.04:
+        return "e"
+    strength = "1" if size < 0.16 else "2" if size < 0.4 else "3"
+    return ("u" if difference > 0.0 else "d") + strength
+
+
+def _relations(means: dict) -> List[Tuple[str, str]]:
+    """Локальные переходы между клетками: сдвиг фигуры меняет их меньше, чем координаты."""
+    out: List[Tuple[str, str]] = []
+    if not means or max(means.values()) - min(means.values()) < 0.04:
+        return out                               # однородный кадр не содержит структуры
+    for (row, col), mean in means.items():
+        for name, neighbor in (("r", (row, col + 1)), ("d", (row + 1, col))):
+            if neighbor in means:
+                out.append(("v:{}{}".format(name, _relation(mean - means[neighbor])), "p"))
+    return out
+
+
 def items(picture) -> List[Tuple[str, str]]:
     """Предметы картинки: клетки яркости, края и два общих признака."""
     rows, cols, bright = brightness(picture)
     out: List[Tuple[str, str]] = []
     dark_rows = [0] * SIDE
     dark_cols = [0] * SIDE
+    means = {}
     for side_r in range(SIDE):
         for side_c in range(SIDE):
             cell = _cell(rows, cols, bright, side_r, side_c)
             if not cell:
                 continue
             mean = sum(cell) / len(cell)
+            means[(side_r, side_c)] = mean
             bucket = min(BINS - 1, int(mean * BINS))
             out.append(("p:{}{}{}".format(side_r, side_c, bucket), "p"))
             if bucket < BINS - 1:
@@ -95,6 +121,7 @@ def items(picture) -> List[Tuple[str, str]]:
         wide = (dark_cols[-1] - dark_cols[0] if SIDE > 1 else 0) >= (dark_rows[-1] - dark_rows[0])
         out.append(("s:f{}".format(min(BINS - 1, dark * BINS // (SIDE * SIDE))), "p"))
         out.append(("s:t{}".format(1 if wide else 0), "p"))
+    out.extend(_relations(means))
     return out
 
 
