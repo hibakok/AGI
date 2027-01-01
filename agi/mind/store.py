@@ -50,7 +50,7 @@ def save(mind, folder: Optional[str]) -> None:
                                 "mixer": list(mind.mixer.wins) + [mind.mixer.contests],
                                 "link_answers": mind.link_answers, "analogies": mind.analogies,
                                 "pictures": mind.pictures, "spoken": mind.spoken,
-                                "games": mind.acting.games, "wins": mind.acting.wins})
+                                "games": mind.acting.games, "wins": mind.acting.wins, "judged": mind.judged})
     _json(path / "lexicon.json", mind.lex.to_json())
     _write(path / "assoc.txt", "\n".join(mind.assoc.to_lines()))
     _json(path / "episodes.json", mind.episodes.to_json())
@@ -92,6 +92,7 @@ def load(mind, folder: Optional[str]) -> bool:
     mind.analogies = state.get("analogies", 0)
     mind.pictures = state.get("pictures", 0)
     mind.spoken = state.get("spoken", 0)
+    mind.judged = state.get("judged", 0)
     mind.acting.games = state.get("games", 0)
     mind.acting.wins = state.get("wins", 0)
     mixer = state.get("mixer")
@@ -110,4 +111,6 @@ def load(mind, folder: Optional[str]) -> bool:
     if depth.exists():
         mind.deep.load_bytes(depth.read_bytes())
     mind.deep.fit()
+    mind.holo.rebuild(mind.episodes)      # этап 543: голограммы и слова пробела восстанавливаются из эпизодов
+    mind._rebuild_fanin()
     return True

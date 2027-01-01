@@ -36,12 +36,14 @@ from .associate import Associator
 from .deep import DEEP_SHARE, Deep
 from .embed import Embedder
 from .episodes import Episodes
+from .hjudge import Judge
+from .hmind import USER, Judging
+from .holo import Holo
 from .lexicon import Lexicon
 from .meaning import Meaning
 from .mixer import Mixer, blend
 from .structure import PIC_KINDS, Structure
 
-USER = "пользователь"
 AGENT = "агни"
 FILE = "файл"
 PICTURE = "картинка"
@@ -57,10 +59,10 @@ MEANING_MIN_STEP = 64    # векторы говорят в ответе тол�
 MIN_LINK = 0.3          # порог веса ответа «бывает вместе с названным» (связи)
 MIN_ANALOG = 0.2        # порог веса ответа по аналогии (перенос с похожего)
 MIN_FAMILIAR = 0.5      # доля слов вопроса, которые ум хотя бы раз слышал во фразах
-BULK_MIN = 2000         # предметов в тексте, с которого он «громоздкий»: слышат только счёт и глубина (этап 540)
+BULK_MIN = 2000         # предметов в тексте, с которого он «громоздкий»: слышат только счёт и глубину (этап 540)
 
 
-class Mind:
+class Mind(Judging):
     """Обучаемый ум: память и цикл восприятия."""
 
     def __init__(self, folder=None, order: int = 3) -> None:
@@ -72,6 +74,12 @@ class Mind:
         self.mixer = Mixer()
         self.structure = Structure(self.lex)
         self.deep = Deep(self.lex, counts=self._unigrams)   # этап 538: глубина — Башня на потоке предметов
+        self.holo = Holo(self.lex)       # этап 543: голограммы утверждений, мягкие коды слов, слова пробела
+        self.holo.degree = self._degree
+        self.judge = Judge(self.holo)    # этап 543: оценка утверждения по опыту
+        self.judged = 0                  # сколько раз ум оценил утверждение (этап 543)
+        self.fanin: Dict[str, int] = {}  # скольким разным вопросам отвечал один и тот же текст ответа (этап 543)
+        self._last_asked = False        # была ли предыдущая фраза человека вопросом (этап 543)
         self.acting = Acting(self)
         self.history: List[int] = []
         self.words: List[int] = []
@@ -215,11 +223,19 @@ class Mind:
             if role != USER and self.last_role == USER and self.last_row >= 0:
                 link = self.last_row
                 self.episodes.rows[link][3] = row
+                if any(self.lex.name(i) == "e:?" for i in self.episodes.rows[link][0]):   # этап 543: скольким вопросам отвечает этот текст
+                    reply_text = text.join(self.pending_text)
+                    self.fanin[reply_text] = self.fanin.get(reply_text, 0) + 1
             self.episodes.add(ids, role, text.join(self.pending_text), link, self._mean_bits(), tuple(indexed))
             self.last_row = row
             self.last_role = role
-        if self.lex.name(ids[-1]) != "e:?":            # вопрос — запрос, не свидетельство
+        question = "e:?" in {self.lex.name(i) for i in ids}
+        if not question:                                   # вопрос — запрос, не свидетельство
             self.structure.learn(ids)                       # этап 532: связи слов фразы — состав смысла
+        lesson = role == USER or self._last_asked        # этап 543: факт — фраза человека или ответ учителя на вопрос; подтверждение утверждения фактом не является
+        if lesson:
+            self.holo.note([i for i in ids if self._is_word(i)], len(self.episodes.rows) - 1, question)
+        self._last_asked = question and role == USER
         self.phrases += 1
         self.pending, self.pending_text, self.pending_bits = [], [], []
 
@@ -246,11 +262,15 @@ class Mind:
         if not self.tokens or not items:
             return ("", 0.0, "нет опыта")
         cue = set(self._cue(items))
+        asked = [self.lex.id(item) for item in items]
         ranked = [(cov, row) for cov, row in self.episodes.recall(cue) if cov >= MIN_COVERAGE]
         remembered = self._remembered(ranked)
         if remembered:
             return remembered
-        asked = [self.lex.id(item) for item in items]
+        if self._judgable(asked):                                         # этап 543: без слова пробела вопрос просит оценки — да / вероятно / скорее нет
+            judged = self._by_judgement(asked)
+            if judged:
+                return judged
         linked = self._by_structure(asked)      # этап 532: обучаемый ответ раньше рукописных правил
         if linked:
             return linked
@@ -310,25 +330,6 @@ class Mind:
             return (text.plain(self.lex.name(mixed[0][0])), mixed[0][1], "по смыслу слов")
         return ("", 0.0, "не знаю")
 
-    def _remembered(self, ranked):
-        """Прежний ответ на такой же вопрос (правило 1 — память, остаётся первым)."""
-        for cov, row in ranked:
-            record = self.episodes.rows[row]
-            if any(self.lex.name(i) == "e:?" for i in record[0]) and record[1] == USER and record[3] >= 0:
-                return (self.episodes.rows[record[3]][2], min(1.0, cov), "помню ответ на этот вопрос")
-        return None
-
-    def _from_episodes(self, ranked, cue, asked_text):
-        """Рукописное правило ответа из вспомненных эпизодов (одно; правило
-        «редкий предмет рядом» удалено на этапе 532 — связи и аналогия в
-        structure.py точнее): вопрос совпадает с началом известной фразы —
-        ум возвращает саму фразу."""
-        cov, row = ranked[0]
-        record = self.episodes.rows[row]
-        if cov >= 0.75 and record[2].lower() != asked_text.lower():
-            return (record[2], cov * 0.7, "помню похожую фразу")
-        return None
-
     # --- сон --------------------------------------------------------------
 
     def rehearse(self, budget: float = 0.2) -> int:
@@ -386,7 +387,9 @@ class Mind:
                 "связей": self.structure.pairs, "ответы связями": self.link_answers,
                 "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
                 "игр": self.acting.games, "побед": self.acting.wins,
-                "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2)}
+                "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
+                "голограмм": self.holo.live(), "оценок": self.judged,
+                "слов пробела": sum(1 for w in self.holo.questions if self.holo.gap(w))}
 
     def _rate(self, view: int) -> float:
         """Доля верных лучших догадок взгляда на состязаниях (0..1)."""

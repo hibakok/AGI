@@ -23,7 +23,7 @@ from .mind import AGENT, BULK_MIN, FILE, USER, Mind
 
 SAVE_EVERY = 400      # сколько фраз между ленивыми записями на диск
 MIN_SPEAK = 0.5       # уверенность, с которой ум говорит в обороте раньше учителя (этап 534)
-OWN_REASONS = ("помню ответ", "это бывает вместе", "по аналогии")   # собственные ответы ума из опыта
+OWN_REASONS = ("помню ответ", "это бывает вместе", "по аналогии", "оценка по опыту")   # собственные ответы ума из опыта
 SLEEP_BUDGET = 0.1    # секунд сна на шаг паузы диалога
 FILE_DEEP = 1.0       # секунд учёбы глубины сразу после прочтения файла (этап 538; остальное — фоновый сон, этап 539)
 
@@ -86,7 +86,9 @@ def first(text: str, teacher: str, teacher_kind: str, state) -> str:
 ответ учителя, и он же — урок, как прежде. Возврат — ответ к показу."""
     state.mind_teacher = None
     try:
-        if not text.rstrip().endswith("?"):
+        if teacher_kind == "без ответа":
+            state.mind_teacher = ""             # этап 543: отказ учителя уроком не бывает (прежде он запоминался как ответ)
+        if not (text.rstrip().endswith("?") or state.mind.question_like(text)):   # этап 543: вопрос без «?» узнаётся по выученным словам пробела
             return teacher                  # утверждение ум слушает и учит, а не отвечает на него
         answer, confidence, reason = state.mind.answer(text)
         if not answer or confidence < MIN_SPEAK or not reason.startswith(OWN_REASONS):
@@ -178,6 +180,8 @@ def cmd_mind(args: str, state) -> str:
         return "\n".join(lines + [_hear(word[len("звук "):].strip(), state)])
     if word.startswith("сыграй") or word.startswith("сыграть"):
         return "\n".join(lines + [_play(word.split(" ", 1)[1].strip() if " " in word else "", state)])
+    if word.startswith("оцени "):
+        return "\n".join(lines + [_judge(word[len("оцени "):].strip(), state)])
     if word.startswith("покажи "):
         target = word[len("покажи "):].strip()
         shown = mind.imagine(target)
@@ -192,6 +196,14 @@ def cmd_mind(args: str, state) -> str:
         lines.append("В связи с «{}» бывает: {}.".format(
             word, ", ".join("{} ({})".format(name, score) for name, score in linked) or "пока ничего"))
     return "\n".join(lines)
+
+
+def _judge(phrase: str, state) -> str:
+    """Ум оцени ФРАЗА: оценка утверждения по опыту ума — да / вероятно / скорее нет / не знаю и свидетельство."""
+    verdict, confidence, proof = state.mind.judge_text(phrase)
+    if not proof:
+        return "На «{}» у меня своего ответа нет ({}).".format(phrase, verdict)
+    return "На «{}» я ответила бы: {} (уверенность {:.0%}); свидетельство — «{}».".format(phrase, verdict, confidence, proof)
 
 
 def _look(path: str, state) -> str:
