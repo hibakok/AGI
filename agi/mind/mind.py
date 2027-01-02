@@ -160,12 +160,14 @@ class Mind(Options, Judging):
         в эпизоды (ходы партий, этап 535), порядок слов и связи учатся всё равно.
         bulk=True — громоздкий текст (этап 540): слышат только счёт и глубина — без
         векторов, смысла, связей, эпизодов и удивления (они дороже шага глубины и
-        рассчитаны на диалог и файлы человека); возвращает 0."""
+        рассчитаны на диалог и файлы человека); возвращает 0. Знак роли — по role
+        и при bulk (этап 561: чужой вопрос слышится под знаком человека, ответ — под
+        знаком Агни)."""
         self._remember = remember
         if not items:
             return 0.0
         heard = []
-        mark = FILE_ROLE if (bulk or role == FILE) else (USER_ROLE if role == USER else AGENT_ROLE)   # этап 553: кто говорит
+        mark = FILE_ROLE if role == FILE else (USER_ROLE if role == USER else AGENT_ROLE)   # этап 553: кто говорит; этап 561: bulk роль не меняет
         opened = False
         for item, kind in items:
             if not opened:                       # знак роли — перед каждым предложением потока Башни

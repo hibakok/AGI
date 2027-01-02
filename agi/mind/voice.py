@@ -79,13 +79,36 @@ def file(text: str, state) -> None:
 
 def material(text: str, state) -> None:
     """Автономный опыт искателя (этап 546): всегда быстрый путь — счёт и глубина,
-    без эпизодов, векторов и связей. Доучивает фоновая нить, поэтому диалог не ждёт."""
+    без эпизодов, векторов и связей. Доучивает фоновая нить, поэтому диалог не ждёт.
+    Порция живого диалога (seeker.Portion с парами «вопрос, ответ», этап 561) слышится
+    по ролям — dialogue()."""
+    pairs = getattr(text, "dialogues", ())
+    if pairs:
+        dialogue(pairs, state)
+        return
     try:
         items = mind_text.tokens(text)
         state.mind.hear_items(items, FILE, bulk=True)
         state.mind.material += len(items)
     except Exception:  # noqa: BLE001 — автономный опыт не рвёт сон
         pass
+
+
+def dialogue(pairs, state) -> int:
+    """Опыт живых диалогов (этап 561): каждый вопрос — под знаком человека, каждый ответ —
+    под знаком Агни; громоздким путём (счёт и глубина), без эпизодов — чужой разговор не
+    притворяется разговором с этим человеком. -> сколько предметов услышано."""
+    heard = 0
+    for ask, reply in pairs:
+        for text, role in ((ask, USER), (reply, AGENT)):
+            try:
+                items = mind_text.tokens(text)
+                state.mind.hear_items(items, role, remember=False, bulk=True)
+            except Exception:  # noqa: BLE001 — автономный опыт не рвёт сон
+                continue
+            state.mind.material += len(items)
+            heard += len(items)
+    return heard
 
 
 def material_ready(state) -> bool:

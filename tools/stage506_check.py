@@ -4,8 +4,8 @@
 Быстрая (секунды; без сети). Что доказывает:
 1. Список кода: файлы стандартной библиотеки Python самой программы, по именам, без
    бесполезных пакетов; поток кода — текст с первой строкой «# имя_файла», счётчик знаков растёт.
-2. Доля кода в добыче: каждое CODE_EVERY-е обращение — код, остальные — сеть (заглушка вместо
-   сети); после исчерпания кода — снова сеть; отрицательный контроль: код выключен — всегда сеть.
+2. Доля кода в добыче — по ДИЕТЕ (этап 561): код чередуется с сетью в задуманной доле (заглушка
+   вместо сети); после исчерпания кода — снова сеть; отрицательный контроль: код выключен — всегда сеть.
 3. Потолки: CODE_MAX знаков и непрочитываемый файл останавливают/пропускают код; потолок сети
    не мешает коду.
 4. Копии: код — «кодNNNN.txt» своим счётом, сеть — «NNNN.txt»; словарь потока понимает код словами.
@@ -61,41 +61,47 @@ def stub(sk: Seeker) -> list:
     return calls
 
 
+def hush(sk: Seeker) -> None:
+    """Книги и живые диалоги молчат (заглушек нет): остаются сеть и код."""
+    sk.allow_books = False
+    sk.threads.pause_until = time.time() + 3600
+
+
 def check_share() -> None:
-    """Доля кода в добыче: каждая восьмая порция — код."""
+    """Доля кода в добыче — по диете (этап 561; прежде — каждая восьмая порция): код чередуется
+    с сетью в задуманной доле, пока не исчерпан; исчерпанный не мешает сети."""
     with tempfile.TemporaryDirectory() as tmp:
         sk = Seeker(Stream(TINY), Path(tmp), allow_net=True)
+        hush(sk)
         sk.code_files = [Path(tmp) / ("a.py")]                        # код исчерпается после одного файла
         sk.code_list = lambda: []                                     # список не пополняется (как в песочнице нет библиотеки)
         (Path(tmp) / "a.py").write_text("x = 1\n", encoding="utf-8")
         calls = stub(sk)
-        kinds = []
-        for _ in range(S.CODE_EVERY * 2):
-            got = sk._portion()
-            kinds.append(None if got is None else ("код" if got[2] else "сеть"))
-        ok("доля кода: первое обращение из восьми — код, остальные — сеть",
-           kinds[S.CODE_EVERY - 1] == "код" and kinds.count("код") == 1 and kinds.count("сеть") == S.CODE_EVERY * 2 - 1
-           and len(calls) == S.CODE_EVERY * 2 - 1, str(kinds))
-        off = Seeker(Stream(TINY), Path(tmp), allow_net=False)
+        kinds = [got[0].kind if got else None for got in (sk._portion() for _ in range(24))]
+        ok("доля кода: сеть, сеть, код — затем код исчерпан и каждая порция — сеть",
+           kinds == ["сеть", "сеть", "код"] + ["сеть"] * 21 and len(calls) == 23 and sk.code_done, str(kinds))
+        off = Seeker(Stream(TINY), Path(tmp), allow_net=True)
+        hush(off)
         off.allow_code = False                                   # код выключен — отрицательный контроль
         calls = stub(off)
-        kinds = ["код" if off._portion()[2] else "сеть" for _ in range(S.CODE_EVERY * 2)]
-        ok("отрицательный контроль: код выключен — всегда сеть", kinds == ["сеть"] * S.CODE_EVERY * 2, "")
+        kinds = ["код" if off._portion()[2] else "сеть" for _ in range(24)]
+        ok("отрицательный контроль: код выключен — всегда сеть", kinds == ["сеть"] * 24 and len(calls) == 24, "")
         sk2 = Seeker(Stream(TINY), Path(tmp), allow_net=True)
+        hush(sk2)
         sk2.code_files = []                                       # список пуст и не пополнится: заглушки нет
         sk2.code_list = lambda: []
         calls = stub(sk2)
-        kinds = ["код" if sk2._portion()[2] else "сеть" for _ in range(S.CODE_EVERY * 2)]
-        ok("исчерпанный код не мешает: каждая порция — сеть", kinds == ["сеть"] * S.CODE_EVERY * 2 and len(calls) == S.CODE_EVERY * 2, "")
+        kinds = ["код" if sk2._portion()[2] else "сеть" for _ in range(24)]
+        ok("исчерпанный код не мешает: каждая порция — сеть", kinds == ["сеть"] * 24 and len(calls) == 24, str(kinds))
         sk3 = Seeker(Stream(TINY), Path(tmp), allow_net=True)
+        hush(sk3)
         sk3.articles = S.MAX_ARTICLES                              # потолок сети достигнут
         sk3.code_files = [Path(tmp) / "a.py"]
         sk3.code_list = lambda: []
         (Path(tmp) / "a.py").write_text("x = 1\n", encoding="utf-8")
-        idle = [sk3._portion() for _ in range(S.CODE_EVERY - 1)]
-        got = sk3._portion()                                      # восьмое обращение — код
-        ok("потолок сети не мешает коду: семь обращений — None (сеть ждёт), восьмое — код",
-           all(g is None for g in idle) and got is not None and got[2] and sk3.full(), "" if got is None else got[0].splitlines()[0])
+        got = sk3._portion()                                       # сеть молчит — кормит код
+        ok("потолок сети не мешает коду: первая же порция — код", got is not None and got[2] and sk3.full(),
+           "" if got is None else got[0].splitlines()[0])
         ok("код вошёл в очередь потока", len(sk3.ready) == 0, "")  # очередь наполняет _loop, а не _portion
 
 
