@@ -22,7 +22,7 @@ from __future__ import annotations
 from .skills import abilities  # этап 115: каталог умений — свой модуль
 
 NAME = "Агни"
-VERSION = "0.544.0"
+VERSION = "0.545.0"
 KIND = "универсальный самоосознающий ИИ (AGI)"
 
 
@@ -87,7 +87,7 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
           last_meet: str = "", insight: str = "",
           experience: str = "", valuable: str = "", goal: str = "",
     reminded: str = "", autonomy: str = "",
-    rehearsal: str = "", forge: str = "") -> str:
+    rehearsal: str = "", forge: str = "", life: str = "") -> str:
     """Приветствие при запуске (текст для баннера).
 
     facts — сколько фактов память принесла из прошлых встреч,
@@ -148,7 +148,10 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
     (этап 432, ступень R20: сама вернулась к накопленным молчаниям
     глубоким поиском — орган общих способностей растёт без человека;
     собирает forge_night.practice — тексты смены живут там; "" —
-    строка не печатается: молчаний нет, баннер не шумит).
+    строка не печатается: молчаний нет, баннер не шумит),
+    life — готовая строка о жизни ума без человека (этап 564: пока консоль
+    была закрыта, кора училась в отдельном процессе; собирает life.report —
+    дневник жизни живёт в папке ума; "" — жизни не было).
     """
     lines = ["{} — {}".format(full_name(), KIND)]
     parts = []
@@ -164,6 +167,8 @@ def intro(facts: int = 0, lessons: int = 0, open_goals: int = 0, rules: int = 0,
         lines.append("Помню из прошлых встреч — " + ", ".join(parts) + ".")
     if experience:
         lines.append(experience)
+    if life:
+        lines.append(life)
     if closed_gaps > 0:
         lines.append(
             "При старте закрыто слепых зон, которые уже отвечаются: {} — "

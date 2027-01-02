@@ -38,7 +38,7 @@ def run_program(stdin_text: str):
     сквозные проверки (tools/e2e.py) и проверка интерфейса: программа
     запускается по-настоящему, как это делает пользователь.
     """
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", AGI_STREAM_TINY="1", AGI_PRACTICE="0")   # сессия 301: сквозные запуски не играют серию миров (−3 с на запуск)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", AGI_STREAM_TINY="1", AGI_PRACTICE="0", AGI_LIFE="0")   # сессия 301: сквозные запуски не играют серию миров (−3 с на запуск); этап 564 — не порождают процесс жизни
     return subprocess.run(
         [sys.executable, "-m", "agi"],
         input=stdin_text,

@@ -6,10 +6,12 @@
 старого ума: копит собственный опыт, переживает перезапуск и показывает себя
 командой «ум». Любая его ошибка гасится здесь — диалог продолжается.
 
-Кирпичики: make(ram) -> Mind (новорождённый или прочитанный с диска);
+Кирпичики: make(ram) -> (ум, строка баннера о прошлой жизни; новорождённый или прочитанный
+с диска — прежде консоль забирает папку у процесса жизни, этап 564);
+live_on(state) -> True, если после прощания ум передан процессу жизни (этап 564);
 hear(text, state) — реплика человека; lesson(reply, state) — ответ учителя;
 file(text, state) — текст файла опыта; sleep(state) — шаг сна и ленивая запись;
-farewell(state) — запись при прощании; cmd_mind(args, state) -> ответ команды;
+farewell(state) — запись при прощании и снятие замка консоли; cmd_mind(args, state) -> ответ команды;
 picture(picture, name, state) — картинка файла опыта (этап 533); first(text,
 teacher, kind, state) -> ответ к показу — голос ума первым (этап 534); lesson_of(reply,
 state) — урок ума после показа; deep_resume(state)/deep_pause(state) — нить фонового
@@ -17,8 +19,10 @@ state) — урок ума после показа; deep_resume(state)/deep_paus
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from ..system import paths
-from . import choice, deepsleep, text as mind_text
+from . import choice, deepsleep, life, text as mind_text
 from .mind import AGENT, BULK_MIN, FILE, USER, Mind
 
 SAVE_EVERY = 400      # сколько фраз между ленивыми записями на диск
@@ -29,12 +33,26 @@ FILE_DEEP = 1.0       # секунд учёбы глубины сразу пос
 MATERIAL_BACKLOG = 200_000  # предметов глубины, ждущих учёба; выше — очередь искателя не забирается
 
 
-def make(ram: bool) -> Mind:
-    """Создать ум: проверки (ram=True) — только ОЗУ, живая программа — data/ум."""
-    mind = Mind(None if ram else str(paths.data_dir() / "ум"))
+def make(ram: bool):
+    """Создать ум: проверки (ram=True) — только ОЗУ, живая программа — data/ум. Живая программа
+    прежде забирает папку у процесса жизни (этап 564: просьба остановиться, замок консоли) и
+    читает дневник прошлой жизни. -> (ум, строка баннера о прошлой жизни: "" — жизни не было).
+    mind.owned — консоль владеет папкой; False — открыта другая копия программы (ум такой
+    копии замка не ставит, папку жизни не передаёт)."""
+    folder = None if ram else str(paths.data_dir() / "ум")
+    note = ""
+    owned = True
+    if folder is not None and life.enabled():
+        if life.take_over(folder):
+            note = life.report(folder)
+            owned = life.claim(folder, life.CONSOLE)
+        else:
+            owned = False
+    mind = Mind(folder)
+    mind.owned = owned
     if not ram:
         mind.load()
-    return mind
+    return mind, note
 
 
 def _last(text: str, state) -> None:
@@ -208,7 +226,8 @@ def deep_pause(state) -> None:
 
 
 def farewell(state) -> None:
-    """Прощание: остановить нить фонового сна, затем записать ум, если он учился."""
+    """Прощание: остановить нить фонового сна, затем записать ум, если он учился, и снять
+    замок консоли (этап 564: папка свободна для процесса жизни)."""
     try:
         sleeper = getattr(state, "mind_sleeper", None)
         if sleeper is not None:
@@ -217,6 +236,17 @@ def farewell(state) -> None:
             state.mind.save()
     except Exception:  # noqa: BLE001
         pass
+    if getattr(state.mind, "owned", False) and state.mind.folder is not None:
+        life.release(state.mind.folder)
+
+
+def live_on(state) -> bool:
+    """Прощание (этап 564): передать ум процессу жизни — он живёт и учится без человека, пока
+    консоль закрыта. -> True, если процесс жизни порождён (папка консоли, жизнь разрешена)."""
+    folder = state.mind.folder
+    if folder is None or not getattr(state.mind, "owned", False) or not life.enabled():
+        return False
+    return life.spawn(Path(__file__).resolve().parents[2], folder) is not None
 
 
 def cmd_mind(args: str, state) -> str:

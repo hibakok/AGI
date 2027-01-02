@@ -229,9 +229,11 @@ class Seeker:
         return self.own_chars
 
     # --- сеть --------------------------------------------------------------
-    def start(self) -> None:
-        """Запустить нить добычи (один раз; без сети — молча)."""
-        if not self.allow_net or self._thread is not None:
+    def start(self, force: bool = False) -> None:
+        """Запустить нить добычи (один раз; без сети — молча, если не force: жизнь ума без
+        человека, этап 564, запускает нить и офлайн — код и документация локальны, сети не требуют;
+        сама нить без сети к сети не ходит)."""
+        if (not self.allow_net and not force) or self._thread is not None:
             return
         self._thread = threading.Thread(target=self._loop, name="искатель-опыта", daemon=True)
         self._thread.start()
