@@ -2,80 +2,69 @@
 """ГЛУБОКИЙ ВЗГЛЯД УМА: трансформер «Башня» — орган ума (этап 538; куски и повтор — этап 551;
 граница в куске и сборка слова — этап 555).
 
-Зачем: счёт (associate.py) помнит виденное точно, векторы (embed.py) переносят
-опыт на похожие формы — но ни тот, ни другой не связывают слово с далёким словом
-окна и не составляют смысл фразы из отношений её слов. Это умеет только
-глубокая нейронная модель: Башня (agi/stream/transformer) — стек блоков
-«внимание + смесь» на машинном коде, который программа порождает сама.
+Зачем: счёт (associate.py) помнит виденное точно, векторы (embed.py) переносят опыт на
+похожие формы — но ни тот, ни другой не связывают слово с далёким словом окна и не
+составляют смысл фразы из отношений её слов. Это умеет глубокая нейронная модель:
+Башня (agi/stream/transformer) — стек блоков «внимание + смесь» на машинном коде,
+который программа порождает сама. Ни одного рукописного знания: орган знает, как
+предсказывать, а не что именно.
 
-Устройство (этап 551): у Башни СВОЙ словарь строк — компактный, отдельный от
-номеров предметов ума. Предмет звучит для Башни так, как его произносит
-speller.py: слово — куски BPE («b:▁вор», «b:она»), знак конца, кусочек картинки,
-ход — сам предмет. Поэтому словарь Башни — тысячи строк (каждая слышится часто),
-а опыт одной формы слова помогает всем формам того же корня. Раньше Башня
-слышала целые слова: словарь в десятки тысяч строк, шаг в 2,5 раза дороже,
-невиданная форма — пустая строка.
+Словарь (этап 551): у Башни СВОЙ словарь строк. Предмет звучит так, как его произносит
+speller.py: слово — куски BPE («b:▁вор», «b:она»; слияния выучены из услышанного),
+знак конца, кусочек картинки, ход — сам предмет. Поэтому словарь — тысячи строк (каждая
+слышится часто), а опыт одной формы слова помогает всем формам корня.
 
-Повтор: услышанное копится в кольце (ring, до RING_CAP строк); во сне (learn)
-Башня сначала учится на новом (buf), затем перечитывает кольцо REPLAY_EPOCHS
-раз — прежний поток видел каждую строку ровно один раз. Смещения выхода при
-рождении — логарифмы частот строк. Ни одного рукописного знания: орган знает,
-как предсказывать, а не что именно.
+Повтор: услышанное копится в кольце (ring, до RING_CAP строк); во сне (learn) Башня
+сначала учится на новом (buf), затем перечитывает кольцо REPLAY_EPOCHS раз. Смещения
+выхода при рождении — логарифмы частот строк.
 
 Роли и голос (этап 553): перед каждым предложением потока стоит знак роли — кто
-говорит (r:ч человек, r:а Агни, r:ф файл), поэтому Башня различает вопрос и
-ответ. speak порождает ответ после заземления (факты памяти, пары эпизодов) и
-знака Агни; lesson — школьная пара с фактами. roles=False — прежний поток без
-знаков (контроль замеров). Голосом распоряжается оборот (apprentice.mind_propose).
+говорит (r:ч человек, r:а Агни, r:ф файл), поэтому Башня различает вопрос и ответ.
+speak порождает ответ после заземления (факты памяти) и знака Агни; lesson — школьная
+пара с фактами; roles=False — поток без знаков (контроль замеров). Голосом распоряжается
+оборот (apprentice.mind_propose).
 
-Прогноз предмета (forecast): Башня предсказывает строки; кусок, открывающий
-слово, достраивается жадным продолжением до конца слова — СБОРКА СЛОВА (этап
-555; прежде первый кусок заменялся самым слышанным словом с таким началом, и
-редкие слова с общим началом схлопывались в одно частое). Граница слова живёт
-ВНУТРИ первого куска («▁во»), голой границы в потоке нет (subwords.attached).
+Прогноз предмета (forecast): Башня предсказывает строки; кусок, открывающий слово,
+достраивается лучом до конца слова — СБОРКА СЛОВА (этап 555): «ворона» и «вода» с общим
+началом остаются разными предметами. Граница слова живёт ВНУТРИ первого куска («▁во»).
 
-Потокобезопасность (этап 539): шаг учёбы, прогноз, перестройка и запись идут
-под замком; слух (push) замок тоже берёт — произношение и словарь строк общие.
+Потокобезопасность (этап 539): шаг учёбы, прогноз, перестройка и запись идут под замком;
+слух (push) замок тоже берёт — произношение и словарь строк общие.
 
-Кирпичики: Deep(lex, cfg, pieces=True, roles=True); push(item) — предмет в кольцо, буфер учёбы и контекст;
-note(item) — только в контекст; tail(n) -> последние n предметов; forecast(ctx, top)
--> [(предмет, вероятность)]; learn(budget) -> число шагов; done() -> учить нечего;
-role(name) — знак роли в поток; lesson(ground, вопрос, ответ) — школьная пара с фактами;
-speak(ground) -> (слова, вероятности, был ли конец) — голос; ready() — разгон шага пройден;
-to_bytes()/load_bytes() — сохранение (формат DP3; heard — с этапа 559;
-глубина рождается заново с новым произношением слов).
+Кирпичики: Deep(lex, cfg, pieces=True, roles=True); push(item) — предмет в кольцо, буфер
+учебы и контекст; note(item) — только в контекст; tail(n) -> последние n предметов;
+forecast(ctx, top) -> [(предмет, вероятность)]; learn(budget) -> число шагов; done() ->
+учить нечего; role(name) — знак роли в поток; lesson(ground, вопрос, ответ) — школьная
+пара; speak(ground) -> (слова, вероятности, был ли конец) — голос; ready() — разгон шага
+пройден; to_bytes()/load_bytes() — сохранение (deepstore.py, формат DP3).
 """
 from __future__ import annotations
 
-import json
 import math
 import threading
 import time
 from array import array
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from ..stream.transformer import store as tower_store
 from ..stream.transformer.config import TOWER_LIVE, TowerConfig
 from ..stream.transformer.model import Tower
 from . import text as mind_text
 from ..stream.subwords import MARK
 from .speller import NAME, Speller
 
-ROWS0 = 1024           # строк Башни при рождении
-MARGIN = 512           # запас пустых строк сверх словаря при перестройке
 DEEP_SHARE = 0.5       # доля бюджета сна на учёбу глубины (остальное — повторение эпизодов векторами)
 RING_CAP = 1_000_000   # сколько строк повтора живёт в кольце (8 МБ); старейшие уходят
 REPLAY_EPOCHS = 2      # сколько раз перечитать кольцо после порции нового
 PIECES_MAX = 8          # потолок кусков в собираемом слове прогноза (этап 555)
 ASSEMBLE_BEAM = 4       # ширина луча сборки слова (сколько начал слова достраиваются одновременно)
 ASSEMBLE_BRANCH = 2     # продолжений куска в луче (два лучших куска середины слова)
-MAGIC = b"DP3"
 from .deepvoice import Voice, top_rows as _top
 from .deeppool import LIVE_CAP, Pooled
 from .deepgrow import GrownCortex
+from .deepstore import MAGIC, MARGIN, ROWS0, DeepStore
 from .roles import AGENT_ROLE, END, FILE_ROLE, ROLES, SPEAK_ROWS, USER_ROLE   # noqa: F401 — знаки ролей и конца (roles.py)
 
-class Deep(Voice, Pooled, GrownCortex):     # этап 559: рост коры в эксперты — deepgrow.py
+class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост коры в эксперты — deepgrow.py; диск — deepstore.py
     """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором (примесь Pooled —
     круги работников сна, этап 554: deeppool.py)."""
 
@@ -386,7 +375,7 @@ class Deep(Voice, Pooled, GrownCortex):     # этап 559: рост коры в
             for row in rows:                  # учёба и повтор — да, контекст живого диалога — нет
                 self.buf.append(row)
                 self.ring.append(row)
-            self.heard += len(rows)
+                self.heard += 1
             del self.ring[:-RING_CAP]
             self._grant = -1
         return len(rows)
@@ -437,64 +426,3 @@ class Deep(Voice, Pooled, GrownCortex):     # этап 559: рост коры в
         """Учить нечего: нового нет и круги повтора исчерпаны (нить фонового сна засыпает)."""
         with self.lock:
             return len(self.buf) < self.cfg.ctx + 1 and (len(self.ring) < self.cfg.ctx + 1 or self._grant == 0)
-
-    # --- диск -------------------------------------------------------------------
-
-    def to_bytes(self) -> bytes:
-        """Словарь строк, произношение, Башня, кольцо и буфер — в байты (формат DP3; heard — с этапа 559)."""
-        with self.lock:
-            tower = tower_store.dumps(self.engine()) if self.tower is not None else b""
-            head = json.dumps({"names": self.names, "speller": self.speller.to_json(), "heard": self.heard,
-                               "buf": len(self.buf), "cursor": self._cursor},
-                              ensure_ascii=False).encode("utf-8")
-            counts = array("I", (self.counts.get(i, 0) for i in range(len(self.names)))).tobytes()
-        return b"".join([MAGIC, len(head).to_bytes(4, "little"), head, len(counts).to_bytes(4, "little"), counts,
-                         self.steps.to_bytes(4, "little"), self.replayed.to_bytes(4, "little"),
-                         len(tower).to_bytes(4, "little"), tower, self.ring.tobytes()])
-
-    def load_bytes(self, data: bytes) -> bool:
-        """Прочитать DP3; чужой формат — False, глубина новорождённая."""
-        try:
-            if data[:3] != MAGIC:
-                return False
-            pos = 3
-            (n,) = int.from_bytes(data[pos:pos + 4], "little"),
-            pos += 4
-            head = json.loads(data[pos:pos + n].decode("utf-8"))
-            pos += n
-            (n,) = int.from_bytes(data[pos:pos + 4], "little"),
-            pos += 4
-            counts = array("I")
-            counts.frombytes(data[pos:pos + n])
-            pos += n
-            self.steps = int.from_bytes(data[pos:pos + 4], "little")
-            self.replayed = int.from_bytes(data[pos + 4:pos + 8], "little")
-            pos += 8
-            (n,) = int.from_bytes(data[pos:pos + 4], "little"),
-            pos += 4
-            tower = data[pos:pos + n]
-            pos += n
-            ring = array("q")
-            ring.frombytes(data[pos:])
-        except (ValueError, IndexError, KeyError, TypeError):
-            return False
-        self.names = [str(x) for x in head["names"]]
-        self.heard = int(head.get("heard", 0))                  # этап 559: счётчик услышанного переживает перезапуск
-        self._rows = {name: i for i, name in enumerate(self.names)}
-        self.counts = {i: int(c) for i, c in enumerate(counts) if c}
-        self.speller = Speller.from_json(head["speller"])
-        self._mid = {i for i, name in enumerate(self.names)
-                     if name.startswith(NAME) and not name[len(NAME):].startswith(MARK)}
-        self._cursor = int(head.get("cursor", 0))
-        self._grant = -1
-        self.ring = ring
-        self.buf = array("q", ring[-int(head.get("buf", 0)):] if head.get("buf", 0) else [])
-        self.recent = array("q", ring[-self.cfg.ctx:])
-        self.last = []
-        if tower:
-            self.tower = tower_store.loads(tower)
-            self.rows, self.cfg = self.tower.rows, self.tower.cfg
-        else:
-            self.tower = None
-            self.rows = max(ROWS0, (len(self.names) + MARGIN + 3) & ~3)
-        return True
