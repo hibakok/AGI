@@ -11,14 +11,15 @@ answer_with_options(items) -> ((ответ, уверенность, причин
 """
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from . import text
 from .mixer import blend
-from .policy import ANALOG, EPISODE, JUDGE, LINK, MEANING, MEMORY, ORDER, Candidate
+from .policy import ANALOG, EPISODE, JUDGE, LINK, MEANING, MEMORY, ORDER, READ, Candidate
 from .structure import PIC_KINDS
 
 MEANING_MIN_STEP = 64    # векторы говорят в ответе только после стольких шагов учёбы
+READ_REASON = "прочитано"   # причина ответа из памяти чтения (этап 563)
 MIN_COVERAGE = 0.5       # ниже этой доли запроса эпизод не считается вспомненным
 MIN_LEAD = 1.5           # редкий предмет должен вести у второго с таким запасом
 MIN_ITEM = 0.4           # и весить не меньше этого
@@ -47,6 +48,9 @@ class Options:
             judged = self._by_judgement(asked)
             if judged:
                 out.append(judged + (JUDGE,))
+        read = self._read(asked)                  # этап 563: прочитанное по теме вопроса — целое предложение
+        if read:                                  # информативнее слова-связи, поэтому раньше связей и аналогий
+            out.append(read + (READ,))
         out.extend(self._structure_candidates(asked))
         if ranked:
             found = self._from_episodes(ranked, cue, text.join(items))
@@ -81,6 +85,17 @@ class Options:
             self.link_answers += 1
         elif source == ANALOG:
             self.analogies += 1
+        elif source == READ:
+            self.read_answers += 1
+
+    def _read(self, asked: List[int]) -> Optional[Tuple[str, float, str]]:
+        """Ответ чтением (этап 563): предложение прочитанного с наибольшей долей редких
+        предметов вопроса (или ответ на него, если найден вопрос чужого диалога)."""
+        pairs = [(i, self.lex.name(i)) for i in asked if self._is_word(i)]
+        found = self.reading.answer(self.reading.items(pairs))
+        if not found:
+            return None
+        return found[0], min(1.0, found[1]), READ_REASON
 
     @staticmethod
     def _unique(candidates: List[Candidate]) -> List[Candidate]:

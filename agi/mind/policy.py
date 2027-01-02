@@ -24,8 +24,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from . import text
 
 Candidate = Tuple[str, float, str, str]
-MEMORY, JUDGE, LINK, ANALOG, EPISODE, ORDER, MEANING = (
-    "memory", "judge", "link", "analogy", "episode", "order", "meaning")
+MEMORY, JUDGE, LINK, ANALOG, EPISODE, READ, ORDER, MEANING = (
+    "memory", "judge", "link", "analogy", "episode", "read", "order", "meaning")
 MIN_VALUE = 0.35       # ниже — молчать; после одной неудачи точная пара даёт около 0,19
 EXPLORE = 0.05         # вес исследования: новый способ получает около 0,53, не больше
 PAIR_CAP = 4000        # потолок памяти точных пар; старейшая вытесняется

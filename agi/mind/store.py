@@ -61,6 +61,10 @@ def save(mind, folder: Optional[str]) -> None:
     _json(path / "episodes.json", mind.episodes.to_json())
     _write(path / "meaning.txt", "\n".join(mind.meaning.to_lines()))
     _write(path / "structure.txt", "\n".join(mind.structure.to_lines()))
+    _write(path / "reading.txt", "\n".join(mind.reading.to_lines()))            # этап 563: память чтения
+    if getattr(mind, "_reading_saved", -1) != len(mind.reading.texts):         # указатель тяжёлый — пишем, когда чтение росло
+        _write_bytes(path / "reading.idx", mind.reading.to_index_bytes())
+        mind._reading_saved = len(mind.reading.texts)
     _write_bytes(path / "embed.bin", mind.embed.to_bytes())
     _json(path / "policy.json", mind.policy.to_json())
     if mind.deep.tower is not None:
@@ -83,6 +87,12 @@ def load(mind, folder: Optional[str]) -> bool:
         structure_file = path / "structure.txt"
         if structure_file.exists():
             mind.structure.load_lines(structure_file.read_text(encoding="utf-8").splitlines())
+        reading_text = path / "reading.txt"              # этап 563: нет файлов — чтение пустое
+        if reading_text.exists():
+            mind.reading.load_lines(reading_text.read_text(encoding="utf-8").split("\n"))
+        reading_index = path / "reading.idx"
+        if reading_index.exists():
+            mind.reading.load_index_bytes(reading_index.read_bytes())
         policy_file = path / "policy.json"                 # этап 545: нет файла — политика без исходов
         if policy_file.exists():
             mind.policy.load_json(json.loads(policy_file.read_text(encoding="utf-8")))

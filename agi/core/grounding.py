@@ -15,11 +15,12 @@
 обучаемой модели.
 
 Кирпичики:
-- Grounding(memory, episodes) — индекс «ключ основы -> строки знаний»;
-  перестраивается сам, когда память меняется (версия) или эпизодов стало больше;
-- Grounding.lines(phrase) -> [(вид, текст, ответ)] — до LINES строк: факты
-  памяти (вид «факт») и пары «вопрос -> ответ» эпизодов ума (вид «пара»), по
-  убыванию числа слов фразы в строке;
+- Grounding(memory, episodes, vocab, mind) — индекс «ключ основы -> строки знаний»;
+  перестраивается сам, когда память меняется (версия) или эпизодов стало больше; строки
+  чтения (этап 563, mind.reading) не индексируются — ищутся по теме фразы при каждом запросе;
+- Grounding.lines(phrase) -> [(вид, текст, ответ)] — до LINES строк: прочитанные
+  предложения по теме (вид «прочитано», ближе всех к фразе), факты памяти (вид «факт»)
+  и пары «вопрос -> ответ» эпизодов ума (вид «пара»), по убыванию числа слов фразы в строке;
 - context(phrase, state, limit) -> номера токенов — заземление не длиннее
   TOKENS токенов, затем память разговора и фраза (talkmem.context).
 
@@ -40,7 +41,7 @@ TOKENS = 48       # и не длиннее этого числа токенов 
 CHARS = 160       # строка длиннее обрезается по слову
 MIN_WORD = 3      # короче — не тема (предлоги, союзы)
 COMMON_TOP = 200     # слово из TOP частых слов опыта — служебное, темой не бывает (словарь потока)
-FACT, PAIR = "факт", "пара"
+FACT, PAIR, READ = "факт", "пара", "прочитано"
 USER = "пользователь"   # роль фраз человека в эпизодах ума (agi/mind/hmind.USER)
 
 Entry = Tuple[int, str, str, str]   # (номер порядка, вид, текст, ответ)
@@ -67,10 +68,11 @@ def _cut(text_in: str) -> str:
 class Grounding:
     """Индекс знаний программы по основам слов — заземление фразы."""
 
-    def __init__(self, memory, episodes, vocab=None) -> None:
+    def __init__(self, memory, episodes, vocab=None, mind=None) -> None:
         self.memory = memory
         self.episodes = episodes
         self.vocab = vocab          # словарь потока: частые слова узнаются из опыта (frequency), без словаря
+        self.mind = mind            # ум с органом чтения (этап 563); None — прочитанного в заземлении нет
         self._index: Dict[str, List[Entry]] = {}
         self._entries: List[Entry] = []
         self._version = -1
@@ -126,7 +128,18 @@ class Grounding:
         if votes:
             self.hits += 1
         top = sorted(votes.items(), key=lambda item: (-item[1], -item[0]))[:LINES]
-        return [self._entries[number] for number, _count in top]
+        return self._read(words) + [self._entries[number] for number, _count in top][:LINES]
+
+    def _read(self, words: List[str]) -> List[Entry]:
+        """Прочитанные предложения по теме фразы (этап 563): орган чтения сам отбрасывает частые
+        и вопросные слова; строки идут первыми — в заземлении они окажутся ближе всех к фразе."""
+        reading = getattr(self.mind, "reading", None)
+        if reading is None or not len(reading):
+            return []
+        lex = self.mind.lex
+        cue = reading.items([(lex.id("w:" + word), "w:" + word) for word in words])
+        found = reading.find(cue, LINES)
+        return [(number, READ, _cut(reading.texts[row]), "") for number, (_coverage, row) in enumerate(found)]
 
 
     def _topics(self, words: List[str]) -> List[str]:
@@ -173,7 +186,8 @@ def grounding(state) -> Grounding:
     key = id(state)
     found = _GROUNDINGS.get(key)
     if found is None:
-        found = Grounding(memory, episodes, getattr(getattr(state, "stream", None), "vocab", None))
+        found = Grounding(memory, episodes, getattr(getattr(state, "stream", None), "vocab", None),
+                          getattr(state, "mind", None))
         _GROUNDINGS[key] = found
         if len(_GROUNDINGS) > 64:
             _GROUNDINGS.pop(next(iter(_GROUNDINGS)))
@@ -217,7 +231,7 @@ def ids(phrase: str, state) -> List[int]:
     ground: List[int] = []
     facts: List[str] = []
     for _number, kind, text_in, answer in reversed(lines(phrase, state)):   # свежие — ближе к фразе
-        if kind == FACT:
+        if kind in (FACT, READ):                 # этап 563: прочитанное звучит файлом опыта, как факты
             facts.append(text_in)
             continue
         part = _pair_ids(vocab, text_in, answer)
@@ -265,7 +279,9 @@ def pairs(phrase: str, state, facts_only: bool = False) -> List[Tuple[str, str]]
     out: List[Tuple[str, str]] = []
     if not facts_only:
         for _number, kind, text_in, answer in reversed(lines(phrase, state)):
-            if kind != FACT:
+            if kind == READ:                     # этап 563: прочитанное — файлом опыта, парой не станет
+                out.append((FILE_ROLE, text_in))
+            elif kind != FACT:
                 out.append((USER_ROLE, text_in))
                 out.append((AGENT_ROLE, answer))
     fact = fact_text(phrase, state)

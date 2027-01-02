@@ -43,6 +43,7 @@ from .gate import Gate
 from .mixer import Mixer, blend
 from .options import MEANING_MIN_STEP, Options
 from .policy import Policy
+from .reading import Reading
 from .structure import PIC_KINDS, Structure
 
 AGENT = "агни"
@@ -66,6 +67,7 @@ class Mind(Options, Judging):
         self.mixer = Mixer()
         self.policy = Policy()
         self.structure = Structure(self.lex)
+        self.reading = Reading(self.lex)   # этап 563: чтение — прочитанное становится знанием
         self.deep = Deep(self.lex)   # этап 538: глубина — Башня на потоке предметов; этап 551: куски и повтор
         self.gate = Gate(self.deep.cfg.d)   # этап 556: вентиль «глубина или счёт» по скрытому состоянию коры
         self.holo = Holo(self.lex)       # этап 543: голограммы утверждений, мягкие коды слов, слова пробела
@@ -91,6 +93,9 @@ class Mind(Options, Judging):
         self.self_questions = 0  # вопросов во сне (этап 548)
         self.self_misses = 0     # из них ответ не вспомнился до повторения
         self.link_answers = 0      # сколько раз ответили связи (этап 532)
+        self.read_answers = 0      # сколько раз ответил путь «прочитано» (этап 563)
+        self._read_ids: List[int] = []      # предметы предложения громоздкого текста (этап 563)
+        self._read_names: List[str] = []
         self.analogies = 0        # сколько раз ответила аналогия
         self.pictures = 0         # сколько картинок ум увидел (этап 533)
         self.spoken = 0            # сколько раз ум ответил в обороте раньше учителя (этап 534)
@@ -179,6 +184,7 @@ class Mind(Options, Judging):
                 self.assoc.learn(self.history, number, soft)
                 self._push(number, kind)
                 self.deep.push(number)
+                self._read_line(number, kind, role)   # этап 563: предложение — в память чтения
                 self.tokens += 1
                 opened = kind != "e"
                 continue
@@ -205,6 +211,7 @@ class Mind(Options, Judging):
                 opened = False
         if self.pending:
             self._close(role)
+        self._read_line(-1, "e", role)            # этап 563: последнее предложение текста — в чтение
         self._remember = True
         mean = sum(heard) / len(heard) if heard else 0.0
         if heard:
@@ -236,10 +243,16 @@ class Mind(Options, Judging):
                 if any(self.lex.name(i) == "e:?" for i in self.episodes.rows[link][0]):   # этап 543: скольким вопросам отвечает этот текст
                     reply_text = text.join(self.pending_text)
                     self.fanin[reply_text] = self.fanin.get(reply_text, 0) + 1
+                    self.reading.note_pair([(i, self.lex.name(i)) for i in self.episodes.rows[link][0]],
+                                           list(zip(ids, self.pending_text)))   # этап 563: исчезнувшее между вопросом и ответом — вопросное слово
             self.episodes.add(ids, role, text.join(self.pending_text), link, self._mean_bits(), tuple(indexed))
             self.last_row = row
             self.last_role = role
         question = "e:?" in {self.lex.name(i) for i in ids}
+        if role == FILE:                                                     # этап 563: файл читается порциями ниже порога bulk —
+            self.reading.add(list(zip(ids, self.pending_text)), role, text.join(self.pending_text))   # его предложения (и вопросы) всё равно становятся чтением
+        elif question:
+            self.reading.note_ask([(i, self.lex.name(i)) for i in ids])   # этап 563: живой вопрос — вопросные слова из опыта
         if not question:                                   # вопрос — запрос, не свидетельство
             self.structure.learn(ids)                       # этап 532: связи слов фразы — состав смысла
         lesson = role == USER or self._last_asked        # этап 543: факт — фраза человека или ответ учителя на вопрос; подтверждение утверждения фактом не является
@@ -248,6 +261,18 @@ class Mind(Options, Judging):
         self._last_asked = question and role == USER
         self.phrases += 1
         self.pending, self.pending_text, self.pending_bits = [], [], []
+
+    def _read_line(self, number: int, kind: str, role: str) -> None:
+        """Громоздкий текст — в память чтения (этап 563): копить предметы предложения; знак
+        конца (number < 0 — конец текста) закрывает его строкой чтения."""
+        if number >= 0:
+            self._read_ids.append(number)
+            self._read_names.append(self.lex.name(number))
+        if kind != "e":
+            return
+        if self._read_ids:
+            self.reading.add(list(zip(self._read_ids, self._read_names)), role, text.join(self._read_names))
+        self._read_ids, self._read_names = [], []
 
     # --- ответ ------------------------------------------------------------
 
@@ -337,6 +362,7 @@ class Mind(Options, Judging):
                 "векторы": self.embed.step, "вес векторов": round(self.mixer.share()[1], 2),
                 "точность счёта": self._rate(0), "точность векторов": self._rate(1),
                 "связей": self.structure.pairs, "ответы связями": self.link_answers,
+                "прочитано": len(self.reading), "ответы чтением": self.read_answers,
                 "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
