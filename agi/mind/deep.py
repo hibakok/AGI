@@ -58,13 +58,14 @@ REPLAY_EPOCHS = 2      # сколько раз перечитать кольцо
 PIECES_MAX = 8          # потолок кусков в собираемом слове прогноза (этап 555)
 ASSEMBLE_BEAM = 4       # ширина луча сборки слова (сколько начал слова достраиваются одновременно)
 ASSEMBLE_BRANCH = 2     # продолжений куска в луче (два лучших куска середины слова)
+WIDE_CTX = 64           # окно от стольких строк держит запас на путь луча и ходит по кэшу ключей (этап 566)
 from .deepvoice import Voice, top_rows as _top
 from .deeppool import LIVE_CAP, Pooled
 from .deepgrow import GrownCortex
 from .deepstore import MAGIC, MARGIN, ROWS0, DeepStore
 from .roles import AGENT_ROLE, END, FILE_ROLE, ROLES, SPEAK_ROWS, USER_ROLE   # noqa: F401 — знаки ролей и конца (roles.py)
 
-class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост коры в эксперты — deepgrow.py; диск — deepstore.py
+class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559/566: рост коры по опыту (ширина, эксперты) — deepgrow.py; диск — deepstore.py
     """Третий взгляд ума: Башня со своим словарем строк, кусками слов и повтором (примесь Pooled —
     круги работников сна, этап 554: deeppool.py)."""
 
@@ -250,15 +251,40 @@ class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост 
             rows = self._rows_of(ctx, False)[-(self.cfg.ctx - 1):]
             return self._forecast_rows(rows, top)
 
+    def _after(self, base: array, path: List[int]) -> list:
+        """Распределение строк после базового контекста base и пути path — строк ПОСЛЕ base (этап 566):
+        пустой путь — полный ход по base (он заполняет кэш ключей); непустой — позиции пути поверх кэша,
+        каждый путь с базового контекста заново (кэш базовых позиций пути не трогают). Один ход на строку
+        вместо полного пересчёта окна (d512×8: 119 мс против 8,9 мс на позицию)."""
+        tower = self.engine()
+        if not path:
+            return tower.probs_last(base)
+        if len(base) + len(path) > self.cfg.ctx:            # путь за окном — полный ход со сдвигом, как прежде
+            return tower.probs_last(array("q", (list(base) + path)[-(self.cfg.ctx - 1):]))
+        start = len(base)                                # первая строка пути — позиция сразу за базовым контекстом
+        for at, row in enumerate(path):
+            each = tower.decode(row, start + at)
+        return each
+
+    def _room(self) -> int:
+        """Запас строк пути в базовом контексте (этап 566): широкое окно (от WIDE_CTX строк) отдаёт
+        пути кусков PIECES_MAX строк и ходит по кэшу; узкое (проверки, TINY) оставляет всё окно
+        контексту, а путь за окном идёт полным ходом со сдвигом, как прежде."""
+        return PIECES_MAX if self.cfg.ctx >= WIDE_CTX else 0
+
+    def _base(self, rows: List[int]) -> array:
+        """Базовый контекст прогноза: последние строки окна с запасом _room на куски собираемого слова."""
+        return array("q", rows[-(self.cfg.ctx - 1 - self._room()):])
+
     def _forecast_rows(self, rows: List[int], top: int) -> List[Tuple[int, float]]:
         if not rows:
             return []
-        engine = self.engine()
-        probs = engine.probs_last(array("q", rows))
-        self._hide(engine, len(rows))
+        base = self._base(rows)
+        probs = self._after(base, [])
+        self._hide(self.engine(), len(base))
         live = min(len(self.names), len(probs))
         ranked = [(r, p) for r, p in _top(probs[:live], top + len(ROLES)) if self.names[r] not in ROLES][:top]   # знак роли — не предмет
-        return self._assemble(rows, ranked, top)
+        return self._assemble(base, ranked, top)
 
     def _hide(self, engine, used: int) -> None:
         """Запомнить скрытое состояние коры последней позиции окна (норма перед выходом; XF — буфер Башни)."""
@@ -277,41 +303,43 @@ class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост 
             rows = self._rows_of(ctx, False)[-(self.cfg.ctx - 1):]
             if not rows:
                 return 0.0
-            engine = self.engine()
+            pieces = self._rows_of([item], False)
+            base = array("q", rows[-(self.cfg.ctx - 1 - min(len(pieces), self._room())):])   # запас на куски предмета — в широком окне
             p = 1.0
-            for row in self._rows_of([item], False):
-                each = engine.probs_last(array("q", rows[-(self.cfg.ctx - 1):]))   # окно Башни
-                self._hide(engine, min(len(rows), self.cfg.ctx - 1))
+            for at, row in enumerate(pieces):
+                each = self._after(base, pieces[:at])                 # ход ДО строки — из него строка читается (этап 566)
+                self._hide(self.engine(), min(len(base) + at, self.cfg.ctx - 1))
                 p *= max(float(each[row]), 1e-12)
-                rows.append(row)
             return p
 
-    def _assemble(self, ctx: List[int], ranked: List[Tuple[int, float]], top: int) -> List[Tuple[int, float]]:
+    def _assemble(self, base: array, ranked: List[Tuple[int, float]], top: int) -> List[Tuple[int, float]]:
         """Строки-кандидаты -> предметы (этап 555, СБОРКА СЛОВА ЛУЧОМ). Каждое начало слова (кусок с
         границей) достраивается по кусочкам середины: на шаге луч расширяется ASSEMBLE_BRANCH лучшими
         продолжениями, держит ASSEMBLE_BEAM вероятнейших; вероятность КОНЦА слова — масса строк, которыми
         слово не продолжается (следующее слово, знак, роль); вероятность слова — произведение кусков,
         помноженное на вероятность конца после них. Так слова с общим началом («ворона», «вода») оба
+        Распределения читаются по кэшу ключей (_after): базовый контекст — один полный ход, пути луча —
+        по одной позиции на строку (этап 566).
         попадают в прогноз. Прочая строка — сам предмет; обрывок без границы предметом не бывает."""
         words: Dict[int, float] = {}
-        beam: List[Tuple[List[int], List[str], float]] = []      # (строки контекста, куски слова, вероятность)
+        beam: List[Tuple[List[int], List[str], float]] = []      # (строки пути после базового контекста, куски слова, вероятность)
         for row, p in ranked:
             name = self.names[row]
             if not name.startswith(NAME):
                 item = self.lex.id(name)
                 words[item] = max(words.get(item, 0.0), p)
             elif name[len(NAME):].startswith(MARK):
-                beam.append((ctx + [row], [name], p))
+                beam.append(([row], [name], p))
         for _ in range(PIECES_MAX):
             grown: List[Tuple[List[int], List[str], float]] = []
-            for context, pieces, q in beam:
-                each = self.engine().probs_last(array("q", context[-(self.cfg.ctx - 1):]))   # окно Башни
+            for path, pieces, q in beam:
+                each = self._after(base, path)                     # распределение после пути — по кэшу ключей (этап 566)
                 live = min(len(self.names), len(each))
                 mids = sorted(((each[r], r) for r in self._mid if r < live), reverse=True)[:ASSEMBLE_BRANCH]
                 item = self.lex.id(self.speller.word(pieces))
                 words[item] = max(words.get(item, 0.0), q * (1.0 - sum(pm for pm, _r in mids)))
                 for pm, r in mids:
-                    grown.append((context + [r], pieces + [self.names[r]], q * pm))
+                    grown.append((path + [r], pieces + [self.names[r]], q * pm))
             if not grown:
                 break
             grown.sort(key=lambda cand: -cand[2])
@@ -414,7 +442,7 @@ class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост 
         done = 0
         while time.monotonic() < end and (limit is None or done < limit):
             with self.lock:
-                self._grow_experts()                              # этап 559: кора растёт в эксперты по опыту
+                self.grow()                                       # этап 559/566: кора растёт по опыту — ширина, затем эксперты
                 got = self._window(span)
                 if got is None:
                     break

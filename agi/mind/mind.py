@@ -147,8 +147,8 @@ class Mind(Options, Judging):
         h = self.embed.context(history, self._esoft(soft, history))
         vectors = self.embed.top_h(h, 1)
         depth = self.deep.forecast(self.deep.tail(self.deep.cfg.ctx), 1)    # этап 538: глубина смотрит на всё окно
-        if len(self.gate.v) != self.deep.cfg.d:       # глубину заменили (проверки, рост) — вентиль её ширины
-            self.gate = Gate(self.deep.cfg.d)
+        if len(self.gate.v) != self.deep.cfg.d:       # глубину заменили (рост, проверки): этап 566 — вентиль переносится копиями
+            self.gate = self.gate.grown(self.deep.cfg.d)
         p_count = self.assoc.probability(history, target, soft) if counted else 0.0   # этап 556: вентиль учится на том же состязании
         self.gate.learn(self.deep.hidden(), self.deep.probability(self.deep.tail(self.deep.cfg.ctx), target), p_count)
         self.mixer.judge(target, counted[0][0] if counted else None, vectors[0][0] if vectors else None,
@@ -370,7 +370,7 @@ class Mind(Options, Judging):
                 "ответы аналогией": self.analogies, "картинок": self.pictures, "сказал в обороте": self.spoken,
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
-                "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "слияний кусков": self.deep.speller.learned, "голосов башни ума": self.deep.spoken,
+                "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "кора ума": self.deep.shape(), "слияний кусков": self.deep.speller.learned, "голосов башни ума": self.deep.spoken,
                 "работников сна": self.deep.sleep_workers, "уроков чтения": self.school.lessons,
                 "голограмм": self.holo.live(), "оценок": self.judged,
                 "исходов ответа": self.policy.total, "перестановок политикой": self.policy.changed,

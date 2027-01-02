@@ -86,6 +86,7 @@ class PoolSleep:
         self.workers = workers
         self.per = max(1, towerpool.POOL_TOKENS // deep.cfg.ctx)   # окон на работника за круг
         self.rows = deep.rows
+        self.tower = deep.tower                    # этап 566: кора, под которую созданы работники
         self.pool = towerpool.TowerPool(deep.rows, deep.cfg, workers)
         self.errors: List[str] = []
         self.lost: List[str] = []        # погибшие работники (круг доучивается живыми; пул пересоздаётся при следующем разрешении)
@@ -107,8 +108,9 @@ class PoolSleep:
         return self.pool.live()
 
     def stale(self) -> bool:
-        """Башня перестроена (иной размер строк) — работники прежнего размера не подходят."""
-        return self.deep.tower is None or self.deep.rows != self.rows
+        """Башня перестроена, ВЫРОСЛА (этап 566: иной объект коры) или иной размер строк — работники
+        прежней коры не подходят."""
+        return self.deep.tower is None or self.deep.tower is not self.tower or self.deep.rows != self.rows
 
     # ---- круг ----
 

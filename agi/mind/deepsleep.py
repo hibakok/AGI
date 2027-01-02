@@ -23,6 +23,10 @@ pause() снимает разрешение и ждёт свободной ни�
 останавливается до нового разрешения. Шаги идут под замком глубины (deep.lock),
 поэтому главная нить между шагами спрашивает прогноз без помех.
 
+Рост коры (этап 566): перед каждым шагом нить спрашивает, пора ли коре расти (deep.ripe), и видит
+перестроенную кору (PoolSleep.stale): круг работников в полёте собирается и закрывается, кора
+перестраивается с сохранением выученного (deepgrow.py), работники рождаются под новый размер.
+
 Кирпичики: Sleeper(deep, workers=None); resume(); pause(); stop(); steps — сколько шагов
 учтено (своих и усреднённых из кругов); alive() — нить жива; error — текст последней аварии
 или None; workers — сколькими работниками спит (0–1 — одна нить). Этап 551: нить
@@ -58,6 +62,7 @@ class Sleeper:
         self._stop = threading.Event()
         self._idle = threading.Event()      # установлено — шага в полёте нет
         self._idle.set()
+        self._no_grow = False          # этап 566: рост коры не удался — больше не пробовать до нового разрешения
 
     def alive(self) -> bool:
         """Нить создана и не завершена."""
@@ -67,6 +72,7 @@ class Sleeper:
         """Разрешить учёбу; нить и работники рождаются при вызове (из главной нити)."""
         if self._stop.is_set():
             return
+        self._no_grow = False
         if self._thread is None:
             self._thread = threading.Thread(target=self._loop, name="нить-глубины", daemon=True)
             self._thread.start()
@@ -126,6 +132,20 @@ class Sleeper:
         if pool is not None:
             pool.close()
 
+    def _grow(self) -> None:
+        """Рост коры (этап 566): работники закрыты (круг в полёте собран с потолком — его среднее в прежнюю
+        кору), кора перестроена с сохранением выученного (deep.grow), работники — новые, под её размер;
+        перестроенную слухом кору работники тоже видят (PoolSleep.stale). Авария роста (например, не хватило
+        памяти на выросшую кору) не рвёт сон: кора остаётся прежней, причина — в error, рост больше не
+        пробуют до нового разрешения (чтобы не крутить неудачу в горячем цикле)."""
+        self._drop_pool()
+        try:
+            self.deep.grow()
+        except Exception as error:  # noqa: BLE001 — рост не удался: сон продолжается с прежней корой
+            self.error = "рост коры не удался ({}: {}) — кора прежнего размера до нового разрешения".format(type(error).__name__, error)
+            self._no_grow = True
+        self._ensure_pool()
+
     # ---- нить ----
 
     def _loop(self) -> None:
@@ -133,6 +153,8 @@ class Sleeper:
             self._run.wait()
             if self._stop.is_set():
                 return
+            if not self._no_grow and (self.deep.ripe() or (self.pool is not None and self.pool.stale())):   # этап 566: рост коры — до шага, без круга в полёте
+                self._grow()
             self._idle.clear()
             finished = True
             try:

@@ -2,9 +2,11 @@
 """ДИСК ГЛУБИНЫ: примесь Deep — сохранить и прочитать Башню ума (формат DP3; этапы 538, 551, 555, 559).
 
 В файле deep.bin: словарь строк, произношение слов, счётчики, число услышанных строк,
-шаги, Башня (веса и моменты Адама) и кольцо повтора.
+шаги, Башня (веса и моменты Адама) и кольцо повтора. Этап 566: запись — кусками (parts),
+без сборки файла в одно целое: выросшая кора до ~2 ГБ, целое утраивало бы память при записи.
 
-Кирпичики: DeepStore.to_bytes() -> байты файла; DeepStore.load_bytes(данные) -> True,
+Кирпичики: DeepStore.parts() -> куски файла (запись ума); DeepStore.to_bytes() -> байты файла
+целым (пробы); DeepStore.load_bytes(данные) -> True,
 если формат DP3 прочитан (иначе False — глубина новорождённая).
 """
 from __future__ import annotations
@@ -27,16 +29,21 @@ class DeepStore:
     # --- диск -------------------------------------------------------------------
 
     def to_bytes(self) -> bytes:
-        """Словарь строк, произношение, Башня, кольцо и буфер — в байты (формат DP3; heard — с этапа 559)."""
+        """Словарь строк, произношение, Башня, кольцо и буфер — в байты одним целым (пробы, малая кора)."""
+        return b"".join(self.parts())
+
+    def parts(self) -> list:
+        """Файл глубины КУСКАМИ (этап 566; формат DP3 тот же): Башня — своими массивами, без сборки
+        в целое — выросшая кора тяжела, копии целого не лезут в память. Запись ума — из кусков."""
         with self.lock:
-            tower = tower_store.dumps(self.engine()) if self.tower is not None else b""
+            tower = tower_store.chunks(self.engine()) if self.tower is not None else []
             head = json.dumps({"names": self.names, "speller": self.speller.to_json(), "heard": self.heard,
                                "buf": len(self.buf), "cursor": self._cursor},
                               ensure_ascii=False).encode("utf-8")
             counts = array("I", (self.counts.get(i, 0) for i in range(len(self.names)))).tobytes()
-        return b"".join([MAGIC, len(head).to_bytes(4, "little"), head, len(counts).to_bytes(4, "little"), counts,
-                         self.steps.to_bytes(4, "little"), self.replayed.to_bytes(4, "little"),
-                         len(tower).to_bytes(4, "little"), tower, self.ring.tobytes()])
+        return [MAGIC, len(head).to_bytes(4, "little"), head, len(counts).to_bytes(4, "little"), counts,
+                self.steps.to_bytes(4, "little"), self.replayed.to_bytes(4, "little"),
+                sum(len(part) for part in tower).to_bytes(4, "little"), *tower, self.ring.tobytes()]
 
     def load_bytes(self, data: bytes) -> bool:
         """Прочитать DP3; чужой формат — False, глубина новорождённая."""
@@ -58,7 +65,7 @@ class DeepStore:
             pos += 8
             (n,) = int.from_bytes(data[pos:pos + 4], "little"),
             pos += 4
-            tower = data[pos:pos + n]
+            tower = memoryview(data)[pos:pos + n]      # без копии: массивы читаются кусками из байтов файла
             pos += n
             ring = array("q")
             ring.frombytes(data[pos:])

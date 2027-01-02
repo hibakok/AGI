@@ -73,6 +73,17 @@ class Gate:
         k = (1.0 - lam) / rest
         return tuple(s * k for s in shares[:-1]) + (lam,)
 
+    def grown(self, d: int) -> "Gate":
+        """Вентиль ВЫРОСШЕЙ коры ширины d (этап 566): скрытое состояние перенесённой коры — k копий
+        прежнего, поэтому k копий весов, делённых на k, дают ту же долю σ(v·h + b), и выученное не
+        теряется; ширина не кратна — новый вентиль."""
+        k, rest = divmod(int(d), self.d)
+        gate = Gate(d, self.lr)
+        if self.d and not rest and k >= 1:
+            gate.v = [w / k for _ in range(k) for w in self.v]   # скрытое состояние выросшей коры — k блоков копий
+            gate.b, gate.seen, gate.deep_right = self.b, self.seen, self.deep_right
+        return gate
+
     # ---- хранение ------------------------------------------------------------
 
     def to_list(self) -> list:

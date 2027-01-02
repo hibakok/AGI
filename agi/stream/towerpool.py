@@ -63,7 +63,8 @@ def tower_bytes(rows: int, cfg) -> int:
     """Память одной копии Башни в байтах: веса с моментами Адама (3 числа на вес) и плотные
     градиенты (1) — по размерам сети; буферы окна малы и не считаются."""
     d, dff, L, T = cfg.d, cfg.dff, cfg.layers, cfg.ctx
-    n = rows * d + T * d + rows * (d + 4) + L * (4 * d * d + 2 * d * dff + 3 * d)
+    experts = max(1, getattr(cfg, "experts", 1))   # этап 566: слой смеси — K экспертов
+    n = rows * d + T * d + rows * (d + 4) + L * (4 * d * d + 2 * d * dff * experts + 3 * d)
     return 16 * n
 
 

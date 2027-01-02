@@ -27,18 +27,24 @@ def same_shape(a: TowerConfig, b: TowerConfig) -> bool:
     return all(getattr(a, k) == getattr(b, k) for k in SHAPE)
 
 
-def dumps(tw: Tower) -> bytes:
-    """Модель → байты: заголовок JSON, затем все параметры в порядке имён (веса, m, v)."""
+def chunks(tw: Tower) -> list:
+    """Модель → список кусков байтов: заголовок JSON, затем каждый массив (весы, m, v) своим куском —
+    без сборки в одно целое (этап 566: выросшая кора — до гигабайтов, копии целого не лезут в память)."""
     head = {"cfg": dict(tw.cfg._asdict()), "rows": tw.rows, "t": tw.t, "names": sorted(tw.p)}
-    body = b"".join(tw.p[name].tobytes() for name in sorted(tw.p))
     meta = json.dumps(head, ensure_ascii=False).encode("utf-8")
-    return len(meta).to_bytes(4, "little") + meta + body
+    return [len(meta).to_bytes(4, "little"), meta] + [tw.p[name].tobytes() for name in sorted(tw.p)]
+
+
+def dumps(tw: Tower) -> bytes:
+    """Модель → байты одним целым (заголовок + все параметры в порядке имён) — для проб и малой коры."""
+    return b"".join(chunks(tw))
 
 
 def loads(data: bytes) -> Tower:
     """Байты → модель (потеря опыта чужого размера — ошибка)."""
+    data = memoryview(data)                          # этап 566: без копии Башни из байтов файла
     n = int.from_bytes(data[:4], "little")
-    head = json.loads(data[4:4 + n].decode("utf-8"))
+    head = json.loads(bytes(data[4:4 + n]).decode("utf-8"))
     cfg = TowerConfig(**head["cfg"])
     tw = Tower(head["rows"], cfg)
     if head["names"] != sorted(tw.p):

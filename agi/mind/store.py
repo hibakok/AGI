@@ -36,6 +36,15 @@ def _write_bytes(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+def _write_parts(path: Path, parts) -> None:
+    """Записать байты КУСКАМИ через временную копию (этап 566: глубина выросшей коры — без сборки в целое)."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as handle:
+        for part in parts:
+            handle.write(part)
+    os.replace(tmp, path)
+
+
 def _json(path: Path, data) -> None:
     _write(path, json.dumps(data, ensure_ascii=False))
 
@@ -68,7 +77,7 @@ def save(mind, folder: Optional[str]) -> None:
     _write_bytes(path / "embed.bin", mind.embed.to_bytes())
     _json(path / "policy.json", mind.policy.to_json())
     if mind.deep.tower is not None:
-        _write_bytes(path / "deep.bin", mind.deep.to_bytes())
+        _write_parts(path / "deep.bin", mind.deep.parts())
 
 
 def load(mind, folder: Optional[str]) -> bool:

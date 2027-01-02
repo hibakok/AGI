@@ -98,7 +98,8 @@ class Voice:
         SPEAK_ROWS и половины окна). -> (слова, вероятность каждой выбранной строки, был ли конец)
         или None (молода, без ролей, авария, пусто). Конец — знак конца фразы или чужой роли;
         граница слова (своя строка или впереди куска) завершает слово. Голосом распоряжается
-        оборот (apprentice.mind_propose)."""
+        оборот (apprentice.mind_propose). После первой строки голос идёт по кэшу ключей
+        (Tower.decode, этап 566): полный ход — лишь на первой строке, не на каждой."""
         if not self.roles or not self.ready():
             return None
         limit = min(SPEAK_ROWS, self.cfg.ctx // 2 - 1)   # узкое окно — короткий голос: урок обязан вмещаться (урок 526)
@@ -110,23 +111,25 @@ class Voice:
                 probs: List[float] = []
                 pieces: List[str] = []
                 ended = False
+                tower = self.engine()
+                each = tower.probs_last(array("q", rows))   # первая строка — полный ход, он заполняет кэш ключей (этап 566)
                 for _ in range(2 * limit):              # границы слова в ответ не считаются
                     if len(rows) >= self.cfg.ctx:
                         break
-                    each = self.engine().probs_last(array("q", rows))
                     ranked = top_rows(each[:live], 2)
                     if not ranked:
                         break
-                    row = ranked[0][0]
+                    row, top = ranked[0]
                     name = self.names[row]
                     rows.append(row)
+                    each = tower.decode(row, len(rows) - 1)   # следующие строки — одна позиция поверх кэша (как speak.py Потока)
                     boundary = name == MARK_NAME or (name.startswith(NAME) and name[len(NAME):].startswith(MARK))
                     if boundary:                   # граница слова: накопленные куски — слово
                         self._flush_word(pieces, words)
                         pieces = []
                         if name == MARK_NAME:
                             continue
-                    probs.append(float(each[row]))
+                    probs.append(float(top))          # из того же хода, что выбрал строку (не из следующего)
                     if name in ROLES or name.startswith("e:"):
                         ended = True
                         break

@@ -131,6 +131,7 @@ def check_assemble() -> None:
         return array("f", each)
 
     deep.engine().probs_last = fake
+    deep.engine().decode = lambda token, t: fake([token])   # этап 566: пути луча читаются поверх кэша — тот же план по последней строке
     out = deep._forecast_rows([rows["r:а"]], 5)
     names = [deep.lex.name(item) for item, _p in out]
     probs = dict((deep.lex.name(item), p) for item, p in out)
