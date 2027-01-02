@@ -47,3 +47,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def run_all() -> None:
+    """Все проверки этапа 560 (реестр tools/stages.py; ярус CI — полный прогон)."""
+    main()

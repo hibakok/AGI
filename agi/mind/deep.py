@@ -363,21 +363,24 @@ class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост 
         self.loss = loss if self.loss is None else 0.98 * self.loss + 0.02 * loss
         return True
 
-    def lesson(self, ground: Sequence[Tuple[str, str]], question: str, answer: str) -> int:
+    def lesson(self, ground: Sequence[Tuple[str, str]], question: str, answer: str, replay: bool = True) -> int:
         """Школьная пара с заземлением (этап 553): оборот «факты, вопрос, ответ» — СИНХРОННЫЙ шаг
         Башни по окну урока целиком (копирование из контекста так и выучивается: этап 550), затем
-        строки — в буфер повтора. -> сколько строк; без ролей — 0."""
+        строки — в буфер повтора. replay=False (школа чтения, этап 565) — только чистый шаг: в кольце
+        повтора урок встал бы с историей впереди, а история убивает копирование (6/6 -> 1/6, этап 553).
+        -> сколько строк; без ролей — 0."""
         if not self.roles:
             return 0
         with self.lock:
             rows = self._turn_rows(ground, question, answer)
             self._step_turn(rows)
-            for row in rows:                  # учёба и повтор — да, контекст живого диалога — нет
-                self.buf.append(row)
-                self.ring.append(row)
-                self.heard += 1
-            del self.ring[:-RING_CAP]
-            self._grant = -1
+            if replay:
+                for row in rows:              # учёба и повтор — да, контекст живого диалога — нет
+                    self.buf.append(row)
+                    self.ring.append(row)
+                    self.heard += 1
+                del self.ring[:-RING_CAP]
+                self._grant = -1
         return len(rows)
 
     # --- сон --------------------------------------------------------------------
@@ -403,12 +406,13 @@ class Deep(DeepStore, Voice, Pooled, GrownCortex):     # этап 559: рост 
         self._grant -= 1
         return window, True
 
-    def learn(self, budget: float) -> int:
-        """Сон: шаги учёбы окнами по cfg.ctx + 1 строк, пока есть что учить и не истёк бюджет."""
+    def learn(self, budget: float, limit: Optional[int] = None) -> int:
+        """Сон: шаги учёбы окнами по cfg.ctx + 1 строк, пока есть что учить и не истёк бюджет;
+        limit — потолок шагов (детерминированные проверки: шаги вместо времени)."""
         end = time.monotonic() + budget
         span = self.cfg.ctx + 1
         done = 0
-        while time.monotonic() < end:
+        while time.monotonic() < end and (limit is None or done < limit):
             with self.lock:
                 self._grow_experts()                              # этап 559: кора растёт в эксперты по опыту
                 got = self._window(span)

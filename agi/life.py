@@ -7,6 +7,8 @@
 отсоединённый процесс: он захватывает папку data/ум замком (mind/life.py), читает ум с диска,
 добывает опыт искателем (core/seeker: та же диета, что у консоли; нить добычи идёт и без сети —
 локальные источники, код стандартной библиотеки и документация репозитория) и кормит кору;
+этап 565: между порциями школа чтения (mind/school.py) учит кору выбору ответа в заземлении —
+уроками из пар «вопрос -> ответ» самой памяти чтения, чистыми окнами;
 спит тем же фоновым сном, что в паузе диалога (mind/deepsleep.Sleeper, работники на ядрах − 1),
 только ОДНОЙ корой — второй Башни старого Потока здесь нет.
 
@@ -41,6 +43,7 @@ from .core import seeker as hunting
 from .mind import deepsleep, life
 from .mind import voice as mind_voice
 from .mind.mind import Mind
+from .mind.school import LIFE_SHARE
 from .stream.config import DEFAULT
 from .system import paths
 
@@ -119,13 +122,13 @@ def live(folder: Path) -> dict:
     steps0, items0 = mind.deep.steps, mind.tokens
     saver = deepsleep.Sleeper(mind.deep)
     saver.resume()
-    portions = saves = 0
+    portions = saves = lessons = 0
     seen_error = None
     last_beat = last_save = time.monotonic()
 
     def totals() -> dict:
-        return {"steps": mind.deep.steps - steps0, "tokens": mind.tokens - items0,
-                "portions": portions, "saves": saves, "seconds": round(time.time() - began, 1)}
+        return {"steps": mind.deep.steps - steps0, "tokens": mind.tokens - items0, "portions": portions,
+                "lessons": lessons, "saves": saves, "seconds": round(time.time() - began, 1)}
 
     try:
         while life.owns(folder) and not life.stop_asked(folder) and not _signalled:
@@ -139,6 +142,7 @@ def live(folder: Path) -> dict:
                         saver.resume()
                     portions += got
                     busy = got > 0
+                lessons += mind.school.teach(TICK * LIFE_SHARE)   # этап 565: школа чтения — уроки из пар чтения чистыми окнами
                 if saver.error is not None and saver.error != seen_error:
                     seen_error = saver.error
                     print("сон: " + saver.error, file=sys.stderr, flush=True)

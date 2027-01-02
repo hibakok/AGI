@@ -132,6 +132,10 @@ class Reading:
         names = [name for name, _kind in text.tokens(self.texts[row])]
         return [(self.lex.id(name), name) for name in names]
 
+    def cue(self, row: int) -> List[int]:
+        """Предметы сохранённой строки чтения — запрос для поиска строк о том же (школа чтения, этап 565)."""
+        return self.items(self._pairs_of(row))
+
     def note_ask(self, pairs: Sequence[Tuple[int, str]]) -> None:
         """Услышан живой вопрос человека: сосчитать его слова и их начала (прочитанные
         вопросы считает add — живая мера «доля вопросов» строится только по живым)."""

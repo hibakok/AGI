@@ -44,6 +44,8 @@ from .mixer import Mixer, blend
 from .options import MEANING_MIN_STEP, Options
 from .policy import Policy
 from .reading import Reading
+from .school import SHARE as SCHOOL_SHARE
+from .school import School
 from .structure import PIC_KINDS, Structure
 
 AGENT = "агни"
@@ -69,6 +71,7 @@ class Mind(Options, Judging):
         self.structure = Structure(self.lex)
         self.reading = Reading(self.lex)   # этап 563: чтение — прочитанное становится знанием
         self.deep = Deep(self.lex)   # этап 538: глубина — Башня на потоке предметов; этап 551: куски и повтор
+        self.school = School(self)    # этап 565: школа чтения — уроки выбора ответа из пар памяти чтения
         self.gate = Gate(self.deep.cfg.d)   # этап 556: вентиль «глубина или счёт» по скрытому состоянию коры
         self.holo = Holo(self.lex)       # этап 543: голограммы утверждений, мягкие коды слов, слова пробела
         self.holo.degree = self._degree
@@ -311,6 +314,7 @@ class Mind(Options, Judging):
         вспомнит ли ум спрятанный ответ, не подглядывая в сам эпизод.
         Возвращает число повторённых эпизодов."""
         start = time.monotonic()
+        self.school.teach(budget * SCHOOL_SHARE)   # этап 565: сперва школа чтения — чистые окна уроков из пар чтения
         self.deep.learn(budget * DEEP_SHARE)
         end = start + budget
         rows = [r for r in range(self.episodes.start, len(self.episodes.rows))
@@ -367,7 +371,7 @@ class Mind(Options, Judging):
                 "игр": self.acting.games, "побед": self.acting.wins,
                 "шагов глубины": self.deep.steps, "ждёт глубину": len(self.deep.buf), "точность глубины": self._rate(2),
                 "повторов глубины": self.deep.replayed, "строк башни": len(self.deep.names), "слияний кусков": self.deep.speller.learned, "голосов башни ума": self.deep.spoken,
-                "работников сна": self.deep.sleep_workers,
+                "работников сна": self.deep.sleep_workers, "уроков чтения": self.school.lessons,
                 "голограмм": self.holo.live(), "оценок": self.judged,
                 "исходов ответа": self.policy.total, "перестановок политикой": self.policy.changed,
                 "слов пробела": sum(1 for w in self.holo.questions if self.holo.gap(w))}

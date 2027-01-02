@@ -305,6 +305,8 @@ def report(folder) -> str:
     _drop(_path(folder, DIARY))
     parts = [_count(int(data.get("steps", 0)), "шаг", "шага", "шагов") + " коры",
              "прочитано " + _count(int(data.get("tokens", 0)), "предмет", "предмета", "предметов")]
+    if data.get("lessons"):
+        parts.insert(1, _count(int(data["lessons"]), "урок чтения", "урока чтения", "уроков чтения"))
     if data.get("saves"):
         parts.append("записей " + str(data["saves"]))
     return "Пока вас не было ({}), ум жил один и учился: {}.".format(
