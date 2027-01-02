@@ -177,14 +177,17 @@ def turn(text: str, state: AppState):
         # закрывает прошлый оборот исходом (повтор = «неудачен») и пишет его в Поток
         # ДО предложения ответа: повторная фраза уже знает, что прошлый ответ не помог.
         corrected = disputesolve.denial(text) is not None
-        state.streamtalk.arrive(text, corrected)
+        closing = state.streamtalk.waiting   # этап 562: оборот, который закрывает эта реплика (фраза, показанный ответ, рука)
+        outcome = state.streamtalk.arrive(text, corrected)
         mind_voice.arrive(text, state, corrected)   # этап 545: исход выбирает обучаемая политика
+        if closing and outcome == streamtalk.GOOD and closing[3] == streamtalk.ARM_TOWER \
+                and streammind.reinforce(closing[0], closing[1], state):
+            state.streamtalk.reinforced += 1   # этап 562: успех голоса коры — её собственный ответ стал её уроком
         mind_voice.hear(text, state)   # этап 530: новый ум слышит реплику первым
         reasked = state.streamtalk.reasked   # уверенный ответ не помог — фраза станет зоной
         # Этап 490 (ученик в цикле): Поток предлагает ответ ДО учителя.
         proposal = slowmap.timed("ученик", state, lambda: apprentice.propose(text, state))
-        tower = slowmap.timed("башня", state,   # этап 553: голос Башни УМА (роли и заземление) — предложение ДО учителя
-                              lambda: apprentice.mind_propose(text, state))   # прежний tower_propose — самошкола и проверки
+        # этап 562: голос Башни УМА строится ПОСЛЕ мышления — учитель стал инструментом коры (voicepolicy.choose)
         asked = slowmap.timed("башня по исходу", state,   # этап 523: голос Башни при условии «оборот удачен»
                               lambda: apprentice.tower_asked(text, state))
         acting = slowmap.timed("ответ по исходу", state,   # этап 514: ответ при условии «оборот удачен»
@@ -304,9 +307,15 @@ def turn(text: str, state: AppState):
             reply, reason, confidence = own
             state.outcome.note(text, answerkind.kind(reason),
                                embedspeak.carried(reply))
+        # Этап 562: КОРА ЧИТАЕТ УЧИТЕЛЯ КАК ИНСТРУМЕНТ — голос коры строится ПОСЛЕ мышления: ответ
+        # учителя (ядро ответило) стоит в её заземлении парой «вопрос -> ответ советника»; подтвердила
+        # кора ответ учителя — говорит учитель, отличилась — решает исход (бандит), не согласие ядра.
+        tower = slowmap.timed("башня", state, lambda: apprentice.mind_propose(
+            text, state, "" if mind.no_answer(branch_reason) else ui.plain(reply)))
         # Этап 510/514/521/523: голоса обучаемой модели — один вход (voicepolicy.choose): Башня, ответ по исходу
         # (правила превосходства; на переспросе — проба), затем политика голоса (с голосом Башни по исходу); рука оборота ставится там же.
-        voice = slowmap.timed("голоса", state, lambda: voicepolicy.choose(text, state, tower, acting, reply, reasked, asked))
+        voice = slowmap.timed("голоса", state, lambda: voicepolicy.choose(
+            text, state, tower, acting, reply, reasked, asked, teacher_silent=mind.no_answer(branch_reason)))
         if voice is not None:
             # этап 521: учитель сам не ответил, а голос ученика прозвучал — Поток не учится
             # ни «не знаю», ни собственному голосу (исход оборота запишется условной записью)
@@ -434,7 +443,7 @@ def turn(text: str, state: AppState):
     state.slowmap.flush()
     shown = mind_voice.first(text, reply, answerkind.kind(reason), state)   # этап 534: голос ума первым
     if talk:   # этап 545: исход судит фактически показанный голос, не молчание заменённого учителя
-        mind_spoken = bool(getattr(state, "mind_spoken", False))
+        mind_spoken = bool(getattr(state, "mind_spoken", False)) or voice is not None   # этап 562: и голос коры (voicepolicy) — показанный голос судится реакцией человека
         slowmap.timed("исход оборота", state, lambda: state.streamtalk.shown(
             text, ui.plain(shown), mind.no_answer(branch_reason) and not mind_spoken))
     return shown

@@ -72,6 +72,8 @@ from .streamtalk import ARMS, ARM_OUTCOME, ARM_TEACHER, ARM_TOWER, Proposal, Voi
 REASON = "голос ученика по политике"
 EXPLORE_TRIES = 5      # свободные пробы руки «башня» на незнакомых фразах при рождении (этап 524)
 EXPLORE_SHARE = 0.1    # затем — по одной пробе на каждые десять проб учителя: исследование затухает к 10 % оборотов
+# Этап 562: эта осторожная проба осталась для фраз, где учитель ОТВЕТИЛ и ещё не судим. Где учитель
+# молчит или судим неудачей (nothing_to_lose, teacher_silent), голос коры решает бандит без пола и бюджета.
 
 
 def ready(proposal: Optional[Proposal]) -> bool:
@@ -119,8 +121,12 @@ def _score(talk, value: Optional[float], arm: int) -> float:
 
 
 def speak(phrase: str, state, tower: Optional[Proposal], acting: Optional[Proposal],
-          teacher: str, asked: Optional[Proposal] = None) -> Optional[Voice]:
+          teacher: str, asked: Optional[Proposal] = None, teacher_silent: bool = False) -> Optional[Voice]:
     """Голос ученика по политике: (текст, причина, уверенность) / None — звучит учитель.
+
+    teacher_silent (этап 562) — учитель не ответил («не знаю»): терять нечего, голос коры решает
+    бандит без пола слов и без бюджета проб — исход оборота судит реакция человека. Так цикл
+    «не говорит → нет исходов → не говорит» разомкнут там, где он и был замкнут.
 
     Первыми стоят правила превосходства (choose зовёт их раньше); здесь — когда они
     молчали. Кандидаты: голос Башни (продолжение разговора), голос Башни ПО ИСХОДУ
@@ -129,7 +135,7 @@ def speak(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propos
     """
     talk = state.streamtalk
     theirs = _value(talk, phrase, teacher)          # судим ли ответ учителя на этой фразе
-    nothing_to_lose = theirs is not None and theirs < talk.arms.prior(ARM_TEACHER)
+    nothing_to_lose = teacher_silent or (theirs is not None and theirs < talk.arms.prior(ARM_TEACHER))
     found: List[Tuple[float, int, Proposal, Optional[float], str, bool]] = []
     for arm, proposal, label in ((ARM_TOWER, tower, ""), (ARM_TOWER, asked, "по исходу; "), (ARM_OUTCOME, acting, "")):
         if not ready(proposal):
@@ -164,12 +170,21 @@ def speak(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propos
 
 
 def choose(phrase: str, state, tower: Optional[Proposal], acting: Optional[Proposal],
-           teacher: str, reasked: bool = False, asked: Optional[Proposal] = None) -> Optional[Voice]:
+           teacher: str, reasked: bool = False, asked: Optional[Proposal] = None,
+           teacher_silent: bool = False) -> Optional[Voice]:
     """Все голоса обучаемой модели по порядку (один вход оборота реплики): Башня (правило
     превосходства, на переспросе — проба с нижним полом), по исходу (правило
     превосходства), затем политика (с кандидатом Башни по исходу — этап 523).
     Ставит руку оборота (streamtalk.arm)."""
     school = getattr(state, "selfschool", None)     # состояния проверок без самошколы — прежние правила
+    if ready(tower) and same(streammind.speak(tower[0]), teacher):
+        # этап 562: кора прочла ответ учителя (он стоял в её заземлении как демонстрация) и
+        # подтвердила его — подмены нет, говорит учитель; мера подтверждений растёт, исход
+        # оборота достаётся руке учителя
+        talk = getattr(state, "streamtalk", None)
+        if talk is not None:
+            talk.confirmed += 1
+        tower = None
     if ready(tower) and school is not None and school.answer(phrase, state) is not None:
         text = streammind.speak(tower[0])        # этап 529: учитель ответил на эту фразу — отличающийся голос модели
         if not same(text, teacher) and _value(state.streamtalk, phrase, text) is None:
@@ -181,4 +196,4 @@ def choose(phrase: str, state, tower: Optional[Proposal], acting: Optional[Propo
     voice = state.streamtalk.voice(phrase, acting, teacher)
     if voice is not None:
         return voice
-    return speak(phrase, state, tower, acting, teacher, asked)
+    return speak(phrase, state, tower, acting, teacher, asked, teacher_silent)

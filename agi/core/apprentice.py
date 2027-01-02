@@ -51,6 +51,7 @@ from typing import List, Optional, Tuple
 
 from . import brainvoice, grounding, streammind
 from ..stream import talkmem
+from ..mind.deep import AGENT_ROLE, USER_ROLE   # этап 562: демонстрация «вопрос -> ответ советника» в заземлении
 from .apprenticestore import ApprenticeStore  # noqa: F401 — сборка состояния (state.py)
 
 REASON = "поглощение потоком"
@@ -128,31 +129,42 @@ def tower_propose(phrase: str, state) -> Optional[Proposal]:
     return decoded, list(probs), bool(ended)
 
 
-def mind_propose(phrase: str, state) -> Optional[Proposal]:
-    """Голос Башни УМА ДО учителя (этап 553): (слова, вероятности, был ли конец) / None.
+def mind_propose(phrase: str, state, teacher: str = "") -> Optional[Proposal]:
+    """Голос Башни УМА ПОСЛЕ учителя (этап 562; прежде — до учителя, этап 553):
+    (слова, вероятности, был ли конец) / None.
 
-    Продолжение заземлённого контекста силами Башни ума (agi/mind/deep.py speak):
-    знание программы по теме фразы (grounding.pairs — факты памяти и пары
-    «вопрос -> ответ» эпизодов), последние строки потока ума со знаками ролей и
-    знак Агни. None — ума нет, Башня молода (разгон шага), без ролей, авария
-    модели или пусто; повтор слов человека — не ответ; при знании о теме ответ
-    обязан его касаться (grounding.related). Порог и бандит — прежние (оборота).
+    ЭТАП 562 — КОРА ЧИТАЕТ УЧИТЕЛЯ КАК ИНСТРУМЕНТ. Прежде голос строился ДО мышления и
+    цензурировался знанием ядра (grounding.related): кора не могла сказать ничего,
+    чего ядро не знает, — и не могла стать умнее учителя. Теперь ядро — инструмент
+    коры («советник»): ответ учителя (teacher, если есть слова) ставится в заземление
+    парой «вопрос -> ответ советника» (демонстрация), и кора порождает СВОЙ ответ после
+    неё. Подтвердила ответ учителя — говорит учитель (voicepolicy.choose считает
+    подтверждение); отличилась — решает исход оборота (бандит), а не согласие ядра.
+
+    Заземление (agi/core/grounding.py pairs): факты памяти и пары «вопрос -> ответ»
+    эпизодов; затем демонстрация; последние строки потока ума со знаками ролей и знак
+    Агни. Фильтры голоса — только структурные, не о содержании: ум есть, ответ не пуст,
+    не повтор слов человека. None — иначе (готовность и вырожденность судит
+    voicepolicy.ready); авария модели не рвёт диалог.
     """
     deep = getattr(getattr(state, "mind", None), "deep", None)
     if deep is None:
         return None
+    ground = grounding.pairs(phrase, state)
+    if words(teacher):
+        ground = ground + [(USER_ROLE, phrase), (AGENT_ROLE, teacher)]   # демонстрация: этот вопрос и ответ советника
     try:
-        said = deep.speak(grounding.pairs(phrase, state))
+        said = deep.speak(ground)
     except (FloatingPointError, OverflowError, ZeroDivisionError,
             ValueError, MemoryError):
         return None
     if said is None:
         return None
     mine, probs, ended = said
-    if not mine or words(" ".join(mine)) == words(phrase):
+    if not mine or not words(" ".join(mine)):
+        return None      # пустой ответ (одни знаки, имя роли) — не голос
+    if words(" ".join(mine)) == words(phrase):
         return None      # повторить слова человека — не ответ
-    if not grounding.related(phrase, mine, state):
-        return None      # есть знание о теме, а ответ его не касается — не голос
     return mine, list(probs), bool(ended)
 
 

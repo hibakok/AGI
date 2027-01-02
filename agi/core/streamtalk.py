@@ -142,6 +142,8 @@ class StreamTalk:
         self.probes = 0            # этап 524: сколько раз звучала ПРОБА Башни на свежей фразе (без доказательств)
         self.probe_wins = 0        # из них оборот закрыт исходом «удачен» — мера исследования на живой встрече
         self.probe = False         # звучащий сейчас оборот — проба (сбрасывается при закрытии)
+        self.confirmed = 0         # этап 562: сколько раз кора прочитала ответ учителя и подтвердила его (говорит учитель)
+        self.reinforced = 0        # этап 562: сколько раз удачный голос коры стал её уроком (mind.voice.settle)
 
     def arrive(self, phrase: str, corrected: bool = False) -> Optional[str]:
         """Реплика пришла: закрыть ждущий оборот её исходом -> «удачен» / «неудачен» / None.
@@ -368,7 +370,9 @@ class StreamTalk:
                              self.arms.share(ARM_OUTCOME) + self.arms.share(ARM_TOWER),
                              _rate(self.arms, (ARM_OUTCOME, ARM_TOWER)), _rate(self.arms, (ARM_TEACHER,)),
                              self.explored)
-                    + ("; проб на новых фразах {} (удачи {})".format(self.probes, self.probe_wins) if self.probes else ""))
+                    + ("; проб на новых фразах {} (удачи {})".format(self.probes, self.probe_wins) if self.probes else "")
+                    + "; кора читает учителя как инструмент (этап 562): подтверждений {}, удачных голосов коры стало её уроками {}".format(
+                        self.confirmed, self.reinforced))
         return lines
 
     def _note(self, asked: str, shown: str, reaction: str, outcome: str, arm: Optional[int] = None,

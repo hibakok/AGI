@@ -281,12 +281,16 @@ def check_turn() -> None:
           mind.practise(fact, "ворона это птица") and mind.deep.steps == before + 1,
           "шагов {} -> {}".format(before, mind.deep.steps))
     real = mind.deep.speak
-    mind.deep.speak = lambda ground: (["ворона", "это", "птица"], [0.9, 0.9, 0.9], True)   # подмена: голос говорит факт
-    check("голос Башни ума становится предложением ДО учителя", apprentice.mind_propose("что такое ворона?", state) ==
+    seen_ground = []
+    mind.deep.speak = lambda ground: (seen_ground.append(list(ground)) or (["ворона", "это", "птица"], [0.9, 0.9, 0.9], True))   # подмена: голос говорит факт
+    check("голос Башни ума становится предложением (этап 562: ПОСЛЕ учителя)", apprentice.mind_propose("что такое ворона?", state) ==
           (["ворона", "это", "птица"], [0.9, 0.9, 0.9], True))
     check("эхо фразы человека — не голос", apprentice.mind_propose("ворона это птица", state) is None)
     mind.deep.speak = lambda ground: (["ракета", "летит", "в космос"], [0.9, 0.9, 0.9], True)   # мимо знания о теме
-    check("ответ мимо найденного знания о теме — не голос", apprentice.mind_propose("что такое ворона?", state) is None)
+    check("этап 562: ответ мимо знания ядра о теме — голос (судит исход оборота, а не согласие ядра; этап 550 запрещал)",
+          apprentice.mind_propose("что такое ворона?", state) == (["ракета", "летит", "в космос"], [0.9, 0.9, 0.9], True))
+    mind.deep.speak = lambda ground: (["…"], [0.9], True)   # ни одного слова — только знак (этап 562: структурный фильтр)
+    check("ответ без единого слова — не голос", apprentice.mind_propose("что такое ворона?", state) is None)
     check("состояние без ума — голоса нет", apprentice.mind_propose("что такое ворона?", type("S", (), {})()) is None)
     mind.deep.speak = real
     check("настоящая Башня ума отвечает словами (качество модели меряет check_voice)",

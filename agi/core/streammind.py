@@ -54,6 +54,23 @@ def learn_turn(user_text: str, reply_text: str, state) -> None:
         pass
 
 
+def reinforce(phrase: str, reply_text: str, state) -> bool:
+    """Урок коры из ПОСЛЕДСТВИЯ (этап 562): голос коры показан, и оборот закрылся удачей
+    (человек не переспросил и не поправил) — её собственный ответ шагается тем же живым
+    шагом, каким учится ответ учителя (mind.practise: окно «факты, вопрос, ответ», один
+    синхронный шаг, без повтора в кольце — анти-самоэхо живёт для всего прочего).
+    Так кора учится на собственных удачах, а не только подражая учителю.
+    Вход — фраза оборота, показанный ответ, состояние; выход — шагнут ли урок.
+    Авария модели не рвёт диалог."""
+    mind = getattr(state, "mind", None)
+    if mind is None or not reply_text:
+        return False
+    try:
+        return bool(mind.practise(grounding.fact_text(phrase, state), reply_text))
+    except (FloatingPointError, OverflowError, ZeroDivisionError, ValueError):
+        return False
+
+
 def hear_material(state, text: str) -> None:
     """Шов файла опыта: текст книги/файла слышит счёт (быстро, без замера).
 
